@@ -149,6 +149,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
         if start_worker:
             core.worker.start()
             core.scheduler.start()
+            core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
         yield
         core.scheduler.stop()

@@ -74,7 +74,23 @@ def _effectcraft(cfg: Config) -> dict[str, Any]:
     return {"name": "effectcraft", "ok": False, "detail": f"{cli} not found or not executable"}
 
 
-def run(cfg: Config) -> dict[str, Any]:
+def _marcarr(reg: dict[str, Any]) -> dict[str, Any]:
+    """FansCut's entry in Marcarr's app list. Only a refusal (a key without the
+    apps:register scope, a name taken) fails the check: Marcarr being down, or not
+    used at all, is not a setup error."""
+    state = reg["state"]
+    if state == "off":
+        return {"name": "marcarr", "ok": True, "off": True, "detail": "not registering"}
+    if state == "registered":
+        held = [f"{k}: {v['detail']}" for k, v in reg["modules"].items()
+                if not v["enabled"] and v["detail"]]
+        detail = "registered" + (f" · waiting: {'; '.join(held)}" if held else "")
+        return {"name": "marcarr", "ok": True, "detail": detail}
+    return {"name": "marcarr", "ok": not reg["refused"],
+            "detail": reg["error"] or "registering"}
+
+
+def run(cfg: Config, marcarr: dict[str, Any] | None = None) -> dict[str, Any]:
     ff = ffmpeg.version(cfg.ffmpeg)
     checks = [
         {"name": "ffmpeg", "ok": ff is not None, "detail": ff or f"{cfg.ffmpeg.binary} not found"},
@@ -89,4 +105,6 @@ def run(cfg: Config) -> dict[str, Any]:
     if folder:
         checks.append({"name": "media folder", "ok": os.path.isdir(folder), "detail": folder})
     checks += [_plex(cfg), _effectcraft(cfg)]
+    if marcarr is not None:
+        checks.append(_marcarr(marcarr))
     return {"ok": all(c["ok"] for c in checks), "ffmpeg": ff, "checks": checks}

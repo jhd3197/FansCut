@@ -36,8 +36,10 @@ ffmpeg:
 
 # Scene analysis: a Marcarr in another container (docker-compose.marcarr.yml).
 # From another container Marcarr always needs an app key (Settings > Connected
-# apps: read, propose, review, run). FansCut sends it as X-Api-Key, not ?apikey=.
+# apps: read, propose, review, run, apps:register). FansCut sends it as X-Api-Key,
+# not ?apikey=.
 marcarr:
   url: ""                    # e.g. http://marcarr:7470 with the Marcarr overlay
   api_key: ""                # or FANSCUT_MARCARR_API_KEY
+  register_key: ""           # a key with only apps:register (FANSCUT_MARCARR_REGISTER_KEY)
 

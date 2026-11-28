@@ -22,6 +22,7 @@ from marcarr.common.errors import AppError, NotFoundError
 from . import store as st
 from . import vocab
 from .link import Link, quoted, title_id
+from .registry import Registry
 from .text import match_person, speech
 
 if TYPE_CHECKING:
@@ -54,6 +55,7 @@ class SceneService:
         self.core = core
         self.store = st.SceneStore(core.db)  # cut tags made before Marcarr kept them
         self.link = Link(lambda: self.core.cfg)
+        self.registry = Registry(lambda: self.core.cfg)  # FansCut's entry in Marcarr's app list
         vocab.use(
             self.link.vocabulary, lambda: self.core.cfg.data_dir / "tags.json"
         )
@@ -61,6 +63,7 @@ class SceneService:
         self._clip_locks: dict[str, threading.Lock] = {}
 
     def close(self) -> None:
+        self.registry.stop()
         vocab.use(None)
         self.link.close()
 

@@ -23,17 +23,63 @@ Marcarr does not have yet is skipped and can be moved by running it again.
 marcarr:
   url: http://127.0.0.1:7470   # or FANSCUT_MARCARR_URL; in Compose: http://marcarr:7470
   api_key: ""                  # or FANSCUT_MARCARR_API_KEY
+  register_app: true           # tell Marcarr which analysis FansCut needs (below)
+  register_key: ""             # or FANSCUT_MARCARR_REGISTER_KEY: a key with only apps:register
+  app_url: ""                  # where Marcarr can reach FansCut; shown there, optional
 ```
 
 From Marcarr 0.2.0, every client that is not on the same machine needs a key:
-add one under Marcarr's Settings > Connected apps with the read, propose, review
-and run scopes (FansCut keeps and drops tags for the person using it). Set it as
+add one under Marcarr's Settings > Connected apps (scopes below). Set it as
 `marcarr.api_key` or `FANSCUT_MARCARR_API_KEY`. FansCut sends it in the
 `X-Api-Key` header (or you could use `Authorization: Bearer`); do not put it on
 the URL as `?apikey=` — Marcarr refuses that with HTTP 400. In Docker, FansCut is
 another container, so it always needs a key; see [Running in Docker](docker.md)
 for the Compose overlay. The AI model, tag families and which tags to search
 closely are Marcarr's settings.
+
+### The key and its scopes
+
+FansCut never uses Marcarr's admin key. Its app key needs:
+
+| Scope | What FansCut does with it |
+| --- | --- |
+| `read` | the film's analysis, scenes, signals, faces, jobs and the tag list |
+| `propose` | adds tags, the cut tags (`fc:`) included, as proposals |
+| `review` | keeps, drops and edits tags for the person using FansCut |
+| `run` | asks Marcarr to analyse a film, and cancels a job |
+| `apps:register` | tells Marcarr which analysis FansCut needs (below) |
+
+`apps:register` allows that one call and nothing else, not even reading, so it can
+sit on a second key: set that one as `marcarr.register_key` (or
+`FANSCUT_MARCARR_REGISTER_KEY`) and FansCut registers with it and reads with
+`marcarr.api_key`.
+
+**Adding a custom tag.** Asking FansCut to look for a tag outside the shared list
+adds it to Marcarr's "My tags" first. In Marcarr up to this release that list is the
+person's own, so an app key gets HTTP 403 and FansCut says so (add the tag in
+Marcarr's Settings > My tags, then ask again). Marcarr is adding a propose scope
+for it; FansCut uses that scope when it lands, never the admin key.
+
+### Registering with Marcarr
+
+At start, FansCut tells Marcarr who it is and which modules it needs (shots,
+subtitles, scenes, signals, cast, faces and tags), then repeats it every few hours.
+Marcarr lists FansCut under Settings > Connected apps and turns those modules on
+for the whole library. Free, local modules turn on at once. **Tags cost AI money**,
+so Marcarr holds them until you press *Allow for fanscut* there (or set
+`apps.auto_approve_costly`); until then the film page's **Tags** step reads
+"Needs your OK: requested by fanscut" instead of "Not tagged". Other modules Marcarr
+does not run (switched off in its settings, or its optional extra is not installed)
+show their reason the same way. After you allow tags, the page learns it within
+half a minute.
+
+Registering happens in the background, so FansCut starts whether or not Marcarr
+answers. If it can't (Marcarr is down, the key lacks `apps:register`, the name
+belongs to another key, Marcarr is older than 0.3), the log says so once, the film
+page's `GET /api/scenes/analysis` carries the reason under `marcarr`, Health shows
+a `marcarr` check, and FansCut tries again every few minutes. Only a refusal you
+can fix (a key problem) turns the Health check red; a Marcarr that is down or too
+old does not. Set `marcarr.register_app: false` to turn it off.
 
 A film is the Marcarr title `movie:tmdb:<id>`, so Marcarr has it once it has
 scanned it from Plex. A film Marcarr doesn't have yet shows as not indexed, and

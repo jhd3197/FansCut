@@ -46,3 +46,22 @@ def test_the_film_page_steps_are_marcarrs():
     from fanscut.scenes.analysis import SHOWN
 
     assert {s for parts in SHOWN.values() for s in parts} <= set(api.STEPS)
+
+
+@needs_ffmpeg
+@needs_prompture_video
+def test_the_film_page_shows_a_module_marcarr_is_holding(sc, monkeypatch):  # noqa: F811
+    """Tags cost AI money, so Marcarr waits for its owner's OK (registry.py): the tags
+    step says so instead of just "Not tagged"."""
+    marcarr_ai(sc.m)
+    held = {"state": "registered", "error": "", "refused": False, "modules": {
+        "tags": {"enabled": False, "state": "needs_approval", "status": "available",
+                 "detail": "Needs your OK: requested by fanscut"},
+        "shots": {"enabled": True, "state": "on", "status": "available", "detail": ""}}}
+    monkeypatch.setattr(sc.core.scenes.registry, "status", lambda **_: held)
+    res, _ = _states(sc, sc.key)
+    tags = next(s for s in res["steps"] if s["id"] == "tags")
+    assert tags["detail"] == "Needs your OK: requested by fanscut"
+    assert tags["module"] == {"name": "tags", "state": "needs_approval"}
+    assert res["marcarr"]["modules"]["tags"]["enabled"] is False
+    assert "module" not in next(s for s in res["steps"] if s["id"] == "shots")
