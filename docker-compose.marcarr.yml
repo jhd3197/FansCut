@@ -1,0 +1,37 @@
+# Optional overlay: run Marcarr next to FansCut for scene analysis.
+#
+#   1. mkdir -p marcarr-config && chown 1000:1000 marcarr-config
+#   2. docker compose -f docker-compose.yml -f docker-compose.marcarr.yml up -d
+#   3. open http://localhost:7470, finish Marcarr's setup, and under
+#      Settings > Connected apps add a key with the read, propose, review and
+#      run scopes
+#   4. put the key in FANSCUT_MARCARR_API_KEY (or config.yaml's marcarr.api_key)
+#
+# FansCut reaches Marcarr at http://marcarr:7470 and sends the key in the
+# X-Api-Key header (not ?apikey=). "marcarr" is a Docker service name, so
+# Marcarr already accepts that Host; MARCARR_ALLOWED_HOSTS lists it anyway, and
+# is where you'd add a public hostname if you put Marcarr behind a reverse proxy.
+#
+# Point the media volume at the same library as FansCut (and as Plex).
+
+services:
+  fanscut:
+    environment:
+      FANSCUT_MARCARR_URL: ${FANSCUT_MARCARR_URL:-http://marcarr:7470}
+      FANSCUT_MARCARR_API_KEY: ${FANSCUT_MARCARR_API_KEY:-}
+    depends_on:
+      - marcarr
+  marcarr:
+    image: ghcr.io/jhd3197/marcarr:latest
+    container_name: marcarr
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7470:7470"
+    volumes:
+      - ./marcarr-config:/config
+      - /path/to/your/media:/data:ro
+    environment:
+      MARCARR_ALLOWED_HOSTS: ${MARCARR_ALLOWED_HOSTS:-marcarr}
+      # MARCARR_ADMIN_KEY: ${MARCARR_ADMIN_KEY:-}
+      # MARCARR_PLEX_URL: ${MARCARR_PLEX_URL:-}
+      # MARCARR_PLEX_TOKEN: ${MARCARR_PLEX_TOKEN:-}

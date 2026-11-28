@@ -6,6 +6,7 @@ name: fanscut
 # 4. docker compose up -d, then open http://localhost:6464
 #    (from source instead: uncomment "build: ." below, then "docker compose up -d --build")
 # NVIDIA GPU (NVENC): docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Scene analysis:      docker compose -f docker-compose.yml -f docker-compose.marcarr.yml up -d
 
 services:
   fanscut:
@@ -41,6 +42,8 @@ services:
       FANSCUT_RADARR_API_KEY: ${FANSCUT_RADARR_API_KEY:-}
       FANSCUT_AI_API_KEY: ${FANSCUT_AI_API_KEY:-}
       FANSCUT_GITHUB_TOKEN: ${FANSCUT_GITHUB_TOKEN:-}
+      FANSCUT_MARCARR_URL: ${FANSCUT_MARCARR_URL:-}
+      FANSCUT_MARCARR_API_KEY: ${FANSCUT_MARCARR_API_KEY:-}
       # job times and schedules use this zone, e.g. Europe/Madrid
       TZ: ${TZ:-UTC}
     security_opt:

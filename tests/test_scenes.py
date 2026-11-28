@@ -201,6 +201,8 @@ def test_the_link_reports_what_marcarr_says(cfg):
     assert ln.get("/status", skip=None, x=1) == {"ok": 1}
     method, url, kw, headers = sent[-1]
     assert (method, url, kw["params"]) == ("GET", "http://marcarr.test/api/v1/status", {"x": 1})
+    assert "apikey" not in (kw.get("params") or {})
+    assert "apikey=" not in url.lower()
     assert headers["X-Marcarr-Client"] == "fanscut" and headers["X-Api-Key"] == "mk_test"
     assert headers["User-Agent"].startswith("fanscut/")
     for status, err in ((404, NotFoundError), (403, ClientError), (500, ClientError), (400, AppError)):
@@ -225,7 +227,11 @@ def test_the_link_calls_the_marcarr_in_settings(cfg):
     out = ln.run("v1", ["tags"])
     assert (out["job"], out["position"]) == ("j1", 2)
     assert json.loads(responses.calls[1].request.body) == {"steps": ["tags"]}
-    assert responses.calls[0].request.headers["X-Api-Key"] == "mk_one"
+    for call in responses.calls:
+        # Marcarr 0.2.0 returns 400 for ?apikey=; the key goes in X-Api-Key (or Bearer)
+        assert "apikey=" not in call.request.url.lower()
+        assert call.request.headers["X-Api-Key"] == "mk_one"
+        assert "Authorization" not in call.request.headers
     first = ln.client()
     cfg.marcarr.api_key = "mk_two"  # a settings change makes a new client
     assert ln.client() is not first and ln.client() is ln.client()
