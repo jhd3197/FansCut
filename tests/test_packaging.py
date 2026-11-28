@@ -27,7 +27,10 @@ def test_requirements_list_every_core_dependency():
     # marcarr follows its dev branch for now, so the Dockerfile installs it on its own
     assert _names(required) | {"marcarr"} == _names(pyproject["project"]["dependencies"])
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert "marcarr[analysis] @ https://github.com/jhd3197/marcarr/archive/" in dockerfile
+    assert "marcarr @ https://github.com/jhd3197/marcarr/archive/" in dockerfile
+    assert "marcarr[analysis]" not in dockerfile
+    dev = "\n".join(pyproject["project"]["optional-dependencies"]["dev"])
+    assert "marcarr[analysis] @" in dev  # scene tests start a Marcarr in-process
 
 
 def test_the_lock_pins_every_requirement():
