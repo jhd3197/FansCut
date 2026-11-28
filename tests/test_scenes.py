@@ -213,6 +213,15 @@ def test_the_link_reports_what_marcarr_says(cfg):
     with pytest.raises(ClientError, match="did not answer"):
         ln.get("/x")
     assert len([s for s in sent if s[1].endswith("/x")]) == 5  # no retries: down shows at once
+    assert ln.client().max_retries == 0  # set by MarcarrClient(max_retries=0), not patched in
+    # An app key cannot add to My tags yet (Marcarr's propose scope does not cover it): the
+    # refusal says so and FansCut never reaches for an admin key
+    ln.use(Http(Reply(403, {"detail": "needs the admin key"})))
+    with pytest.raises(ClientError, match="My tags") as refused:
+        ln.post("/tags/mine", {"name": "Stinger"})
+    assert refused.value.status == 403 and "propose" in str(refused.value)
+    with pytest.raises(ClientError, match="scopes"):  # any other 403 is about the key's scopes
+        ln.get("/videos/v1")
 
 
 @responses.activate
