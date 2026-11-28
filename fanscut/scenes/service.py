@@ -1,7 +1,7 @@
 """Scene tagging for the API, the MCP server and the posters: one place over Core.
 
 The analysis itself (shots, subtitles, scenes, signals, cast, faces and the AI
-tagger) runs in Marcarr, which FansCut calls over HTTP (link.py). This service
+tagger) runs in Marcarr, which FansCut calls over HTTP (link.py, on marcarr.client). This service
 turns Marcarr's answers into the shapes FansCut's pages read. The tag list and
 every tag live in Marcarr, FansCut's cut tags (``fc:``) included; FansCut keeps the
 frames, contact sheets and clips it cuts from the file for its players.
@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from marcarr import api
 from marcarr.common.errors import AppError, NotFoundError
 
 from . import store as st
@@ -54,7 +55,7 @@ class SceneService:
         self.store = st.SceneStore(core.db)  # cut tags made before Marcarr kept them
         self.link = Link(lambda: self.core.cfg)
         vocab.use(
-            lambda: self.link.get("/tags/vocabulary"), lambda: self.core.cfg.data_dir / "tags.json"
+            self.link.vocabulary, lambda: self.core.cfg.data_dir / "tags.json"
         )
         self._clip_lock = threading.Lock()
         self._clip_locks: dict[str, threading.Lock] = {}
@@ -97,6 +98,9 @@ class SceneService:
         if info["steps"].get("scenes") != "done":
             return None
         a = self.link.get(f"/videos/{vid}/analysis")
+        if a.get("format", api.ANALYSIS_FORMAT) != api.ANALYSIS_FORMAT:
+            raise AppError(f"Marcarr sent an analysis in {a['format']}; this FansCut reads "
+                           f"{api.ANALYSIS_FORMAT}: update FansCut")
         v = a["video"]
         lines = a.get("subtitles") or []
         kind = (info.get("subtitles") or {}).get("kind") or "none"
@@ -200,7 +204,7 @@ class SceneService:
                     "steps": [],
                     "position": 0,
                 }
-        out = self.link.post(f"/videos/{vid}/run", {"steps": steps})
+        out = self.link.run(vid, steps)
         self.link.forget()
         return {
             "id": out.get("job"),
@@ -455,7 +459,7 @@ class SceneService:
             if vid is None:
                 raise AppError(f"Marcarr doesn't have {film.title} yet, so it has no cast")
             if refresh:
-                self.link.post(f"/videos/{vid}/run", {"steps": ["cast"]})
+                self.link.run(vid, ["cast"])
         return rows
 
     def _people_out(self, tid: str) -> dict[str, dict[str, str]]:

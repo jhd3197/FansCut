@@ -1,6 +1,7 @@
 """The link to Marcarr: the server that analyses the films (shots, subtitles, scenes,
-signals, cast, faces and tags). FansCut talks to it over its HTTP API
-(``marcarr.url``, with ``marcarr.api_key`` when it asks for one).
+signals, cast, faces and tags). FansCut talks to it over its HTTP API with
+Marcarr's own client, ``marcarr.client.MarcarrClient`` (``marcarr.url``, with
+``marcarr.api_key`` when it asks for one).
 
 A FansCut film is the Marcarr title ``movie:tmdb:<id>``: Marcarr knows a film once
 it has scanned it from Plex. Marcarr keeps the tag list and every tag, FansCut's
@@ -14,12 +15,14 @@ import logging
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import requests
+from marcarr.client import APIError, MarcarrClient
 from marcarr.common.errors import AppError, ClientError, NotFoundError
 
+from .. import __version__
 from . import vocab
 
 TITLES_FOR = 20.0  # seconds a listing of Marcarr's titles is reused
@@ -39,23 +42,28 @@ def quoted(tid: str) -> str:
 
 
 class Link:
-    """Marcarr's API, called from FansCut."""
+    """Marcarr's API, called from FansCut through marcarr.client.MarcarrClient."""
 
     def __init__(self, get_cfg: Any):
         self._get_cfg = get_cfg
         self._http: Any = None  # tests: a client bound to a Marcarr app
-        self._session = requests.Session()
+        self._client: MarcarrClient | None = None
+        self._client_for: tuple[str, str, float, int] | None = None
         self._titles: tuple[float, dict[str, dict[str, Any]]] | None = None
         self._lock = threading.Lock()
 
     def use(self, http: Any) -> None:
-        """Send requests through *http* instead (tests): anything with ``request()``
-        whose base URL already ends in ``/api/v1``."""
+        """Send requests through *http* instead (tests): a requests-like client
+        (``request()``, ``headers``) whose base URL already ends in ``/api/v1``."""
         self._http = http
+        self.close()
         self.forget()
 
     def close(self) -> None:
-        self._session.close()
+        with self._lock:
+            if self._client is not None and self._http is None:
+                self._client.session.close()
+            self._client, self._client_for = None, None
 
     def forget(self) -> None:
         with self._lock:
@@ -66,60 +74,75 @@ class Link:
     def base(self) -> str:
         return str(self._get_cfg().marcarr.url or "").rstrip("/")
 
+    def client(self) -> MarcarrClient:
+        """The Marcarr client for the current settings (made again when they change)."""
+        cfg = self._get_cfg().marcarr
+        if self._http is None and not self.base:
+            raise AppError("set Marcarr's address in Settings (marcarr.url)")
+        want = (self.base, str(cfg.api_key or ""), float(cfg.timeout), id(self._http))
+        with self._lock:
+            if self._client is not None and self._client_for == want:
+                return self._client
+            old = self._client if self._http is None else None
+            if self._http is not None:
+                c = MarcarrClient(str(self._http.base_url), cfg.api_key or None,
+                                  timeout=cfg.timeout, session=cast(requests.Session, self._http),
+                                  user_agent=f"fanscut/{__version__}")
+            else:
+                c = MarcarrClient(self.base, cfg.api_key or None, timeout=cfg.timeout,
+                                  user_agent=f"fanscut/{__version__}")
+            c.max_retries = 0  # a Marcarr that is down shows as down at once, not after retries
+            c.session.headers["X-Marcarr-Client"] = "fanscut"  # Marcarr names the source
+            self._client, self._client_for = c, want
+        if old is not None:
+            old.session.close()
+        return c
+
     # -- calls ---------------------------------------------------------------------
     def call(
         self, method: str, path: str, *, params: dict[str, Any] | None = None, json: Any = None
     ) -> Any:
-        cfg = self._get_cfg().marcarr
-        headers = {"X-Marcarr-Client": "fanscut"}
-        if cfg.api_key:
-            headers["X-Api-Key"] = cfg.api_key
-        params = {k: v for k, v in (params or {}).items() if v is not None}
         try:
-            if self._http is not None:
-                r = self._http.request(method, path, params=params, json=json, headers=headers)
-            else:
-                if not self.base:
-                    raise AppError("set Marcarr's address in Settings (marcarr.url)")
-                r = self._session.request(
-                    method,
-                    self.base + "/api/v1" + path,
-                    params=params,
-                    json=json,
-                    headers=headers,
-                    timeout=cfg.timeout,
-                )
-        except requests.RequestException as exc:
-            raise ClientError(f"Marcarr at {self.base} did not answer: {exc}") from exc
-        if r.status_code == 404:
-            raise NotFoundError(self._detail(r) or f"Marcarr has no {path}")
-        if r.status_code in (401, 403):
-            raise ClientError(
-                f"Marcarr refused FansCut ({r.status_code}): set marcarr.api_key "
-                "to a key with the read, propose, review and run scopes",
-                r.status_code,
-            )
-        if r.status_code >= 500:
-            raise ClientError(f"Marcarr failed ({r.status_code}): {self._detail(r)}", r.status_code)
-        if r.status_code >= 400:
-            raise AppError(self._detail(r) or f"Marcarr said {r.status_code}")
-        if r.status_code == 204 or not r.content:
-            return None
-        return r.json()
+            return self.client().request(method, path, params=params, json=json)
+        except APIError as exc:
+            raise self._error(exc, path) from exc
 
-    @staticmethod
-    def _detail(r: Any) -> str:
-        try:
-            d = r.json()
-        except ValueError:
-            return str(r.text or "")[:300]
-        return str(d.get("detail") or "") if isinstance(d, dict) else ""
+    def _error(self, exc: APIError, path: str) -> Exception:
+        """Marcarr's refusal as the FansCut error the routes map onto a status."""
+        status, detail = exc.status, exc.detail
+        if status is None:
+            return ClientError(f"Marcarr at {self.base} did not answer: {exc}")
+        if status == 404:
+            return NotFoundError(detail or f"Marcarr has no {path}")
+        if status in (401, 403):
+            return ClientError(
+                f"Marcarr refused FansCut ({status}): set marcarr.api_key "
+                "to a key with the read, propose, review and run scopes",
+                status,
+            )
+        if status >= 500:
+            return ClientError(f"Marcarr failed ({status}): {detail}", status)
+        return AppError(detail or f"Marcarr said {status}")
 
     def get(self, path: str, **params: Any) -> Any:
         return self.call("GET", path, params=params)
 
     def post(self, path: str, body: Any = None) -> Any:
         return self.call("POST", path, json=body if body is not None else {})
+
+    def vocabulary(self) -> dict[str, Any]:
+        """The shared tag list as Marcarr serves it."""
+        try:
+            return self.client().vocabulary()
+        except APIError as exc:
+            raise self._error(exc, "/tags/vocabulary") from exc
+
+    def run(self, vid: str, steps: list[str]) -> dict[str, Any]:
+        """Queue *steps* for a video: {job, queued, steps, position}."""
+        try:
+            return self.client().run(vid, steps).model_dump()
+        except APIError as exc:
+            raise self._error(exc, f"/videos/{vid}/run") from exc
 
     # -- films and videos ----------------------------------------------------------
     def titles(self) -> dict[str, dict[str, Any]]:
@@ -132,7 +155,9 @@ class Link:
             return {}  # no Marcarr set up
         try:
             out = self._list_titles()
-        except ClientError as exc:  # remembered too, so a page doesn't wait on it again and again
+        # ValueError: a reply that does not fit marcarr.client's shapes. Remembered too,
+        # so a page doesn't wait on it again and again
+        except (ClientError, ValueError) as exc:
             log.warning("scene data from Marcarr is not available: %s", exc)
             out = {}
         with self._lock:
@@ -140,16 +165,11 @@ class Link:
         return out
 
     def _list_titles(self) -> dict[str, dict[str, Any]]:
-        out: dict[str, dict[str, Any]] = {}
-        page = 1
-        while True:
-            d = self.get("/titles", type="movie", per_page=500, page=page)
-            for t in d.get("items") or []:
-                out[t["id"]] = t
-            if page * 500 >= int(d.get("total") or 0):
-                break
-            page += 1
-        return out
+        try:
+            return {t.id: t.model_dump() for t in
+                    self.client().iter_titles(type="movie", per_page=500)}
+        except APIError as exc:
+            raise self._error(exc, "/titles") from exc
 
     def summary(self, film: Any) -> dict[str, Any] | None:
         return self.titles().get(title_id(film))

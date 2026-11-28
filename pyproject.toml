@@ -62,7 +62,11 @@ version = { attr = "fanscut.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient`",
+    # the scene tests hand marcarr.client a TestClient as its session; it passes a timeout
+    "ignore:You should not use the 'timeout' argument with the TestClient",
+]
 
 [tool.coverage.run]
 source = ["fanscut"]

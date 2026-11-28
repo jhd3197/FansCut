@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
+from marcarr import api
 from marcarr.common.config import MASK, ConfigBase, Secret, dig, lookup, read_yaml
 from marcarr.common.errors import ConfigError
 from marcarr.common.fileio import atomic_write
@@ -234,9 +235,8 @@ class AICfg(BaseModel):
     timeout: int = 120
 
 
-# The tag families of Marcarr's shared tag list, in its order.
-FAMILIES = ("occasion", "weather", "time", "place", "action", "beat", "people", "mood",
-            "creature", "element", "content")
+# The tag families of Marcarr's shared tag list (the one it ships), in its order.
+FAMILIES = tuple(api.vocab.families())
 
 
 class MarcarrCfg(BaseModel):

@@ -34,8 +34,10 @@ are Marcarr's settings.
 A film is the Marcarr title `movie:tmdb:<id>`, so Marcarr has it once it has
 scanned it from Plex. A film Marcarr doesn't have yet shows as not indexed, and
 **Index** says so. When Marcarr can't be reached, lists show FansCut's own cut
-tags; analysis and content tags wait until it is back. Analysis jobs show on
-the film's steps and through `/api/jobs/{id}`.
+tags; analysis and content tags wait until it is back. Tag names come from the
+last list Marcarr sent (kept as `tags.json` in the data folder) or, before it
+ever answered, from the list the installed `marcarr` package ships. Analysis
+jobs show on the film's steps and through `/api/jobs/{id}`.
 
 ## Index a film
 
