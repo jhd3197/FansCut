@@ -19,6 +19,11 @@ dependencies = [
     "numpy>=1.26",
     "prompture[media]>=1.19.2",
     "pillow>=10.1",
+    # Shared DB, jobs, config, Plex/*arr clients (marcarr.common), the Marcarr facade
+    # (marcarr.api) and its HTTP client. Marcarr's dev branch until 0.2.0 is released.
+    # TODO: switch to "marcarr[analysis]>=0.2,<0.3" once 0.2.0 is on PyPI (and drop the
+    # separate install in the Dockerfile).
+    "marcarr[analysis] @ https://github.com/jhd3197/marcarr/archive/refs/heads/dev.tar.gz",
 ]
 
 [project.optional-dependencies]
@@ -34,8 +39,6 @@ dev = [
     "types-requests>=2.31",
     "types-PyYAML>=6",
     "setuptools>=68",  # tests/test_packaging.py
-    # the scene tests run a real Marcarr app in-process (FansCut calls it over HTTP)
-    "marcarr @ https://github.com/jhd3197/marcarr/archive/refs/heads/main.tar.gz",
 ]
 docs = [
     "mkdocs-material>=9.5",

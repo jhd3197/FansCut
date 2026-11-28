@@ -24,7 +24,10 @@ def test_requirements_list_every_core_dependency():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     lines = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
     required = [ln.split("#")[0] for ln in lines if ln.strip() and not ln.startswith("#")]
-    assert _names(required) == _names(pyproject["project"]["dependencies"])
+    # marcarr follows its dev branch for now, so the Dockerfile installs it on its own
+    assert _names(required) | {"marcarr"} == _names(pyproject["project"]["dependencies"])
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "marcarr[analysis] @ https://github.com/jhd3197/marcarr/archive/" in dockerfile
 
 
 def test_the_lock_pins_every_requirement():
