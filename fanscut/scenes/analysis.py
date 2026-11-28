@@ -33,6 +33,13 @@ SHOWN: dict[str, tuple[str, ...]] = {
     "speech": ("subtitles",),
     "tags": ("tags",),
 }
+# the film page's step -> the Marcarr modules (of registry.needs) that must run for it
+MODULES: dict[str, tuple[str, ...]] = {
+    "shots": ("shots", "scenes"),
+    "faces": ("signals", "faces"),
+    "speech": ("subtitles",),
+    "tags": ("tags",),
+}
 TODO = {"signals": "Not measured", "faces": "Not looked at"}
 ORDER = ("failed", "running", "queued", "todo", "off", "done")  # a merged step shows the first
 
@@ -45,6 +52,21 @@ def _merge(sid: str, parts: list[tuple[str, str]]) -> dict[str, Any]:
     """Several Marcarr steps as one: the state that most needs attention, its detail."""
     state, detail = min(parts, key=lambda p: ORDER.index(p[0]))
     return _step(sid, state, detail)
+
+
+def _hold(step: dict[str, Any], modules: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Say so when Marcarr will not run a module this step needs (registry.py): tags
+    wait for its owner's OK, a module may be switched off there. A finished step keeps
+    its result."""
+    if step["state"] == "done":
+        return step
+    for name in MODULES[step["id"]]:
+        m = modules.get(name)
+        if m and not m["enabled"]:
+            step["detail"] = m["detail"] or f"Marcarr is not running {name} ({m['state']})"
+            step["module"] = {"name": name, "state": m["state"]}
+            break
+    return step
 
 
 def status(core: Core, key: str) -> dict[str, Any]:
@@ -71,6 +93,9 @@ def status(core: Core, key: str) -> dict[str, Any]:
     tags_state, tags_detail = get("tags", "Not tagged")
     ai = tags_state != "off"
     tags = _step("tags", tags_state, tags_detail if ai else "Set an AI model in Marcarr's Settings")
+    reg = core.scenes.registry.status()
+    steps_out = [_hold(x, reg["modules"]) for x in
+                 (shots, faces, _step("speech", speech_state, speech_detail), tags)]
     return {
         "key": key,
         "title": film.title,
@@ -79,7 +104,10 @@ def status(core: Core, key: str) -> dict[str, Any]:
         "ai": ai,
         "video": vid,
         "title_id": title_id(film),
-        "steps": [shots, faces, _step("speech", speech_state, speech_detail), tags],
+        "steps": steps_out,
+        # FansCut's registration with Marcarr (state, error, and per module: enabled,
+        # state, detail), so the page can say why a step is waiting
+        "marcarr": reg,
     }
 
 

@@ -124,11 +124,18 @@ docker compose -f docker-compose.yml -f docker-compose.marcarr.yml up -d
 ```
 
 Open <http://localhost:7470>, finish Marcarr's setup, and under Settings >
-Connected apps add a key with the read, propose, review and run scopes. Put
-that key in `FANSCUT_MARCARR_API_KEY` (or `marcarr.api_key` in `config.yaml`).
+Connected apps add a key with the read, propose, review, run and apps:register
+scopes (see [Scene tagging](scene-tagging.md#the-key-and-its-scopes) for what each
+one is for). Put that key in `FANSCUT_MARCARR_API_KEY` (or `marcarr.api_key` in
+`config.yaml`). To keep `apps:register` off the data key, give Marcarr a second
+key with only that scope and set it as `FANSCUT_MARCARR_REGISTER_KEY`.
 The overlay sets `FANSCUT_MARCARR_URL=http://marcarr:7470`. FansCut sends the
 key in the `X-Api-Key` header; do not put it on the URL as `?apikey=` — Marcarr
 refuses that with HTTP 400.
+
+The overlay pins Marcarr 0.2.0, which has no app registry: FansCut works with it
+but cannot register (Health shows "not registered, older than Marcarr 0.3"). Use
+a newer Marcarr image to register and to see tags wait for your OK.
 
 From another container, Marcarr always needs a key (0.2.0+). The service name
 `marcarr` is already a host Marcarr accepts; the overlay still sets

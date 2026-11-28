@@ -22,6 +22,7 @@ import requests
 from marcarr.common.errors import AppError, ClientError, FFmpegError, NotFoundError
 from marcarr.common.fileio import atomic_write
 from marcarr.common.jobs import JobContext
+from marcarr.common.net import apply_proxy
 from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
@@ -37,7 +38,6 @@ from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
 from .library.service import Library
 from .models import LABELS, TRIM_KINDS, Episode
-from .net import apply_proxy
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, run
 from .render.cache import RenderStore, render_hash
@@ -177,6 +177,7 @@ class Core:
                 http_anilist=CachedHttp(self.db, 0.8, cat.cache_days, cat.offline, self.session))
             self._fillers: anifiller.FillerIndex | None = None
             self.scenes.link.forget()  # Marcarr's address may have changed
+            self.scenes.registry.sync()  # ...and so may the key or what FansCut needs
 
     # -- filler data ----------------------------------------------------------
     @property

@@ -87,11 +87,11 @@ class Link:
             if self._http is not None:
                 c = MarcarrClient(str(self._http.base_url), cfg.api_key or None,
                                   timeout=cfg.timeout, session=cast(requests.Session, self._http),
-                                  user_agent=f"fanscut/{__version__}")
+                                  user_agent=f"fanscut/{__version__}", max_retries=0)
             else:
+                # no retries: a Marcarr that is down shows as down at once
                 c = MarcarrClient(self.base, cfg.api_key or None, timeout=cfg.timeout,
-                                  user_agent=f"fanscut/{__version__}")
-            c.max_retries = 0  # a Marcarr that is down shows as down at once, not after retries
+                                  user_agent=f"fanscut/{__version__}", max_retries=0)
             c.session.headers["X-Marcarr-Client"] = "fanscut"  # Marcarr names the source
             self._client, self._client_for = c, want
         if old is not None:
@@ -114,6 +114,15 @@ class Link:
             return ClientError(f"Marcarr at {self.base} did not answer: {exc}")
         if status == 404:
             return NotFoundError(detail or f"Marcarr has no {path}")
+        if status == 403 and path.startswith("/tags/mine"):
+            # Marcarr 0.2 / dev: My tags is the person's own list (admin key only). FansCut
+            # never uses an admin key; the propose scope is meant to cover adding a tag.
+            return ClientError(
+                "Marcarr does not let FansCut's key add to My tags yet (403): add the tag "
+                "in Marcarr's Settings > My tags, or update Marcarr once its propose scope "
+                "covers it",
+                status,
+            )
         if status in (401, 403):
             return ClientError(
                 f"Marcarr refused FansCut ({status}): set marcarr.api_key "

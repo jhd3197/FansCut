@@ -3,9 +3,16 @@
 #   1. mkdir -p marcarr-config && chown 1000:1000 marcarr-config
 #   2. docker compose -f docker-compose.yml -f docker-compose.marcarr.yml up -d
 #   3. open http://localhost:7470, finish Marcarr's setup, and under
-#      Settings > Connected apps add a key with the read, propose, review and
-#      run scopes
+#      Settings > Connected apps add a key with the read, propose, review, run
+#      and apps:register scopes (or put apps:register on a second key that has
+#      only that scope, for FANSCUT_MARCARR_REGISTER_KEY)
 #   4. put the key in FANSCUT_MARCARR_API_KEY (or config.yaml's marcarr.api_key)
+#
+# FansCut tells Marcarr at start which analysis it needs (the apps:register
+# scope), so Settings > Connected apps lists it. Tags cost AI money: Marcarr
+# waits for your OK ("Allow for fanscut") and FansCut's film page says so.
+# That needs a Marcarr newer than 0.2.0; with 0.2.0 FansCut still works, it just
+# can't register. TODO: pin ghcr.io/jhd3197/marcarr:0.3.0 when it is released.
 #
 # FansCut reaches Marcarr at http://marcarr:7470 and sends the key in the
 # X-Api-Key header (not ?apikey=). "marcarr" is a Docker service name, so
@@ -19,6 +26,7 @@ services:
     environment:
       FANSCUT_MARCARR_URL: ${FANSCUT_MARCARR_URL:-http://marcarr:7470}
       FANSCUT_MARCARR_API_KEY: ${FANSCUT_MARCARR_API_KEY:-}
+      FANSCUT_MARCARR_REGISTER_KEY: ${FANSCUT_MARCARR_REGISTER_KEY:-}
     depends_on:
       - marcarr
   marcarr:

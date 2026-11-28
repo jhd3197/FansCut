@@ -87,3 +87,23 @@ def test_errors_never_contain_credentials():
     with pytest.raises(ClientError) as ei:
         PlexClient("http://plex.test:32400", "sekrit").identity()
     assert "sekrit" not in str(ei.value)
+
+
+def test_library_clients_use_marcarrs_proxy_rules(cfg):
+    """The proxy comes from marcarr.common.net: a LAN server goes direct, an internet one
+    through network.proxy."""
+    from fanscut.core import Core
+    from fanscut.library.service import Library
+    from fanscut.render import ffmpeg
+    from fanscut.schema import Database
+
+    cfg.network.proxy = "http://proxy.example:3128"
+    lib = Library(cfg, ffmpeg.Prober(cfg.ffmpeg, Database(":memory:")))
+    lan = lib._client(SonarrClient, "http://sonarr:8989", "k")
+    wan = lib._client(SonarrClient, "https://sonarr.example.com", "k")
+    assert lan.session.proxies == {} and lan.session.trust_env is False
+    assert wan.session.proxies == {"http": cfg.network.proxy, "https": cfg.network.proxy}
+    core = Core(cfg, Database(":memory:"))
+    assert core.session.proxies["https"] == cfg.network.proxy  # catalogues, GitHub
+    core.scenes.close()
+

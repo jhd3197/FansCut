@@ -93,8 +93,11 @@ ai:                      # cuts from notes and scene tagging, through Prompture
 
 marcarr:                 # the Marcarr server that analyses films (shots, scenes, faces, tags)
   url: http://127.0.0.1:7470   # FANSCUT_MARCARR_URL; "" = no scene analysis; Compose: http://marcarr:7470
-  api_key: ""            # Marcarr > Settings > Connected apps (read, propose, review, run); FANSCUT_MARCARR_API_KEY (sent as X-Api-Key, never ?apikey=)
+  api_key: ""            # Marcarr > Settings > Connected apps (read, propose, review, run, apps:register); FANSCUT_MARCARR_API_KEY (sent as X-Api-Key, never ?apikey=)
   timeout: 30
+  register_app: true     # tell Marcarr at start which analysis FansCut needs (needs a Marcarr with the app registry)
+  register_key: ""       # a key with only apps:register, if api_key's has not got it; FANSCUT_MARCARR_REGISTER_KEY
+  app_url: ""            # where Marcarr can reach FansCut (shown in its Connected apps); "" = not sent
 
 cut:                     # defaults for every series; each series can override
   preset: canon_only     # canon_only | canon_mixed | everything | custom
