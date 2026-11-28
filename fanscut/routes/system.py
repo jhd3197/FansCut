@@ -12,13 +12,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
+from marcarr.common.errors import AppError, ClientError
 from pydantic import BaseModel
 
 from .. import __version__, config, doctor, logs
-from ..clients.plex import PlexClient
-from ..clients.radarr import RadarrClient
-from ..clients.sonarr import SonarrClient
-from ..errors import ClientError, FansCutError
 from ..security import rate_limit
 from . import CoreDep
 
@@ -110,7 +108,7 @@ def detect_local_apps(core: CoreDep, request: Request) -> dict[str, Any]:
         try:
             config.save(new, path)
         except OSError as exc:
-            raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+            raise AppError(f"could not write {path}: {exc.strerror}") from exc
         core.apply_config(new)
     return {"filled": filled,
             "found": [{"service": f.service, "url": f.url, "source": f.source} for f in found],
@@ -119,12 +117,12 @@ def detect_local_apps(core: CoreDep, request: Request) -> dict[str, Any]:
 
 @router.put("/api/settings", tags=["settings"])
 def put_settings(core: CoreDep, body: dict[str, Any], request: Request) -> dict[str, Any]:
-    new = config.merge_update(core.cfg, body, from_http=True)
+    new = config.merge_update(core.cfg, body)
     path: Path = request.app.state.config_path
     try:
         config.save(new, path)
     except OSError as exc:
-        raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+        raise AppError(f"could not write {path}: {exc.strerror}") from exc
     core.apply_config(new)
     pending = restart_needed(core, request)
     return config.masked(new) | {"env_locked": config.env_locked(),
@@ -141,7 +139,7 @@ class TestBody(BaseModel):
 def _secret_for(posted_url: str | None, saved_url: str, posted: str | None, saved: str) -> str:
     """The secret to test with. A saved secret is only ever sent to the saved URL: a
     new URL needs its key typed in again, so a test cannot leak the stored one."""
-    if posted not in (None, "", config.MASK):
+    if posted not in (None, "", config.MASK, config.LEGACY_MASK):
         return posted or ""
     if posted_url and posted_url.rstrip("/") != saved_url.rstrip("/"):
         raise ValueError("enter the key again to test a different URL")
@@ -181,7 +179,7 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
             return {"ok": p.is_dir(), "message": "folder found" if p.is_dir() else "not a folder"}
     except (ClientError, ValueError) as exc:
         return {"ok": False, "message": str(exc)}
-    raise FansCutError(f"unknown service {service!r}")
+    raise AppError(f"unknown service {service!r}")
 
 
 def _arr_extras(client: Any) -> dict[str, Any]:
@@ -214,4 +212,4 @@ def cache_clear(core: CoreDep, name: str) -> dict[str, Any]:
         n = core.db.one("SELECT COUNT(*) AS n FROM http_cache")
         core.db.execute("DELETE FROM http_cache")
         return {"removed": n["n"] if n else 0}
-    raise FansCutError(f"unknown cache {name!r}")
+    raise AppError(f"unknown cache {name!r}")

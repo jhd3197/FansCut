@@ -13,8 +13,8 @@ import re
 import uuid
 from typing import Any
 
-from ..db import Database, dumps
-from ..errors import FansCutError, NotFoundError
+from marcarr.common.db import Database, dumps
+from marcarr.common.errors import AppError, NotFoundError
 
 STATUSES = ("proposed", "accepted", "rejected")
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -32,18 +32,18 @@ def norm_tag(tag: Any) -> str:
     """ "Great Hall" -> "great-hall"; "fc:No face" -> "fc:no-face" (FansCut's smart
     tags keep their prefix); rejects anything that isn't a short slug."""
     if not isinstance(tag, str):
-        raise FansCutError("tags must be strings")
+        raise AppError("tags must be strings")
     raw = tag.strip().lower()
     prefix = SMART if raw.startswith(SMART) else ""
     t = re.sub(r"[^a-z0-9]+", "-", raw[len(prefix) :]).strip("-")
     if not TAG_RE.match(t):
-        raise FansCutError(f"bad tag {tag!r} (letters, digits and dashes, up to 40)")
+        raise AppError(f"bad tag {tag!r} (letters, digits and dashes, up to 40)")
     return prefix + t
 
 
 def clean_tags(tags: Any) -> list[str]:
     if not isinstance(tags, list) or not tags:
-        raise FansCutError("give at least one tag")
+        raise AppError("give at least one tag")
     out: list[str] = []
     for t in tags[:MAX_TAGS]:
         n = norm_tag(t)
@@ -56,13 +56,13 @@ def clean_people(people: Any) -> list[dict[str, str]]:
     if people is None:
         return []
     if not isinstance(people, list):
-        raise FansCutError("people must be a list")
+        raise AppError("people must be a list")
     out = []
     for p in people[:MAX_PEOPLE]:
         if isinstance(p, str):
             p = {"character": p}
         if not isinstance(p, dict):
-            raise FansCutError("each person is a name or {name, character}")
+            raise AppError("each person is a name or {name, character}")
         entry = {k: str(p[k]).strip()[:120] for k in ("name", "character") if p.get(k)}
         if entry:
             out.append(entry)
@@ -73,11 +73,11 @@ def clean_range(start: Any, end: Any, duration: float | None = None) -> tuple[fl
     try:
         a, b = float(start), float(end)
     except (TypeError, ValueError) as exc:
-        raise FansCutError("start and end must be seconds") from exc
+        raise AppError("start and end must be seconds") from exc
     if a < 0 or b <= a:
-        raise FansCutError("end must be after start, both from 0")
+        raise AppError("end must be after start, both from 0")
     if duration and b > duration + 5:
-        raise FansCutError(f"end {b:.1f}s is past the film's end ({duration:.1f}s)")
+        raise AppError(f"end {b:.1f}s is past the film's end ({duration:.1f}s)")
     return round(a, 3), round(b, 3)
 
 
@@ -120,7 +120,7 @@ class SceneStore:
         evidence: list[str] | None = None,
     ) -> dict[str, Any]:
         if status not in STATUSES:
-            raise FansCutError(f"status must be one of {', '.join(STATUSES)}")
+            raise AppError(f"status must be one of {', '.join(STATUSES)}")
         tid = uuid.uuid4().hex[:12]
         now = _now()
         self.db.execute(
@@ -167,7 +167,7 @@ class SceneStore:
             fields["summary"] = str(changes["summary"] or "")[:MAX_SUMMARY]
         if "status" in changes:
             if changes["status"] not in STATUSES:
-                raise FansCutError(f"status must be one of {', '.join(STATUSES)}")
+                raise AppError(f"status must be one of {', '.join(STATUSES)}")
             fields["status"] = changes["status"]
         if not fields:
             return cur

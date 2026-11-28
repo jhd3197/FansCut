@@ -18,11 +18,11 @@ import json
 import re
 from typing import Any
 
+from marcarr.common.errors import AppError
 from pydantic import BaseModel, ValidationError
 
 from . import recipe as recipe_mod
 from .config import AICfg
-from .errors import FansCutError
 from .models import Episode, Series
 
 SYSTEM = """\
@@ -49,7 +49,7 @@ Rules:
 """
 
 
-class AIError(FansCutError):
+class AIError(AppError):
     pass
 
 

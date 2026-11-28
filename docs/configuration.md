@@ -272,7 +272,7 @@ provide them:
    trimmed contents are the value. This is the Docker/Compose secrets style. If
    both `NAME` and `NAME_FILE` are set, `NAME` wins.
 
-The settings API masks secrets (`***`), and FansCut never logs them or puts
+The settings API masks secrets (`••••`), and FansCut never logs them or puts
 them in error messages.
 
 ### Doppler

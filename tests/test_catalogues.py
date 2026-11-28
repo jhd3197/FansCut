@@ -1,11 +1,11 @@
 import pytest
 import requests
 import responses
+from marcarr.common.errors import ClientError
 
 from fanscut.catalogues import anilist, jikan
 from fanscut.catalogues import match as cmatch
 from fanscut.catalogues.http import CachedHttp, RateLimiter
-from fanscut.errors import ClientError
 from fanscut.models import Series
 
 URL = "https://example.test/api"

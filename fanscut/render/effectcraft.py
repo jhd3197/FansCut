@@ -28,8 +28,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from marcarr.common.errors import FFmpegError
+
 from ..config import FFmpegCfg
-from ..errors import FFmpegError
 from ..models import Segment
 from . import ffmpeg
 

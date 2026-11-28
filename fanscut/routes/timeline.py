@@ -6,9 +6,9 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
+from marcarr.common.errors import AppError, NotFoundError
 from pydantic import BaseModel, Field
 
-from ..errors import FansCutError, NotFoundError
 from . import CoreDep
 
 router = APIRouter(prefix="/api", tags=["timelines"])
@@ -70,7 +70,7 @@ def poster_use_image(core: CoreDep, tid: str, body: PosterImageBody) -> dict[str
     try:
         data = base64.b64decode(body.image.split(",", 1)[-1], validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise FansCutError("the image is not base64") from exc
+        raise AppError("the image is not base64") from exc
     return core.posters.use_image(tid, data, body.kind)
 
 

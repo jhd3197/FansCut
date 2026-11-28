@@ -25,7 +25,7 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .errors import FansCutError, NotFoundError
+from marcarr.common.errors import AppError, NotFoundError
 
 if TYPE_CHECKING:
     from .core import Core
@@ -80,7 +80,7 @@ def image_bytes(img: Any) -> bytes:
     import base64
 
     if img is None:
-        raise FansCutError("the image model returned no image")
+        raise AppError("the image model returned no image")
     if isinstance(img, (bytes, bytearray)):
         return bytes(img)
     data = getattr(img, "data", img)
@@ -176,15 +176,15 @@ class Posters:
         from PIL import Image, UnidentifiedImageError
 
         if kind not in USE_KINDS:
-            raise FansCutError("kind is frame or title")
+            raise AppError("kind is frame or title")
         try:
             with Image.open(io.BytesIO(data)) as im:
                 if max(im.size) > MAX_SIDE or min(im.size) < 16:
-                    raise FansCutError("the poster is too big or too small")
+                    raise AppError("the poster is too big or too small")
                 out = io.BytesIO()
                 im.convert("RGB").save(out, "PNG")
         except (UnidentifiedImageError, OSError) as exc:
-            raise FansCutError("that is not an image") from exc
+            raise AppError("that is not an image") from exc
         folder = self.folder(tid)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "chosen.png").write_bytes(out.getvalue())
@@ -243,20 +243,20 @@ class Posters:
     def start(self, tid: str, stills: list[dict[str, Any]], with_title: bool = True) -> dict:
         model = (self.core.cfg.posters.ai_model or "").strip()
         if not model:
-            raise FansCutError("set an image model under Settings, Posters first")
+            raise AppError("set an image model under Settings, Posters first")
         if not stills:
-            raise FansCutError("pick at least one still")
+            raise AppError("pick at least one still")
         doc = self.core.get_timeline(tid)["doc"]
         sources = doc.get("sources") or {}
         refs = []
         for s in stills[:MAX_STILLS]:
             src, t = str(s.get("src") or ""), s.get("t")
             if src not in sources or not isinstance(t, (int, float)) or t < 0:
-                raise FansCutError("each still is {src, t} of one of the cut's sources")
+                raise AppError("each still is {src, t} of one of the cut's sources")
             refs.append((src, float(t)))
         with self._lock:
             if (self._tasks.get(tid) or {}).get("status") == "running":
-                raise FansCutError("a poster for this cut is already being made")
+                raise AppError("a poster for this cut is already being made")
             self._tasks[tid] = {"status": "running", "started": time.time(), "message": "Starting"}
         threading.Thread(
             target=self._run,

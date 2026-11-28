@@ -13,12 +13,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
+from marcarr.common.errors import ClientError, NotFoundError
+
 from ..cache import SourceCache
-from ..clients.plex import PlexClient
-from ..clients.radarr import RadarrClient
-from ..clients.sonarr import SonarrClient
 from ..config import Config
-from ..errors import ClientError, NotFoundError
 from ..models import Episode, Movie, Series
 from ..net import apply_proxy
 from . import scan

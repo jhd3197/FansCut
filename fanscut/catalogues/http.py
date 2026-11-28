@@ -14,9 +14,8 @@ from collections.abc import Callable
 from typing import Any
 
 import requests
-
-from ..db import Database
-from ..errors import ClientError
+from marcarr.common.db import Database
+from marcarr.common.errors import ClientError
 
 
 class RateLimiter:

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .errors import FansCutError
+from marcarr.common.errors import AppError
+
 from .models import LABELS, TRIM_KINDS
 from .planner import PRESETS
 
@@ -24,7 +25,7 @@ OPTION_KEYS = ("unknown_policy", "keep_intro_first_episode", "pad", "merge_gap",
                "transition")
 
 
-class RecipeError(FansCutError):
+class RecipeError(AppError):
     pass
 
 

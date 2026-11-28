@@ -102,7 +102,7 @@ def test_radarr_remote_urls_go_to_the_browser_directly():
 
 @responses.activate
 def test_plex_skips_overlaid_uploads_for_the_clean_agent_poster():
-    from fanscut.clients.plex import PlexClient
+    from marcarr.common.clients import PlexClient
 
     responses.get(f"{PLEX}/library/metadata/9/posters", json={"MediaContainer": {"Metadata": [
         {"key": "upload://posters/kometa-overlay", "provider": "upload", "selected": True},
@@ -120,7 +120,7 @@ def _store(tmp_path, fetch):
 
 
 def test_transient_error_is_not_remembered_as_no_art(tmp_path):
-    from fanscut.errors import ClientError
+    from marcarr.common.errors import ClientError
 
     calls = []
 
@@ -140,7 +140,7 @@ def test_stale_art_is_served_and_kept_when_the_refresh_fails(tmp_path):
     import os
     import time
 
-    from fanscut.errors import ClientError
+    from marcarr.common.errors import ClientError
 
     state = {"fail": False}
 

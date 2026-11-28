@@ -27,8 +27,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from marcarr.common.db import Database, dumps
+
 from ..config import Config
-from ..db import Database, dumps
 from ..models import Movie, Series
 from ..render import ffmpeg
 from . import known, scan

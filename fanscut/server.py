@@ -12,14 +12,13 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from marcarr.common.errors import AppError, ClientError, NotFoundError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__, config, logs, security
 from .config import Config
 from .core import Core
-from .db import Database
-from .errors import ClientError, FansCutError, NotFoundError
 from .routes import (
     auth,
     browse,
@@ -35,6 +34,7 @@ from .routes import (
     timeline,
     webhooks,
 )
+from .schema import Database
 
 log = logging.getLogger("fanscut.server")
 
@@ -175,8 +175,8 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
     async def _upstream(_r: Request, exc: ClientError) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "code": "upstream"}, status_code=502)
 
-    @app.exception_handler(FansCutError)
-    async def _bad(_r: Request, exc: FansCutError) -> JSONResponse:
+    @app.exception_handler(AppError)
+    async def _bad(_r: Request, exc: AppError) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "code": "bad_request"}, status_code=400)
 
     @app.exception_handler(ValueError)

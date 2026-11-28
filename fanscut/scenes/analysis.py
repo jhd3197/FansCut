@@ -1,8 +1,9 @@
 """A film's analysis as four steps (shots, faces, speech, tags), for the film page.
 
-Marcarr runs the analysis (link.py) in seven steps; the film page shows four:
-shots = Marcarr's shots and scenes, faces = its measured signals and face matches,
-speech = its subtitles, tags = its tags step. ``start`` queues what is missing.
+Marcarr runs the analysis (link.py) in the steps of ``marcarr.api.STEPS``; the film
+page shows four (``SHOWN``, checked against them in the tests): shots = Marcarr's
+shots and scenes, faces = its measured signals and face matches, speech = its
+subtitles, tags = its tags step. ``start`` queues what is missing.
 """
 
 from __future__ import annotations
@@ -25,6 +26,14 @@ STATE = {
     "none": "off",
     "off": "off",
 }
+# the film page's step -> the Marcarr steps (of api.STEPS) it is made of; cast has none
+SHOWN: dict[str, tuple[str, ...]] = {
+    "shots": ("shots", "scenes"),
+    "faces": ("signals", "faces"),
+    "speech": ("subtitles",),
+    "tags": ("tags",),
+}
+TODO = {"signals": "Not measured", "faces": "Not looked at"}
 ORDER = ("failed", "running", "queued", "todo", "off", "done")  # a merged step shows the first
 
 
@@ -51,14 +60,14 @@ def status(core: Core, key: str) -> dict[str, Any]:
         state = STATE.get(i["state"], "todo")
         return state, i.get("detail") or ("Done" if state == "done" else todo)
 
-    shots = _merge("shots", [get("shots", "Not indexed"), get("scenes", "Not indexed")])
+    shots = _merge("shots", [get(s, "Not indexed") for s in SHOWN["shots"]])
     n = int(info.get("scenes") or 0)
     if shots["state"] == "done" and n:
         shots["detail"] = f"{shots['detail']}, {n} scene{'s' if n != 1 else ''}"
     speech_state, speech_detail = get("subtitles", "Read with the shots")
     if speech_state == "off":
         speech_state, speech_detail = "todo", "No subtitles: transcribe the audio in Marcarr"
-    faces = _merge("faces", [get("signals", "Not measured"), get("faces", "Not looked at")])
+    faces = _merge("faces", [get(s, TODO[s]) for s in SHOWN["faces"]])
     tags_state, tags_detail = get("tags", "Not tagged")
     ai = tags_state != "off"
     tags = _step("tags", tags_state, tags_detail if ai else "Set an AI model in Marcarr's Settings")

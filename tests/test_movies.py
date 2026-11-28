@@ -42,7 +42,7 @@ def test_find_movie_prefers_the_asked_edition(cfg, tmp_path):
 
 
 def test_radarr_client_lists_movies():
-    from fanscut.clients.radarr import RadarrClient
+    from marcarr.common.clients import RadarrClient
 
     with responses.RequestsMock() as rsps:
         rsps.add(responses.GET, f"{RADARR}/api/v3/movie",

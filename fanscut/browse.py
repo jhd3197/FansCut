@@ -13,8 +13,9 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from marcarr.common.errors import NotFoundError
+
 from .art import art_ref
-from .errors import NotFoundError
 from .library import check, known
 
 if TYPE_CHECKING:

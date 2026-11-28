@@ -10,7 +10,7 @@ import responses
 from fastapi.testclient import TestClient
 
 from fanscut.config import Config
-from fanscut.db import Database
+from fanscut.schema import Database
 from fanscut.server import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -123,7 +123,7 @@ def test_host(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_retry_sleep(monkeypatch):
-    monkeypatch.setattr("fanscut.clients.base.time.sleep", lambda _s: None)
+    monkeypatch.setattr("marcarr.common.clients.base.time.sleep", lambda _s: None)
 
 
 class FakeLLM:

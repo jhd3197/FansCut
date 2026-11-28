@@ -13,7 +13,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import responses
 from fastapi.testclient import TestClient
+from marcarr.common.errors import AppError
 
 from fanscut.scenes import link
 from fanscut.scenes import store as st
@@ -62,16 +64,13 @@ def test_cut_tags_keep_their_prefix():
 @pytest.fixture
 def marcarr_list(tmp_path):
     """The tag list read from a Marcarr (no film needed), kept in a file like the app does."""
-    from marcarr.config import Config as MarcarrConfig
-    from marcarr.core import Core as MarcarrCore
-    from marcarr.server import create_app as marcarr_app
+    from marcarr import api
 
     from fanscut.scenes import vocab
 
-    mcfg = MarcarrConfig.model_validate({"server": {"data_dir": str(tmp_path / "marcarr")},
-                                         "setup_done": True})
-    m = MarcarrCore(mcfg, tmp_path / "marcarr.yaml", start_worker=False)
-    http = TestClient(marcarr_app(m))
+    m = api.make_core({"server": {"data_dir": str(tmp_path / "marcarr")}, "setup_done": True},
+                      tmp_path / "marcarr.yaml")
+    http = TestClient(api.create_app(m))
     vocab.use(lambda: http.get("/api/v1/tags/vocabulary").json(), lambda: tmp_path / "tags.json")
     yield http
     vocab.use(None)
@@ -110,13 +109,16 @@ def test_vocab_without_marcarr(tmp_path):
 
     try:
         vocab.use(down, lambda: tmp_path / "tags.json")
-        assert vocab.load()["tags"] == [] and vocab.families() == []  # never read: empty
-        assert vocab.name("fc:filler") == "Filler" and vocab.get("christmas") is None
+        # never read: the list the installed Marcarr ships
+        from marcarr import api
+
+        assert vocab.families() == api.vocab.families() and vocab.custom_tags() == []
+        assert vocab.name("fc:filler") == "Filler" and vocab.get("christmas")["family"] == "occasion"
         saved = {"version": 2, "families": ["occasion"], "cut_tags": [],
-                 "tags": [{"id": "christmas", "name": "Christmas", "family": "occasion"}]}
+                 "tags": [{"id": "christmas", "name": "Xmas", "family": "occasion"}]}
         (tmp_path / "tags.json").write_text(json.dumps(saved), encoding="utf-8")
         vocab.forget()
-        assert vocab.name("christmas") == "Christmas"  # the last list read is used
+        assert vocab.name("christmas") == "Xmas"  # the last list read wins over the shipped one
     finally:
         vocab.use(None)
 
@@ -163,26 +165,29 @@ def test_films_become_marcarr_titles():
 
 def test_the_link_reports_what_marcarr_says(cfg):
     import requests
-
-    from fanscut.errors import ClientError, FansCutError, NotFoundError
+    from marcarr.common.errors import AppError, ClientError, NotFoundError
 
     class Reply:
         def __init__(self, status, body=None):
             self.status_code, self._body = status, body
             self.content = b"x" if body is not None else b""
             self.text = ""
+            self.headers = {}
 
         def json(self):
             return self._body
 
     sent = []
 
-    class Http:
+    class Http:  # what marcarr.client.MarcarrClient needs of a session
+        base_url = "http://marcarr.test/api/v1"
+
         def __init__(self, reply):
             self.reply = reply
+            self.headers = {}
 
-        def request(self, method, path, **kw):
-            sent.append((method, path, kw))
+        def request(self, method, url, **kw):
+            sent.append((method, url, kw, dict(self.headers)))
             if isinstance(self.reply, Exception):
                 raise self.reply
             return self.reply
@@ -194,22 +199,52 @@ def test_the_link_reports_what_marcarr_says(cfg):
     ln = link.Link(lambda: cfg)
     ln.use(Http(Reply(200, {"ok": 1})))
     assert ln.get("/status", skip=None, x=1) == {"ok": 1}
-    method, path, kw = sent[-1]
-    assert (method, path, kw["params"]) == ("GET", "/status", {"x": 1})
-    assert kw["headers"] == {"X-Marcarr-Client": "fanscut", "X-Api-Key": "mk_test"}
-    for status, err in ((404, NotFoundError), (403, ClientError), (500, ClientError), (400, FansCutError)):
+    method, url, kw, headers = sent[-1]
+    assert (method, url, kw["params"]) == ("GET", "http://marcarr.test/api/v1/status", {"x": 1})
+    assert "apikey" not in (kw.get("params") or {})
+    assert "apikey=" not in url.lower()
+    assert headers["X-Marcarr-Client"] == "fanscut" and headers["X-Api-Key"] == "mk_test"
+    assert headers["User-Agent"].startswith("fanscut/")
+    for status, err in ((404, NotFoundError), (403, ClientError), (500, ClientError), (400, AppError)):
         ln.use(Http(Reply(status, {"detail": "nope"})))
         with pytest.raises(err):
             ln.get("/x")
     ln.use(Http(requests.ConnectionError("refused")))
     with pytest.raises(ClientError, match="did not answer"):
         ln.get("/x")
+    assert len([s for s in sent if s[1].endswith("/x")]) == 5  # no retries: down shows at once
+
+
+@responses.activate
+def test_the_link_calls_the_marcarr_in_settings(cfg):
+    cfg.marcarr.url, cfg.marcarr.api_key = "http://marcarr.lan:7470/", "mk_one"
+    ln = link.Link(lambda: cfg)
+    responses.add(responses.GET, "http://marcarr.lan:7470/api/v1/tags/vocabulary",
+                  json={"version": 3, "families": [], "tags": [], "cut_tags": []})
+    responses.add(responses.POST, "http://marcarr.lan:7470/api/v1/videos/v1/run",
+                  json={"job": "j1", "queued": ["tags"], "steps": ["tags"], "position": 2})
+    assert ln.vocabulary()["version"] == 3
+    out = ln.run("v1", ["tags"])
+    assert (out["job"], out["position"]) == ("j1", 2)
+    assert json.loads(responses.calls[1].request.body) == {"steps": ["tags"]}
+    for call in responses.calls:
+        # Marcarr 0.2.0 returns 400 for ?apikey=; the key goes in X-Api-Key (or Bearer)
+        assert "apikey=" not in call.request.url.lower()
+        assert call.request.headers["X-Api-Key"] == "mk_one"
+        assert "Authorization" not in call.request.headers
+    first = ln.client()
+    cfg.marcarr.api_key = "mk_two"  # a settings change makes a new client
+    assert ln.client() is not first and ln.client() is ln.client()
+    ln.close()
+    cfg.marcarr.url = ""
+    with pytest.raises(AppError, match="marcarr.url"):
+        ln.get("/status")
 
 
 def test_vocab_api_and_cut_tag_counts(cfg, tmp_path):
     with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
         v = c.get("/api/scenes/vocab").json()
-        assert v["version"] == 0 and v["tags"] == []  # no Marcarr set up: no list yet
+        assert v["version"] >= 2 and v["tags"]  # no Marcarr set up: the list Marcarr ships
         store = c.app.state.core.scenes.store  # a cut tag made before Marcarr kept them
         store.add_tag("radarr:1", 671, 10, 40, ["fc:filler"], [], source="user")
         counts = {t["tag"]: t for t in c.get("/api/scenes/tag-counts").json()["tags"]}
@@ -239,12 +274,10 @@ def film_dir(tmp_path_factory):
 @pytest.fixture
 def marcarr(tmp_path, film_dir):
     """A Marcarr with the test film, as if it had scanned it from Plex."""
-    from marcarr.config import Config as MarcarrConfig
-    from marcarr.core import Core as MarcarrCore
+    from marcarr import api
 
-    mcfg = MarcarrConfig.model_validate({"server": {"data_dir": str(tmp_path / "marcarr")},
-                                         "setup_done": True})
-    m = MarcarrCore(mcfg, tmp_path / "marcarr.yaml", start_worker=False)
+    m = api.make_core({"server": {"data_dir": str(tmp_path / "marcarr")}, "setup_done": True},
+                      tmp_path / "marcarr.yaml")
     m.store.upsert_title({"id": "movie:tmdb:671", "type": "movie", "name": "Snow Film",
                           "sort_name": "snow film", "year": 2001, "tmdb_id": 671})
     m.library.add_file("movie:tmdb:671", str(film_dir / "Snow Film (2001) {tmdb-671}" / "film.mkv"))
@@ -260,7 +293,7 @@ def marcarr_ai(m) -> None:
 
 @pytest.fixture
 def sc(cfg, tmp_path, film_dir, marcarr, monkeypatch):
-    from marcarr.server import create_app as marcarr_app
+    from marcarr import api
 
     cfg.library.movies.path = str(film_dir)
     cfg.catalogues.offline = True
@@ -269,7 +302,7 @@ def sc(cfg, tmp_path, film_dir, marcarr, monkeypatch):
     monkeypatch.setattr("fanscut.browse._collections_of", lambda m: ["Snow Saga"])
     with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
         c.core = c.app.state.core  # type: ignore[attr-defined]
-        c.core.scenes.link.use(TestClient(marcarr_app(marcarr), base_url="http://marcarr/api/v1"))
+        c.core.scenes.link.use(TestClient(api.create_app(marcarr), base_url="http://marcarr/api/v1"))
         film = c.get("/api/scenes/films").json()["films"][0]
         assert film["franchises"] == ["Snow Saga"] and film["indexed"] is False
         assert film["in_marcarr"] is True
@@ -281,7 +314,9 @@ def sc(cfg, tmp_path, film_dir, marcarr, monkeypatch):
 
 def _fake_ai(monkeypatch, first_end=10.0):
     """Marcarr's dialogue pass finds Christmas in the first scene; the look confirms it."""
-    from marcarr.stages import label
+    from marcarr import api
+
+    label = api.label  # needs marcarr[analysis]: loaded on first use
 
     def read(cfg, doc, title, tags, cast, cancel=None, progress=None):
         return [{"start": 0.0, "end": first_end, "tags": ["christmas"], "people": ["Harry"],
@@ -293,7 +328,7 @@ def _fake_ai(monkeypatch, first_end=10.0):
 
     monkeypatch.setattr(label, "read", read)
     monkeypatch.setattr(label, "look", look)
-    monkeypatch.setattr("marcarr.stages.tagger.text_pass", lambda *a, **k: [])
+    monkeypatch.setattr(api.tagger, "text_pass", lambda *a, **k: [])
 
 
 @needs_ffmpeg

@@ -38,3 +38,11 @@ def test_analysis_steps_and_queueing(sc):  # noqa: F811
     marcarr_ai(sc.m)
     res, states = _states(sc, key)
     assert states["tags"] == "todo" and res["ai"] is True
+
+
+def test_the_film_page_steps_are_marcarrs():
+    from marcarr import api
+
+    from fanscut.scenes.analysis import SHOWN
+
+    assert {s for parts in SHOWN.values() for s in parts} <= set(api.STEPS)

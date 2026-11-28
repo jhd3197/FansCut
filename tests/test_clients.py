@@ -1,11 +1,8 @@
 import pytest
 import requests
 import responses
-
-from fanscut.clients.base import BaseClient
-from fanscut.clients.plex import PlexClient
-from fanscut.clients.sonarr import SonarrClient
-from fanscut.errors import ClientError
+from marcarr.common.clients import BaseClient, PlexClient, SonarrClient
+from marcarr.common.errors import ClientError
 
 S = "http://sonarr.test:8989"
 P = "http://plex.test:32400"
@@ -13,7 +10,7 @@ P = "http://plex.test:32400"
 
 @pytest.fixture(autouse=True)
 def no_sleep(monkeypatch):
-    monkeypatch.setattr("fanscut.clients.base.time.sleep", lambda _s: None)
+    monkeypatch.setattr("marcarr.common.clients.base.time.sleep", lambda _s: None)
 
 
 @responses.activate

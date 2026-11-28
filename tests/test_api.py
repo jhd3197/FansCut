@@ -53,7 +53,7 @@ def test_unknown_series_is_404(client):
 # -- settings ------------------------------------------------------------------
 def test_settings_masked_saved_and_applied(client, tmp_path):
     shown = client.get("/api/settings").json()
-    assert shown["library"]["sonarr"]["api_key"] == "***"
+    assert shown["library"]["sonarr"]["api_key"] == "••••"
     shown["cut"]["pad"] = 2.5
     r = client.put("/api/settings", json=shown)
     assert r.status_code == 200 and r.json()["cut"]["pad"] == 2.5

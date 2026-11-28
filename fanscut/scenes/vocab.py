@@ -2,8 +2,9 @@
 
 Marcarr owns the list: FansCut keeps no copy in its code. The running scene
 service registers how to fetch it (``use``); the last list fetched is kept in a
-file next to the database, so FansCut still names its tags when Marcarr is down
-or not set up yet. With neither, the list is empty and tags show by their ids.
+file next to the database, so FansCut still names its tags when Marcarr is down.
+Before any list was fetched (Marcarr not set up yet), it is the one the installed
+Marcarr ships (``marcarr.api.vocab``), without custom tags.
 
 Content tags have plain ids (``christmas``); FansCut's own cut tags carry
 ``fc:`` (``fc:filler``). The app shows names only, never the prefix.
@@ -21,6 +22,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from marcarr import api
 
 SMART = "fc:"
 FRESH = 300.0  # seconds a fetched list is reused
@@ -78,6 +81,16 @@ def _saved() -> dict[str, Any] | None:
     return data if _valid(data) else None
 
 
+def shipped() -> dict[str, Any] | None:
+    """The tag list the installed Marcarr ships (no custom tags)."""
+    try:
+        data = {**api.vocab.public(), "mine": []}
+    except Exception as exc:  # noqa: BLE001 - a broken install: no list rather than no app
+        log.debug("Marcarr's own tag list could not be read: %s", exc)
+        return None
+    return data if _valid(data) else None
+
+
 def load() -> dict[str, Any]:
     global _data, _next
     with _lock:
@@ -101,7 +114,7 @@ def load() -> dict[str, Any]:
                     pass
             _data, _next = fetched, now + FRESH
         else:
-            _data, _next = _data or _saved() or EMPTY, now + RETRY
+            _data, _next = _data or _saved() or shipped() or EMPTY, now + RETRY
         return _data
 
 

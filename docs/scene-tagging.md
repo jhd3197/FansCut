@@ -21,21 +21,27 @@ Marcarr does not have yet is skipped and can be moved by running it again.
 
 ```yaml
 marcarr:
-  url: http://127.0.0.1:7470   # or FANSCUT_MARCARR_URL
+  url: http://127.0.0.1:7470   # or FANSCUT_MARCARR_URL; in Compose: http://marcarr:7470
   api_key: ""                  # or FANSCUT_MARCARR_API_KEY
 ```
 
-Marcarr needs a key only when its `server.require_key` is on, or FansCut runs on
-another machine: add one under Marcarr's Settings > Connected apps with the
-read, propose, review and run scopes (FansCut keeps and drops tags for the
-person using it). The AI model, tag families and which tags to search closely
-are Marcarr's settings.
+From Marcarr 0.2.0, every client that is not on the same machine needs a key:
+add one under Marcarr's Settings > Connected apps with the read, propose, review
+and run scopes (FansCut keeps and drops tags for the person using it). Set it as
+`marcarr.api_key` or `FANSCUT_MARCARR_API_KEY`. FansCut sends it in the
+`X-Api-Key` header (or you could use `Authorization: Bearer`); do not put it on
+the URL as `?apikey=` — Marcarr refuses that with HTTP 400. In Docker, FansCut is
+another container, so it always needs a key; see [Running in Docker](docker.md)
+for the Compose overlay. The AI model, tag families and which tags to search
+closely are Marcarr's settings.
 
 A film is the Marcarr title `movie:tmdb:<id>`, so Marcarr has it once it has
 scanned it from Plex. A film Marcarr doesn't have yet shows as not indexed, and
 **Index** says so. When Marcarr can't be reached, lists show FansCut's own cut
-tags; analysis and content tags wait until it is back. Analysis jobs show on
-the film's steps and through `/api/jobs/{id}`.
+tags; analysis and content tags wait until it is back. Tag names come from the
+last list Marcarr sent (kept as `tags.json` in the data folder) or, before it
+ever answered, from the list the installed `marcarr` package ships. Analysis
+jobs show on the film's steps and through `/api/jobs/{id}`.
 
 ## Index a film
 

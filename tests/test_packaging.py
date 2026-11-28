@@ -25,6 +25,10 @@ def test_requirements_list_every_core_dependency():
     lines = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
     required = [ln.split("#")[0] for ln in lines if ln.strip() and not ln.startswith("#")]
     assert _names(required) == _names(pyproject["project"]["dependencies"])
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "github.com/jhd3197/marcarr/archive" not in dockerfile
+    dev = "\n".join(pyproject["project"]["optional-dependencies"]["dev"])
+    assert "marcarr[analysis]>=0.2,<0.3" in dev  # scene tests start a Marcarr in-process
 
 
 def test_the_lock_pins_every_requirement():

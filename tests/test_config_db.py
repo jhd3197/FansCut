@@ -2,10 +2,10 @@ import os
 import stat
 
 import pytest
+from marcarr.common.errors import ConfigError
 
 from fanscut import config
-from fanscut.db import Database
-from fanscut.errors import ConfigError
+from fanscut.schema import Database
 
 
 def test_missing_file_gives_defaults(tmp_path):
@@ -46,6 +46,11 @@ def test_secrets_masked_and_kept_on_update():
     assert updated.server.port == 9000
     changed = config.merge_update(cfg, {"library": {"sonarr": {"api_key": "new"}}})
     assert changed.library.sonarr.api_key == "new"
+    assert config.MASK == "••••"  # marcarr.common's mask; it was "***"
+    # the old mask still keeps the stored secret (the Plex sign-in on Settings sends it)
+    kept = config.merge_update(cfg, {"library": {"sonarr": {"api_key": "***"}}})
+    assert kept.library.sonarr.api_key == "secret"
+    assert "config_version" not in shown  # the file's layout version is not a setting
 
 
 def test_save_round_trip(tmp_path):
@@ -202,7 +207,7 @@ def test_failed_migration_leaves_the_database_untouched(tmp_path, monkeypatch):
 
     import pytest
 
-    from fanscut import db as db_mod
+    from fanscut import schema as db_mod
 
     path = tmp_path / "f.db"
     db_mod.Database(path).close()
