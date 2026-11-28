@@ -22,7 +22,7 @@ services:
     depends_on:
       - marcarr
   marcarr:
-    image: ghcr.io/jhd3197/marcarr:latest
+    image: ghcr.io/jhd3197/marcarr:0.2.0
     container_name: marcarr
     restart: unless-stopped
     ports:
