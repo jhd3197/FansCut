@@ -163,8 +163,7 @@ def test_films_become_marcarr_titles():
 
 def test_the_link_reports_what_marcarr_says(cfg):
     import requests
-
-    from fanscut.errors import ClientError, FansCutError, NotFoundError
+    from marcarr.common.errors import AppError, ClientError, NotFoundError
 
     class Reply:
         def __init__(self, status, body=None):
@@ -197,7 +196,7 @@ def test_the_link_reports_what_marcarr_says(cfg):
     method, path, kw = sent[-1]
     assert (method, path, kw["params"]) == ("GET", "/status", {"x": 1})
     assert kw["headers"] == {"X-Marcarr-Client": "fanscut", "X-Api-Key": "mk_test"}
-    for status, err in ((404, NotFoundError), (403, ClientError), (500, ClientError), (400, FansCutError)):
+    for status, err in ((404, NotFoundError), (403, ClientError), (500, ClientError), (400, AppError)):
         ln.use(Http(Reply(status, {"detail": "nope"})))
         with pytest.raises(err):
             ln.get("/x")

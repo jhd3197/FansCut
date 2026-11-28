@@ -1,4 +1,7 @@
-"""Small helpers for outbound HTTP shared by the clients."""
+"""The outbound proxy setting for FansCut's HTTP sessions.
+
+marcarr.common has no proxy support yet, so this stays here (reading a capped body
+is marcarr.common.clients.read_capped)."""
 
 from __future__ import annotations
 
@@ -7,25 +10,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import requests
-
-CHUNK = 64 * 1024
-
-
-def read_capped(resp: requests.Response, limit: int) -> bytes | None:
-    """The body of a streamed response, or None once it passes `limit` bytes.
-
-    Stops reading at the cap, so a huge or endless reply costs at most `limit`
-    bytes of memory and bandwidth.
-    """
-    declared = resp.headers.get("Content-Length", "")
-    if declared.isdigit() and int(declared) > limit:
-        return None
-    buf = bytearray()
-    for chunk in resp.iter_content(CHUNK):
-        buf += chunk
-        if len(buf) > limit:
-            return None
-    return bytes(buf)
 
 
 def is_local(url: str) -> bool:

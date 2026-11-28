@@ -4,10 +4,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request
+from marcarr.common.errors import AppError, NotFoundError
 from pydantic import BaseModel
 
 from .. import config
-from ..errors import FansCutError, NotFoundError
 from ..scheduler import Cron, CronError
 from . import CoreDep
 
@@ -82,7 +82,7 @@ def retry_job(core: CoreDep, job_id: str) -> dict[str, Any]:
     try:
         return core.worker.retry(job_id)
     except ValueError as e:
-        raise FansCutError(str(e)) from e
+        raise AppError(str(e)) from e
 
 
 @router.delete("/jobs/{job_id}")
@@ -140,12 +140,12 @@ def set_schedule(core: CoreDep, name: str, body: ScheduleBody,
         try:
             Cron.parse(cron)
         except CronError as exc:
-            raise FansCutError(str(exc)) from exc
+            raise AppError(str(exc)) from exc
     new = config.merge_update(core.cfg, {"schedule": {name: cron}})
     path: Path = request.app.state.config_path
     try:
         config.save(new, path)
     except OSError as exc:
-        raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+        raise AppError(f"could not write {path}: {exc.strerror}") from exc
     core.apply_config(new)
     return core.scheduler.describe()

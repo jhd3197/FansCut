@@ -10,8 +10,9 @@ import os
 import shutil
 from typing import Any
 
-from .clients.base import ClientError
-from .clients.plex import PlexClient
+from marcarr.common.clients import PlexClient
+from marcarr.common.errors import ClientError
+
 from .config import Config
 from .render import ffmpeg
 

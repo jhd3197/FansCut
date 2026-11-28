@@ -59,16 +59,19 @@ gitleaks on each commit.
 
 ```
 fanscut/        the Python package
-  clients/      Sonarr and Plex
   library/      one view over Sonarr, Plex and a media folder; path mapping
   catalogues/   AniList and Jikan lookups, cached in SQLite, rate limited
   fillers/      AniFiller snapshot loader, Jikan flags, label resolution
   fingerprint/  audio features, matching, OP/ED/recap detection (numpy)
   planner.py    pure cut planner
   render/       ffmpeg wrappers, render plans, runner
-  jobs.py       SQLite job queue and worker thread
+  schema.py     FansCut's tables (migrations), job lanes and pruning
   core.py       ties it together; routes/ stay thin
   server.py     FastAPI app, docs at /docs
 ui/             React + Vite web UI (npm run dev / lint / test / build)
 tests/
 ```
+
+The shared plumbing comes from Marcarr's `marcarr.common`: the SQLite
+connection and migration runner, the job queue, the errors and the
+Plex, Sonarr and Radarr clients. FansCut keeps only what is its own on top.

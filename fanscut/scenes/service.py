@@ -16,7 +16,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..errors import FansCutError, NotFoundError
+from marcarr.common.errors import AppError, NotFoundError
+
 from . import store as st
 from . import vocab
 from .link import Link, quoted, title_id
@@ -114,7 +115,7 @@ class SceneService:
     def _index_or_fail(self, key: str) -> dict[str, Any]:
         doc = self._doc(key)
         if doc is None:
-            raise FansCutError("this film has no scene index yet: index it first")
+            raise AppError("this film has no scene index yet: index it first")
         return doc
 
     def films(self, collection: str | None = None) -> list[dict[str, Any]]:
@@ -231,13 +232,13 @@ class SceneService:
         checked and kept for old callers."""
         self._index_or_fail(key)
         if mode not in ("full", "focused"):
-            raise FansCutError("mode is full or focused")
+            raise AppError("mode is full or focused")
         if families is not None:
             bad = [f for f in families if f not in vocab.families()]
             if bad:
-                raise FansCutError(f"unknown tag family: {', '.join(bad)}")
+                raise AppError(f"unknown tag family: {', '.join(bad)}")
             if not families:
-                raise FansCutError("pick at least one tag family")
+                raise AppError("pick at least one tag family")
         return self._run(key, ["tags"])
 
     def submit_ai(
@@ -272,7 +273,7 @@ class SceneService:
         """A Marcarr analysis job, shaped like a FansCut job (for /api/jobs/{id})."""
         try:
             rows = self.link.get("/jobs", limit=500)
-        except FansCutError:
+        except AppError:
             return None
         return next((dict(j) for j in rows if j.get("id") == jid), None)
 
@@ -339,7 +340,7 @@ class SceneService:
         a, b = st.clean_range(start, end)
         cols, rows = max(1, min(int(cols), 6)), max(1, min(int(rows), 6))
         if cols * rows > MAX_SHEET_TILES:
-            raise FansCutError(f"at most {MAX_SHEET_TILES} tiles")
+            raise AppError(f"at most {MAX_SHEET_TILES} tiles")
         out = self._cache("sheets", path, a, b, cols, rows, tile_height, ext="jpg")
         times = sample_times(a, b, cols * rows)
         if not out.is_file():
@@ -417,7 +418,7 @@ class SceneService:
         )
         if proc.returncode:
             tmp.unlink(missing_ok=True)
-            raise FansCutError(
+            raise AppError(
                 "could not cut the clip: " + (proc.stderr or b"").decode("utf-8", "replace")[-300:]
             )
         tmp.replace(out)
@@ -452,7 +453,7 @@ class SceneService:
         if refresh or not rows:
             vid = self.link.video(film)
             if vid is None:
-                raise FansCutError(f"Marcarr doesn't have {film.title} yet, so it has no cast")
+                raise AppError(f"Marcarr doesn't have {film.title} yet, so it has no cast")
             if refresh:
                 self.link.post(f"/videos/{vid}/run", {"steps": ["cast"]})
         return rows
@@ -568,7 +569,7 @@ class SceneService:
         people = st.clean_people(body.get("people"))
         status = body.get("status") or ("accepted" if source == "user" else "proposed")
         if status not in st.STATUSES:
-            raise FansCutError(f"status must be one of {', '.join(st.STATUSES)}")
+            raise AppError(f"status must be one of {', '.join(st.STATUSES)}")
         conf = body.get("confidence")
         conf = float(conf) if conf is not None else None
         evidence = [str(x) for x in body.get("evidence") or []]
@@ -689,7 +690,7 @@ class SceneService:
         if "status" in changes:
             status = changes["status"]
             if status not in st.STATUSES:
-                raise FansCutError(f"status must be one of {', '.join(st.STATUSES)}")
+                raise AppError(f"status must be one of {', '.join(st.STATUSES)}")
             verb = {"accepted": "keep", "rejected": "drop", "proposed": "undo"}[status]
             row = self.link.post(f"/tags/{tid}/{verb}")
         return self._row(row, film, self._people_out(title_id(film)))
@@ -707,7 +708,7 @@ class SceneService:
         film = self.film(key)
         vid = self.link.video(film)
         if vid is None:
-            raise FansCutError("this film's faces haven't been looked at yet: analyse it first")
+            raise AppError("this film's faces haven't been looked at yet: analyse it first")
         info = self._info(vid)
         cast = {c["id"]: c for c in self._cast_rows(title_id(film))}
         rows = self.link.get(f"/videos/{vid}/faces").get("items") or []
@@ -870,7 +871,7 @@ class SceneService:
                     }
                 )
         if not segments:
-            raise FansCutError(f"no accepted '{t}' scenes in {name} yet")
+            raise AppError(f"no accepted '{t}' scenes in {name} yet")
         label = title or f"{name}: {t.replace('-', ' ')}"
         doc = {
             "schema": 2,

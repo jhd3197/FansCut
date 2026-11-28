@@ -12,9 +12,9 @@ import hashlib
 import os
 
 import numpy as np
+from marcarr.common.db import Database
 
 from ..config import FingerprintCfg
-from ..db import Database
 from .audio import BANDS
 from .detect import EpisodeClips
 

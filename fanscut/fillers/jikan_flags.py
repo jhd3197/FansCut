@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from marcarr.common.errors import ClientError
+
 from ..catalogues import jikan
 from ..catalogues.http import CachedHttp
-from ..errors import ClientError
 
 
 def fetch(http: CachedHttp, mal_id: int) -> dict[int, dict[str, bool]] | None:

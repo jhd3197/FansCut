@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
-from ..errors import ClientError
+from marcarr.common.errors import ClientError
+
 from ..models import Series
 from . import anilist, jikan
 from .http import CachedHttp

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from marcarr.common.errors import FFmpegError, JobCancelled
 
 from fanscut.config import FFmpegCfg, FingerprintCfg
-from fanscut.errors import FFmpegError, JobCancelled
 from fanscut.fingerprint.detect import analyze_files
 from fanscut.models import Segment
 from fanscut.planner import CutOptions, CutPlan

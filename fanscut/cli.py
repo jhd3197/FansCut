@@ -14,10 +14,11 @@ import os
 import sys
 from pathlib import Path
 
+from marcarr.common.errors import AppError
+
 from . import __version__, config, doctor, logs
 from .core import Core
-from .db import Database
-from .errors import FansCutError
+from .schema import Database
 
 
 def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
@@ -94,11 +95,11 @@ def _recipe_validate(args: argparse.Namespace, _cfg: config.Config) -> int:
 
     raw = Path(args.file).read_bytes()
     if len(raw) > tl_recipe.MAX_BYTES:
-        raise FansCutError("recipe is over the 2 MB limit")
+        raise AppError("recipe is over the 2 MB limit")
     try:
         doc = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise FansCutError(f"{args.file}: invalid JSON: {exc}") from exc
+        raise AppError(f"{args.file}: invalid JSON: {exc}") from exc
     if isinstance(doc, dict) and doc.get("kind") == "timeline":
         clean = tl_recipe.validate(doc)
         print(f"ok: timeline recipe “{clean['title']}” — {len(clean['parts'])} part(s), "
@@ -114,10 +115,10 @@ def _recipe_validate(args: argparse.Namespace, _cfg: config.Config) -> int:
 def _recipe_dispatch(args: argparse.Namespace, cfg: config.Config) -> int:
     if args.action == "validate":
         if not args.file:
-            raise FansCutError("recipe validate needs --file")
+            raise AppError("recipe validate needs --file")
         return _recipe_validate(args, cfg)
     if not args.series or not args.notes:
-        raise FansCutError("recipe ai needs --series and --notes")
+        raise AppError("recipe ai needs --series and --notes")
     return _recipe_ai(args, cfg)
 
 
@@ -167,6 +168,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.fn is _serve:  # the server also writes the rotating log file
             logs.setup(cfg.data_dir)
         return int(args.fn(args, cfg))
-    except FansCutError as exc:
+    except AppError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

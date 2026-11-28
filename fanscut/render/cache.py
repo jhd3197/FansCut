@@ -18,8 +18,9 @@ import json
 import os
 from typing import Any
 
+from marcarr.common.db import Database
+
 from ..config import FFmpegCfg
-from ..db import Database
 from ..planner import CutPlan
 
 

@@ -7,11 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, Response
+from marcarr.common.errors import NotFoundError
 from pydantic import BaseModel, Field
 
 from ..art import art_ref, media_type
 from ..core import UNSET, WHOLE
-from ..errors import NotFoundError
 from ..models import Series
 from ..planner import PRESETS
 from ..security import rate_limit

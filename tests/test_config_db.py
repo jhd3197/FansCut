@@ -2,10 +2,10 @@ import os
 import stat
 
 import pytest
+from marcarr.common.errors import ConfigError
 
 from fanscut import config
-from fanscut.db import Database
-from fanscut.errors import ConfigError
+from fanscut.schema import Database
 
 
 def test_missing_file_gives_defaults(tmp_path):
@@ -202,7 +202,7 @@ def test_failed_migration_leaves_the_database_untouched(tmp_path, monkeypatch):
 
     import pytest
 
-    from fanscut import db as db_mod
+    from fanscut import schema as db_mod
 
     path = tmp_path / "f.db"
     db_mod.Database(path).close()

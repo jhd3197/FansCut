@@ -18,8 +18,8 @@ from typing import Any
 from urllib.parse import quote
 
 import requests
+from marcarr.common.errors import AppError, ClientError, NotFoundError
 
-from ..errors import ClientError, FansCutError, NotFoundError
 from . import vocab
 
 TITLES_FOR = 20.0  # seconds a listing of Marcarr's titles is reused
@@ -80,7 +80,7 @@ class Link:
                 r = self._http.request(method, path, params=params, json=json, headers=headers)
             else:
                 if not self.base:
-                    raise FansCutError("set Marcarr's address in Settings (marcarr.url)")
+                    raise AppError("set Marcarr's address in Settings (marcarr.url)")
                 r = self._session.request(
                     method,
                     self.base + "/api/v1" + path,
@@ -102,7 +102,7 @@ class Link:
         if r.status_code >= 500:
             raise ClientError(f"Marcarr failed ({r.status_code}): {self._detail(r)}", r.status_code)
         if r.status_code >= 400:
-            raise FansCutError(self._detail(r) or f"Marcarr said {r.status_code}")
+            raise AppError(self._detail(r) or f"Marcarr said {r.status_code}")
         if r.status_code == 204 or not r.content:
             return None
         return r.json()
@@ -166,7 +166,7 @@ class Link:
         self.forget()  # it may have just been scanned
         vid = self.video(film)
         if not vid:
-            raise FansCutError(
+            raise AppError(
                 f"Marcarr doesn't have {film.title} yet: it picks films up from Plex "
                 "on its next library scan"
             )
