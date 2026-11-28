@@ -20,10 +20,14 @@ dependencies = [
     "prompture[media]>=1.19.2",
     "pillow>=10.1",
     # Shared DB, jobs, config, Plex/*arr clients (marcarr.common), the Marcarr facade
-    # (marcarr.api) and its HTTP client. Plain marcarr is enough at runtime: FansCut
-    # talks to a running Marcarr over HTTP (marcarr.client). The [analysis] extra is
-    # only for scene tests (see dev below).
-    "marcarr>=0.2,<0.3",
+    # (marcarr.api) and its HTTP client. Marcarr's dev branch: the app registry
+    # (register_app), ConfigBase backups/migrations/echoes, the proxy in marcarr.common.net and
+    # MarcarrClient(max_retries=) are newer than 0.2.0. Plain marcarr is enough at
+    # runtime: FansCut talks to a running Marcarr over HTTP (marcarr.client). The
+    # [analysis] extra is only for scene tests (see dev below).
+    # TODO: switch to "marcarr>=0.3,<0.4" once Marcarr 0.3.0 is on PyPI (and drop the
+    # separate install in the Dockerfile).
+    "marcarr @ https://github.com/jhd3197/marcarr/archive/refs/heads/dev.tar.gz",
 ]
 
 [project.optional-dependencies]
@@ -40,7 +44,7 @@ dev = [
     "types-PyYAML>=6",
     "setuptools>=68",  # tests/test_packaging.py
     # the scene tests start a real Marcarr in-process and use api.label (needs numpy)
-    "marcarr[analysis]>=0.2,<0.3",
+    "marcarr[analysis] @ https://github.com/jhd3197/marcarr/archive/refs/heads/dev.tar.gz",
 ]
 docs = [
     "mkdocs-material>=9.5",
@@ -66,8 +70,6 @@ version = { attr = "fanscut.__version__" }
 testpaths = ["tests"]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient`",
-    # the scene tests hand marcarr.client a TestClient as its session; it passes a timeout
-    "ignore:You should not use the 'timeout' argument with the TestClient",
 ]
 
 [tool.coverage.run]
