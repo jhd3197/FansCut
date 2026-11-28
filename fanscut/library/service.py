@@ -19,7 +19,6 @@ from marcarr.common.errors import ClientError, NotFoundError
 from ..cache import SourceCache
 from ..config import Config
 from ..models import Episode, Movie, Series
-from ..net import apply_proxy
 from . import scan
 from .paths import map_path
 
@@ -86,8 +85,7 @@ class Library:
         if c is None:
             if len(self._clients) > 16:
                 self._clients.clear()
-            c = self._clients[k] = cls(url, secret, timeout=timeout)
-            apply_proxy(c.session, self.cfg.network, url)
+            c = self._clients[k] = cls(url, secret, timeout=timeout, network=self.cfg.network)
         return c
 
     def sonarr(self) -> SonarrClient | None:
