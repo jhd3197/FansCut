@@ -165,10 +165,27 @@ def test_save_is_atomic_and_keeps_a_backup(tmp_path):
     save(c, p)
     c.server.port = 7000
     save(c, p)
-    assert (tmp_path / "config.yaml.bak").is_file()
-    assert "port: 6464" in (tmp_path / "config.yaml.bak").read_text()
+    (backup,) = c.backups(p)  # ConfigBase keeps timestamped copies: config.yaml.<stamp>.bak
+    assert backup.name.startswith("config.yaml.") and backup.name.endswith(".bak")
+    assert "port: 6464" in backup.read_text()
     assert load(p).server.port == 7000
     assert not list(tmp_path.glob(".config.yaml.*.tmp"))
+    save(c, p)  # nothing changed: no write, no new backup
+    assert len(c.backups(p)) == 1
+
+
+def test_saves_keep_only_the_last_backups(tmp_path):
+    from fanscut.config import Config, save
+
+    p = tmp_path / "config.yaml"
+    c = Config()
+    save(c, p)
+    for port in range(7000, 7000 + Config.BACKUPS + 3):
+        c.server.port = port
+        save(c, p)
+    kept = c.backups(p)
+    assert len(kept) == Config.BACKUPS
+    assert f"port: {7000 + Config.BACKUPS + 1}" in kept[-1].read_text()  # the one before last
 
 
 def test_config_migrations_run_and_back_up(tmp_path, monkeypatch):
@@ -179,8 +196,7 @@ def test_config_migrations_run_and_back_up(tmp_path, monkeypatch):
             raw["server"]["port"] = raw["server"].pop("listen")
         return raw
 
-    monkeypatch.setattr(config, "CONFIG_MIGRATIONS", [config._m1, rename_port])
-    monkeypatch.setattr(config, "CONFIG_VERSION", 2)
+    monkeypatch.setattr(config.Config, "CONFIG_MIGRATIONS", (config._m1, rename_port))
     p = tmp_path / "config.yaml"
     p.write_text("config_version: 1\nserver:\n  listen: 7100\n", encoding="utf-8")
     assert config.load(p).server.port == 7100
@@ -191,6 +207,32 @@ def test_config_migrations_run_and_back_up(tmp_path, monkeypatch):
 
     with pytest.raises(config.ConfigError, match="newer"):
         config.load(p)
+
+
+def test_existing_configs_still_migrate(tmp_path):
+    """What FansCut wrote before ConfigBase ran the migrations: an unnumbered file, and one
+    numbered by FansCut's own migrate()."""
+    from fanscut import config
+
+    old = tmp_path / "config.yaml"
+    old.write_text("# mine\nserver:\n  port: 7001\nlibrary:\n  sonarr:\n    url: http://s\n"
+                   "    api_key: k\n", encoding="utf-8")
+    cfg = config.load(old)
+    assert cfg.server.port == 7001 and cfg.library.sonarr.api_key == "k"
+    assert old.read_text().startswith("# mine")  # the first step changes nothing: not rewritten
+    assert not (tmp_path / "config.yaml.pre-migrate.bak").exists()
+    # saved, it carries the version first, and loads again without a migration
+    config.save(cfg, old)
+    text = old.read_text()
+    assert text.startswith("config_version: 1\n")
+    assert config.load(old).library.sonarr.api_key == "k"
+    # a config.yaml.bak from the single-backup days is left alone
+    legacy = tmp_path / "config.yaml.bak"
+    legacy.write_text("port: 1\n", encoding="utf-8")
+    cfg.server.port = 7002
+    config.save(cfg, old)
+    assert legacy.read_text() == "port: 1\n"
+    assert len(cfg.backups(old)) == 2
 
 
 def test_a_plain_old_config_is_not_rewritten(tmp_path):
@@ -277,6 +319,25 @@ def test_scene_marker_poster_update_and_validation():
                 {"posters": {"layout": "collage"}}, {"markers": {"nope": 1}}):
         with pytest.raises(ConfigError):
             config.merge_update(cfg, bad)
+
+
+def test_settings_save_takes_back_what_the_settings_page_was_shown(tmp_path, clean_env):
+    from fastapi.testclient import TestClient
+
+    from fanscut.server import create_app
+
+    p = tmp_path / "config.yaml"
+    p.write_text("")
+    with TestClient(create_app(config.load(p), p, start_worker=False)) as c:
+        shown = c.get("/api/settings").json()
+        assert "env_locked" in shown and "config_version" not in shown
+        shown["restart_required"], shown["restart_fields"] = False, []  # the PUT reply's extras
+        shown["config_version"] = 1
+        assert c.put("/api/settings", json=shown).status_code == 200
+        bad = c.put("/api/settings", json={"nope": 1})  # a key nobody showed stays refused
+        assert bad.status_code == 400 and "nope" in bad.json()["detail"]
+        ro = c.put("/api/settings", json={"server": {"auth": "api_key"}})
+        assert ro.status_code == 400 and "config.yaml" in ro.json()["detail"]
 
 
 def test_settings_api_returns_and_accepts_scene_keys(tmp_path, clean_env):

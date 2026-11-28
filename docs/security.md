@@ -41,7 +41,10 @@ addresses (and the rate limits) are read from `X-Forwarded-For`.
   secrets and secret managers work). Values from the environment are never
   written to `config.yaml`. See [Secrets](configuration.md#secrets).
 - `config.yaml` is saved with mode 0600. Keep it out of backups and repos you
-  share.
+  share. Every save that changes it first keeps the old file as
+  `config.yaml.<date>-<time>.bak` (mode 0600, the last five; they hold the same
+  secrets), and a settings migration keeps `config.yaml.pre-migrate.bak`. A
+  `config.yaml.bak` from an earlier version is left where it is.
 - The settings API masks secrets, and they are not logged or put in error
   messages. If you find a place where one leaks, that's a bug worth reporting.
 

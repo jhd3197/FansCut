@@ -87,12 +87,12 @@ def get_logs(core: CoreDep, level: str = "INFO", search: str = "",
 
 @router.get("/api/doctor", tags=["system"])
 def get_doctor(core: CoreDep) -> dict[str, Any]:
-    return doctor.run(core.cfg)
+    return doctor.run(core.cfg, core.scenes.registry.status())
 
 
 @router.get("/api/settings", tags=["settings"])
 def get_settings(core: CoreDep) -> dict[str, Any]:
-    return config.masked(core.cfg) | {"env_locked": config.env_locked()}
+    return config.shown(core.cfg)
 
 
 @router.post("/api/settings/detect", tags=["settings"])
@@ -112,7 +112,7 @@ def detect_local_apps(core: CoreDep, request: Request) -> dict[str, Any]:
         core.apply_config(new)
     return {"filled": filled,
             "found": [{"service": f.service, "url": f.url, "source": f.source} for f in found],
-            "settings": config.masked(core.cfg) | {"env_locked": config.env_locked()}}
+            "settings": config.shown(core.cfg)}
 
 
 @router.put("/api/settings", tags=["settings"])
@@ -125,8 +125,7 @@ def put_settings(core: CoreDep, body: dict[str, Any], request: Request) -> dict[
         raise AppError(f"could not write {path}: {exc.strerror}") from exc
     core.apply_config(new)
     pending = restart_needed(core, request)
-    return config.masked(new) | {"env_locked": config.env_locked(),
-                                 "restart_required": bool(pending), "restart_fields": pending}
+    return config.shown(new) | {"restart_required": bool(pending), "restart_fields": pending}
 
 
 class TestBody(BaseModel):
