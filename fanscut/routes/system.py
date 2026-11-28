@@ -117,7 +117,7 @@ def detect_local_apps(core: CoreDep, request: Request) -> dict[str, Any]:
 
 @router.put("/api/settings", tags=["settings"])
 def put_settings(core: CoreDep, body: dict[str, Any], request: Request) -> dict[str, Any]:
-    new = config.merge_update(core.cfg, body, from_http=True)
+    new = config.merge_update(core.cfg, body)
     path: Path = request.app.state.config_path
     try:
         config.save(new, path)
@@ -139,7 +139,7 @@ class TestBody(BaseModel):
 def _secret_for(posted_url: str | None, saved_url: str, posted: str | None, saved: str) -> str:
     """The secret to test with. A saved secret is only ever sent to the saved URL: a
     new URL needs its key typed in again, so a test cannot leak the stored one."""
-    if posted not in (None, "", config.MASK):
+    if posted not in (None, "", config.MASK, config.LEGACY_MASK):
         return posted or ""
     if posted_url and posted_url.rstrip("/") != saved_url.rstrip("/"):
         raise ValueError("enter the key again to test a different URL")

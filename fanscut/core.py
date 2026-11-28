@@ -22,6 +22,7 @@ import requests
 from marcarr.common.errors import AppError, ClientError, FFmpegError, NotFoundError
 from marcarr.common.fileio import atomic_write
 from marcarr.common.jobs import JobContext
+from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
 from . import art, notify, schema
@@ -158,6 +159,7 @@ class Core:
     def apply_config(self, cfg: Config) -> None:
         """(Re)build everything that depends on settings; at start and after a settings save."""
         with self._apply_lock:
+            set_secrets(cfg.secret_values())  # the job queue scrubs them from failure messages
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
             art.CACHE_REMOTE = cfg.art.cache_remote

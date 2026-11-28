@@ -34,9 +34,10 @@ def test_cross_site_writes_refused(client):
 
 def test_saved_key_never_sent_to_a_new_url(client, sonarr_mock):
     sonarr_mock.add(responses.GET, "http://attacker.test/api/v3/system/status", json={})
-    r = client.post("/api/settings/test/sonarr",
-                    json={"url": "http://attacker.test", "api_key": "***"}).json()
-    assert not r["ok"] and "key again" in r["message"]
+    for mask in ("••••", "***"):  # the mask, and the one used before it ("***")
+        r = client.post("/api/settings/test/sonarr",
+                        json={"url": "http://attacker.test", "api_key": mask}).json()
+        assert not r["ok"] and "key again" in r["message"]
     assert not any("attacker.test" in c.request.url for c in sonarr_mock.calls)
 
 
@@ -59,7 +60,7 @@ def test_unknown_settings_refused(client):
 
 def test_every_secret_is_masked(client):
     s = client.get("/api/settings").json()
-    assert s["server"]["api_key"] == "***"
+    assert s["server"]["api_key"] == config.MASK == "••••"
     assert "server.api_key" in config.SECRET_PATHS and "library.plex.token" in config.SECRET_PATHS
 
 

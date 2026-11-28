@@ -46,6 +46,11 @@ def test_secrets_masked_and_kept_on_update():
     assert updated.server.port == 9000
     changed = config.merge_update(cfg, {"library": {"sonarr": {"api_key": "new"}}})
     assert changed.library.sonarr.api_key == "new"
+    assert config.MASK == "••••"  # marcarr.common's mask; it was "***"
+    # the old mask still keeps the stored secret (the Plex sign-in on Settings sends it)
+    kept = config.merge_update(cfg, {"library": {"sonarr": {"api_key": "***"}}})
+    assert kept.library.sonarr.api_key == "secret"
+    assert "config_version" not in shown  # the file's layout version is not a setting
 
 
 def test_save_round_trip(tmp_path):

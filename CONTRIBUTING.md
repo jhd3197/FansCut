@@ -73,5 +73,5 @@ tests/
 ```
 
 The shared plumbing comes from Marcarr's `marcarr.common`: the SQLite
-connection and migration runner, the job queue, the errors and the
+connection and migration runner, the job queue, the errors, `ConfigBase` (secrets, masking, env overrides) and the
 Plex, Sonarr and Radarr clients. FansCut keeps only what is its own on top.

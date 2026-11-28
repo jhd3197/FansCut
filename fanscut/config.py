@@ -1,25 +1,33 @@
-"""config.yaml schema and loading.
+"""config.yaml schema and loading, on marcarr.common's ConfigBase.
 
 Everything has a default, so a missing or empty file still boots. Secrets
 (Sonarr key, Plex token) can live in the file or come from the environment
-(see ENV_FIELDS); the settings API masks them. Environment values are applied
-on load and never written back by save().
+(see ENV_FIELDS); the settings API masks them as "••••". Environment values are
+applied on load and never written back by save(). ConfigBase does the secrets,
+masking, merging and env handling; what is FansCut's own here is the schema, the
+versioned migrations of the file and its backup on save.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import os
+import shutil
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
-import yaml
+from marcarr.common.config import MASK, ConfigBase, Secret, dig, lookup, read_yaml
 from marcarr.common.errors import ConfigError
 from marcarr.common.fileio import atomic_write
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 
-MASK = "***"
+__all__ = ["MASK", "ConfigError", "Secret"]
+
+# The mask this API used before it moved to ConfigBase ("••••"). A value sent back as
+# this one keeps the stored secret too, so an older page or script does not save it.
+LEGACY_MASK = "***"
 
 # env var -> dotted config path. NAME_FILE holds a path to a file with the value
 # (Docker secrets); if both NAME and NAME_FILE are set, NAME wins.
@@ -37,10 +45,11 @@ ENV_FIELDS = {
     "FANSCUT_MARCARR_API_KEY": "marcarr.api_key",
 }
 
-
-def Secret(default: str = "") -> Any:  # noqa: N802 - reads like a type in the models
-    """A secret field: masked by the settings API and kept when "***" comes back."""
-    return Field(default=default, json_schema_extra={"secret": True})
+# Fields the settings API will not change: they name programs FansCut runs, or
+# hold the keys that guard the API. Set them in config.yaml or the environment.
+READ_ONLY_HTTP = ("ffmpeg.binary", "ffmpeg.probe_binary", "render.effectcraft_cli",
+                  "server.api_key", "server.viewer_key", "server.auth",
+                  "server.allowed_hosts", "server.trusted_proxies")
 
 
 class ServerCfg(BaseModel):
@@ -303,7 +312,10 @@ class PostersCfg(BaseModel):
     ai_quality: Literal["low", "medium", "high"] = "medium"
 
 
-class Config(BaseModel):
+class Config(ConfigBase):
+    ENV_FIELDS: ClassVar[dict[str, str]] = ENV_FIELDS
+    READ_ONLY: ClassVar[tuple[str, ...]] = READ_ONLY_HTTP
+
     server: ServerCfg = Field(default_factory=ServerCfg)
     paths: PathsCfg = Field(default_factory=PathsCfg)
     network: NetworkCfg = Field(default_factory=NetworkCfg)
@@ -342,6 +354,24 @@ class Config(BaseModel):
         return self.data_dir / "fanscut.db"
 
 
+    @classmethod
+    def parse(cls, raw: dict[str, Any] | None) -> Config:
+        return super().parse({k: v for k, v in (raw or {}).items() if k != "config_version"})
+
+    def dump(self) -> dict[str, Any]:
+        # the file's layout version leads; parse() drops it again
+        return {"config_version": CONFIG_VERSION, **super().dump()}
+
+    def save(self, path: Path | str) -> None:
+        """Write the file (ConfigBase: atomic, 0600, env values left out), keeping the
+        previous one as <name>.bak."""
+        p = Path(path)
+        if p.is_file():
+            with contextlib.suppress(OSError):
+                shutil.copy2(p, p.with_name(p.name + ".bak"))
+        super().save(p)
+
+
 def default_path() -> Path:
     env = os.environ.get("FANSCUT_CONFIG")
     if env:
@@ -354,33 +384,11 @@ def default_path() -> Path:
 
 def env_overrides() -> dict[str, str]:
     """Dotted config path -> value for every field set through the environment."""
-    out: dict[str, str] = {}
-    for name, path in ENV_FIELDS.items():
-        val = os.environ.get(name, "").strip()
-        file = os.environ.get(f"{name}_FILE", "").strip()
-        if not val and file:
-            try:
-                val = Path(file).read_text(encoding="utf-8").strip()
-            except OSError as exc:
-                raise ConfigError(f"{name}_FILE: cannot read {file}: {exc.strerror}") from exc
-        if val:
-            out[path] = val
-    return out
-
-
-def _dig(d: dict[str, Any], path: str) -> tuple[dict[str, Any], str]:
-    *parents, leaf = path.split(".")
-    for k in parents:
-        d = d.setdefault(k, {})
-    return d, leaf
+    return Config.env_overrides()
 
 
 def parse(raw: dict[str, Any] | None) -> Config:
-    raw = {k: v for k, v in (raw or {}).items() if k != "config_version"}
-    try:
-        return Config.model_validate(raw)
-    except ValidationError as exc:
-        raise ConfigError(str(exc)) from exc
+    return Config.parse(raw)
 
 
 # -- versioned migrations of the raw file ------------------------------------------
@@ -397,8 +405,6 @@ CONFIG_VERSION = len(CONFIG_MIGRATIONS)
 def migrate(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     """(raw at CONFIG_VERSION, whether a step changed anything). A no-op step does
     not count, so a hand-written, commented config.yaml is not rewritten for it."""
-    import copy
-
     have = raw.pop("config_version", 0)
     if not isinstance(have, int) or have < 0:
         have = 0
@@ -413,94 +419,36 @@ def migrate(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
 def load(path: Path | str | None = None) -> Config:
     p = Path(path) if path else default_path()
-    raw, changed = migrate(_read_raw(p))
+    raw, changed = migrate(read_yaml(p))
     if changed and p.is_file():
         # keep the pre-migration file, then write the migrated one
         with contextlib.suppress(OSError):
             atomic_write(p.with_name(p.name + ".pre-migrate.bak"), p.read_bytes())
-            save(parse(_with_env(raw)), p)
+            parse(_with_env(raw)).save(p)
     return parse(_with_env(raw))
 
 
 def _with_env(raw: dict[str, Any]) -> dict[str, Any]:
-    import copy
-
     raw = copy.deepcopy(raw)
     for path_, val in env_overrides().items():
-        d, leaf = _dig(raw, path_)
+        d, leaf = dig(raw, path_)
         d[leaf] = val
     return raw
-
-
-def _read_raw(p: Path) -> dict[str, Any]:
-    if not p.is_file():
-        return {}
-    try:
-        raw = yaml.safe_load(p.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        # str(exc) quotes the offending line, which may hold a secret
-        mark = getattr(exc, "problem_mark", None)
-        where = f" (line {mark.line + 1})" if mark else ""
-        problem = getattr(exc, "problem", None) or "parse error"
-        raise ConfigError(f"{p}: invalid YAML{where}: {problem}") from exc
-    if raw is not None and not isinstance(raw, dict):
-        raise ConfigError(f"{p}: top level must be a mapping")
-    return raw or {}
 
 
 def save(cfg: Config, path: Path | str) -> None:
     """Write the config. Environment-provided values are not persisted: those
     fields keep what the file already had (or empty)."""
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    data = cfg.model_dump()
-    env = env_overrides()
-    if env:
-        try:
-            old = _read_raw(p)
-        except ConfigError:
-            old = {}
-        for path_ in env:
-            d, leaf = _dig(data, path_)
-            src: Any = old
-            for k in path_.split("."):
-                src = src.get(k) if isinstance(src, dict) else None
-            d[leaf] = src if isinstance(src, str) else ""
-    data = {"config_version": CONFIG_VERSION, **data}
-    # temp file + rename: a crash mid-save cannot corrupt config.yaml; the old one
-    # stays as config.yaml.bak. 0600: it may hold secrets.
-    atomic_write(p, yaml.safe_dump(data, sort_keys=False), backup=True, mode=0o600)
-
-
-def _secret_paths(model: type[BaseModel], prefix: str = "") -> list[str]:
-    out: list[str] = []
-    for name, f in model.model_fields.items():
-        extra = f.json_schema_extra
-        if isinstance(extra, dict) and extra.get("secret"):
-            out.append(prefix + name)
-        ann = f.annotation
-        if isinstance(ann, type) and issubclass(ann, BaseModel):
-            out += _secret_paths(ann, f"{prefix}{name}.")
-    return out
+    cfg.save(path)
 
 
 # Every field declared with Secret(), as dotted paths. New secrets are masked by default.
-SECRET_PATHS = tuple(_secret_paths(Config))
-
-# Fields the settings API will not change: they name programs FansCut runs, or
-# hold the keys that guard the API. Set them in config.yaml or the environment.
-READ_ONLY_HTTP = ("ffmpeg.binary", "ffmpeg.probe_binary", "render.effectcraft_cli",
-                  "server.api_key", "server.viewer_key", "server.auth",
-                  "server.allowed_hosts", "server.trusted_proxies")
+SECRET_PATHS = Config.secret_paths()
 
 
 def masked(cfg: Config) -> dict[str, Any]:
-    d = cfg.model_dump()
-    for path in SECRET_PATHS:
-        parent, leaf = _dig(d, path)
-        if parent.get(leaf):
-            parent[leaf] = MASK
-    return d
+    """The settings as GET /api/settings shows them: secrets as MASK."""
+    return {k: v for k, v in cfg.masked().items() if k != "config_version"}
 
 
 def env_locked() -> list[str]:
@@ -511,29 +459,17 @@ def env_locked() -> list[str]:
 ECHOED = frozenset({"env_locked", "restart_required", "restart_fields"})
 
 
-def merge_update(current: Config, incoming: dict[str, Any], *, from_http: bool = False
-                 ) -> Config:
-    """Apply a settings payload; a masked secret keeps the stored value.
-
-    Unknown keys are refused rather than silently dropped. With from_http, a
-    change to a READ_ONLY_HTTP field is refused too (sending the current value
-    back is fine: the settings page posts the whole object)."""
-    merged = current.model_dump()
-
-    def walk(dst: dict[str, Any], src: dict[str, Any], prefix: str) -> None:
-        for k, v in src.items():
-            path = prefix + k
-            if k not in dst:
-                if prefix == "" and k in ECHOED:  # read-only extras the settings page sends back
-                    continue
-                raise ConfigError(f"unknown setting {path!r}")
-            if isinstance(v, dict) and isinstance(dst.get(k), dict):
-                walk(dst[k], v, path + ".")
-            elif v != MASK:
-                if from_http and path in READ_ONLY_HTTP and v != dst[k]:
-                    raise ConfigError(f"{path} can only be changed in config.yaml or the "
-                                      "environment")
-                dst[k] = v
-
-    walk(merged, incoming, "")
-    return parse(merged)
+def merge_update(current: Config, incoming: dict[str, Any]) -> Config:
+    """Apply a settings payload (ConfigBase.merge_update): a masked secret keeps the
+    stored value, unknown keys are refused and so is a change to a READ_ONLY_HTTP
+    field (sending the current value back is fine: the settings page posts the
+    whole object). The extras the settings API adds (ECHOED) are dropped, and a
+    secret sent back as the old mask ("***") counts as masked."""
+    body = {k: v for k, v in incoming.items() if k not in ECHOED}
+    if any(lookup(body, p) == LEGACY_MASK for p in SECRET_PATHS):
+        body = copy.deepcopy(body)
+        for p in SECRET_PATHS:
+            if lookup(body, p) == LEGACY_MASK:
+                d, leaf = dig(body, p)
+                d[leaf] = MASK
+    return current.merge_update(body)
