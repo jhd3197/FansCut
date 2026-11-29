@@ -1,8 +1,4 @@
 # Runtime dependencies. Keep in sync with pyproject.toml.
-# Except marcarr: the Dockerfile installs it on its own from Marcarr's dev branch (it
-# can't be hash-pinned while it follows a branch). Plain marcarr needs only packages
-# already listed here (requests, PyYAML, fastapi, uvicorn, pydantic).
-# TODO: list "marcarr>=0.3,<0.4" here (and in the lock) once Marcarr 0.3.0 is on PyPI.
 # After changing this file, refresh the lock the Docker image installs:
 #   uv pip compile requirements.txt --universal --python-version 3.11 --generate-hashes -o requirements.lock
 requests>=2.31
@@ -13,3 +9,4 @@ pydantic>=2
 numpy>=1.26
 prompture[media]>=1.19.2
 pillow>=10.1                 # contact sheets for scene tagging
+marcarr>=0.3,<0.4           # marcarr.common, marcarr.client, marcarr.api
