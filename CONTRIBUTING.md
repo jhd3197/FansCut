@@ -32,13 +32,16 @@ gitleaks on each commit.
 - `main` only takes pull requests from this repo's `dev`. The Main Promotion
   check fails any other source. Merge with a regular merge commit, not a
   squash.
-- Every push to `dev` publishes `ghcr.io/jhd3197/fanscut:dev`. Every merge into
-  `main` publishes `:latest` and creates the `vX.Y.Z` GitHub release, with
-  notes generated from the merged pull requests. Both happen only after the
-  backend, frontend, Docker and secret-scan checks pass (`release.yml`).
-- Don't tag or bump the version by hand. The next version comes from the
-  newest `vX.Y.Z` tag (patch + 1). `fanscut/__init__.py` only holds the seed
-  for the first release.
+- Releases follow the shared Marcarr pipeline (see [docs/RELEASING.md](docs/RELEASING.md)).
+  On `dev`, set `__version__` in `fanscut/__init__.py` to the final `X.Y.Z` and
+  regular-merge that PR. Open a `dev` → `main` PR and regular-merge it when the
+  push-to-`dev` CI is green. Tag the merge commit on `main` (`vX.Y.Z`) and push
+  the tag; do not create the GitHub release by hand. The tag workflow publishes
+  the standalone assets, the GitHub release, and `ghcr.io/jhd3197/fanscut`
+  (`X.Y.Z`, `X.Y`, `latest`, and the git SHA).
+- Label PRs so the generated notes group them: `feature` / `enhancement`,
+  `fix` / `bug`, or leave them unlabelled (Other). `dependencies`,
+  `skip-changelog`, and `ignore-for-release` are omitted.
 
 ## Conventions
 

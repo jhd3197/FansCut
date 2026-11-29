@@ -1,288 +1,55 @@
 name: Release
 
-# Branch pushes own the whole pipeline: dev publishes :dev images, a merged
-# dev -> main promotion publishes :latest plus a tagged GitHub release.
+# Tag a final version on main (vX.Y.Z) to publish: GitHub release (notes,
+# standalone assets, SHA256SUMS) and GHCR. The release is created by
+# github-actions[bot] from this workflow.
+#
+# To validate the full standalone matrix without publishing anything, run this
+# workflow from the Actions tab (workflow_dispatch). Dry-run is the default
+# and does not create a tag or a release.
+#
+# The heavy matrix does not run on pull requests. See docs/RELEASING.md.
+
 on:
   push:
-    branches: [dev, main]
-
-# Serialize stable pushes together; dev pushes must not replace queued releases.
-concurrency:
-  group: container-release-${{ github.ref_name == 'dev' && 'dev' || 'stable' }}
-  cancel-in-progress: false
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and smoke-test every standalone asset as workflow artifacts. No tag, GitHub release, PyPI, or GHCR publish."
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
+  packages: write
 
 jobs:
-  promotion:
-    name: Verify dev promotion
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Require a merged dev promotion for stable releases
-        if: github.ref_name != 'dev'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            const base = context.ref.replace('refs/heads/', '');
-            const pulls = await github.paginate(
-              github.rest.repos.listPullRequestsAssociatedWithCommit,
-              { owner, repo, commit_sha: context.sha, per_page: 100 }
-            );
-            const promotion = pulls.find(pull =>
-              pull.merged_at && pull.merge_commit_sha === context.sha &&
-              pull.base.ref === base && pull.head.ref === 'dev' &&
-              pull.head.repo?.full_name === `${owner}/${repo}`
-            );
-            if (!promotion) {
-              core.setFailed('Stable releases require a merged dev -> main PR from this repository.');
-            }
-
-  # Nothing publishes with a red suite, UI, image build or secret scan.
-  backend-gate:
-    name: Backend Gate
-    needs: promotion
-    uses: ./.github/workflows/backend-ci.yml
-
-  frontend-gate:
-    name: Frontend Gate
-    needs: promotion
-    uses: ./.github/workflows/frontend-ci.yml
-
-  docker-gate:
-    name: Docker Gate
-    needs: promotion
-    uses: ./.github/workflows/docker-ci.yml
-
-  secret-scan-gate:
-    name: Secret Scan Gate
-    needs: promotion
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/secret-scan.yml
-
-  # A run whose branch has moved on must not move the image aliases back. It
-  # skips publishing instead of failing: the newer push's run publishes, and
-  # the checks this commit passed stay green.
-  freshness:
-    name: Still the branch head
-    needs: [backend-gate, frontend-gate, docker-gate, secret-scan-gate]
-    runs-on: ubuntu-latest
-    outputs:
-      current: ${{ steps.head.outputs.current }}
-    steps:
-      - id: head
-        env:
-          BRANCH: ${{ github.ref_name }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::$BRANCH has moved on to ${head:0:7}; that run publishes instead."
-          fi
-
-  # Each architecture builds on its own native runner (no QEMU emulation) and
-  # pushes by digest only; `publish` then joins the two into one tagged image.
-  build:
-    name: Build ${{ matrix.platform }}
-    needs: freshness
-    if: needs.freshness.outputs.current == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-latest
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
-      # Deterministic from the tags and run number, so both runners agree.
-      - name: Resolve version and stamp the container source
-        id: version
-        run: python .github/scripts/release_version.py
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push by digest
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          build-args: FANSCUT_COMMIT=${{ github.sha }}
-          labels: |
-            org.opencontainers.image.title=fanscut
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ steps.version.outputs.version }}
-          outputs: type=image,name=${{ steps.version.outputs.image }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ github.ref_name }}-${{ matrix.runner }}
-          cache-to: type=gha,mode=max,scope=${{ github.ref_name }}-${{ matrix.runner }}
-      - name: Save the digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: digest-${{ matrix.runner }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  publish:
-    name: Publish container and release
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  release:
+    # TODO: once Marcarr v0.3.3 is tagged, bump both uses: and pipeline_ref to v0.3.3.
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@94527d5cb1b29d4d91a567bcd355a5e8f4a516c2
     permissions:
       contents: write
       packages: write
-      id-token: write  # keyless cosign signing
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
-      - name: Resolve version
-        id: version
-        run: python .github/scripts/release_version.py
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: digest-*
-          path: ${{ runner.temp }}/digests
-          merge-multiple: true
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Join the architectures under the release tags
-        id: manifest
-        env:
-          IMAGE: ${{ steps.version.outputs.image }}
-          VERSION: ${{ steps.version.outputs.version }}
-          CHANNEL: ${{ steps.version.outputs.channel }}
-        working-directory: ${{ runner.temp }}/digests
-        run: |
-          set -euo pipefail
-          # :0.1 and :0 follow the newest stable release of that line (not on dev)
-          extra=()
-          if [ "$CHANNEL" = latest ]; then
-            minor="${VERSION%.*}"; major="${VERSION%%.*}"
-            extra=(-t "$IMAGE:$minor" -t "$IMAGE:$major")
-          fi
-          # shellcheck disable=SC2046  # one argument per digest file, on purpose
-          docker buildx imagetools create \
-            -t "$IMAGE:$CHANNEL" -t "$IMAGE:$VERSION" -t "$IMAGE:sha-$GITHUB_SHA" "${extra[@]}" \
-            $(printf "$IMAGE@sha256:%s " *)
-          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest.Digest}}' | tr -d '"')
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      # Sign the image and attach its SBOM, both keyless (Sigstore, via this
-      # workflow's OIDC identity). Verify with:
-      #   cosign verify ghcr.io/jhd3197/fanscut:latest \
-      #     --certificate-identity-regexp 'https://github.com/jhd3197/FansCut/' \
-      #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Make an SBOM (CycloneDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ${{ steps.version.outputs.image }}@${{ steps.manifest.outputs.digest }}
-          format: cyclonedx-json
-          output-file: ${{ runner.temp }}/sbom.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      - name: Sign the image and attest the SBOM
-        env:
-          REF: ${{ steps.version.outputs.image }}@${{ steps.manifest.outputs.digest }}
-        run: |
-          set -euo pipefail
-          cosign sign --yes "$REF"
-          cosign attest --yes --type cyclonedx --predicate "$RUNNER_TEMP/sbom.cdx.json" "$REF"
-      - name: Check the signature
-        env:
-          REF: ${{ steps.version.outputs.image }}@${{ steps.manifest.outputs.digest }}
-        run: |
-          cosign verify "$REF" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          echo "signature verified for $REF"
-      # Release notes from the commits since the last stable tag, grouped by
-      # what they did (cliff.toml), rather than a bare list of merged PRs.
-      - name: Write release notes
-        if: github.ref_name != 'dev'
-        id: notes
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        with:
-          config: .github/cliff.toml
-          args: --unreleased --tag ${{ steps.version.outputs.tag }} --strip header
-        env:
-          OUTPUT: ${{ runner.temp }}/NOTES.md
-      # Put download and install help above the notes, and attach a compose
-      # file pinned to this version next to the example config.
-      - name: Add download help and install files
-        if: github.ref_name != 'dev'
-        env:
-          IMAGE: ${{ steps.version.outputs.image }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/assets"
-          mkdir -p "$out"
-          sed -e "s|{IMAGE}|$IMAGE|g" -e "s|{VERSION}|$VERSION|g" \
-              -e "s|{TAG}|$TAG|g" -e "s|{REPO}|$GITHUB_REPOSITORY|g" \
-              .github/release-install.md > "$RUNNER_TEMP/BODY.md"
-          cat "$RUNNER_TEMP/NOTES.md" >> "$RUNNER_TEMP/BODY.md"
-          sed "s|image: ghcr.io/jhd3197/fanscut:latest|image: $IMAGE:$VERSION|" docker-compose.yml > "$out/docker-compose.yml"
-          grep -q "image: $IMAGE:$VERSION" "$out/docker-compose.yml"
-          cp docker-compose.gpu.yml config.docker.example.yaml "$out/"
-          cp "$RUNNER_TEMP/sbom.cdx.json" "$out/"
-      # Tag and release only after the image is out. GITHUB_TOKEN tag pushes
-      # do not start another workflow.
-      - name: Create stable tag and GitHub release
-        if: github.ref_name != 'dev'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          body_path: ${{ runner.temp }}/BODY.md
-          files: ${{ runner.temp }}/assets/*
-          make_latest: true
-      - name: Verify anonymous access to the published image
-        env:
-          IMAGE: ${{ steps.version.outputs.image }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/anonymous-docker"
-          if ! DOCKER_CONFIG="$RUNNER_TEMP/anonymous-docker" docker manifest inspect "$IMAGE:$VERSION" > /dev/null; then
-            echo "::error::The image was published but is not publicly readable. Check registry availability and set the fanscut package visibility to Public in GitHub package settings."
-            exit 1
-          fi
+    with:
+      app_name: FansCut
+      package_name: fanscut
+      python_module: fanscut
+      version_path: fanscut/__init__.py
+      extras: ""
+      image_name: fanscut
+      image_title: FansCut
+      image_description: "Fan cuts of the movies and shows you own, built locally"
+      publish_pypi: false
+      publish_ghcr: true
+      # workflow_dispatch is the dry-run path. A tag push is a real publish.
+      dry_run: ${{ github.event_name != 'push' }}
+      asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
+      health_path: /healthz
+      ui_path: ui
+      # Same pin as uses: above; used if this repo is missing a script.
+      pipeline_ref: 94527d5cb1b29d4d91a567bcd355a5e8f4a516c2
+    secrets:
+      PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

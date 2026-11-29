@@ -5,12 +5,13 @@ The image is `ghcr.io/jhd3197/fanscut`, built for amd64 and arm64.
 | Tag | What it is |
 |---|---|
 | `latest` | the newest release from `main` |
-| `X.Y.Z` | one release, pinned (for example `0.1.0`) |
-| `dev` | the newest build of the `dev` branch |
-| `X.Y.Z.devN` | one dev build |
-| `sha-<commit>` | the build of one exact commit |
+| `X.Y` | the newest patch of that minor (for example `0.1`) |
+| `X.Y.Z` | one release, pinned (for example `0.1.5`) |
+| `sha-<commit>` | the build of that exact commit |
 
-Use `latest` unless you want to test what's coming.
+Use `latest` unless you want to pin a release. Images are published when a
+`vX.Y.Z` tag is pushed on `main` (see [Releasing](RELEASING.md)). Older
+`:dev` and `:X.Y.Z.devN` tags from the previous pipeline are no longer updated.
 
 ## Quick start
 

@@ -1,4 +1,4 @@
-"""FastAPI app: REST under /api, /healthz, docs at /docs, and ui/dist if it has been built."""
+"""FastAPI app: REST under /api, /healthz, docs at /docs, and the built UI if it is present."""
 
 from __future__ import annotations
 
@@ -39,10 +39,14 @@ from .schema import Database
 log = logging.getLogger("fanscut.server")
 
 def ui_dir() -> Path:
-    """The built UI: FANSCUT_UI_DIR, else ui/dist next to the package."""
-    return Path(
-        os.environ.get("FANSCUT_UI_DIR") or Path(__file__).resolve().parent.parent / "ui" / "dist"
-    )
+    """The built UI: FANSCUT_UI_DIR, files packaged in this install, or ui/dist in a checkout."""
+    env = os.environ.get("FANSCUT_UI_DIR")
+    if env:
+        return Path(env)
+    packaged = Path(__file__).resolve().parent / "ui"
+    if (packaged / "index.html").is_file():
+        return packaged
+    return Path(__file__).resolve().parent.parent / "ui" / "dist"
 
 
 def _autodetect(cfg: Config, path: Path) -> None:

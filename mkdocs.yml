@@ -56,3 +56,4 @@ nav:
       - Security: security.md
       - Troubleshooting: troubleshooting.md
       - Limits: limits.md
+      - Releasing: RELEASING.md
