@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from marcarr.client import APIError, MarcarrClient
 from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
 from marcarr.common.errors import AppError, ClientError
 from pydantic import BaseModel
@@ -115,6 +116,13 @@ def detect_local_apps(core: CoreDep, request: Request) -> dict[str, Any]:
             "settings": config.shown(core.cfg)}
 
 
+@router.get("/api/settings/marcarr", tags=["settings"])
+def marcarr_status(core: CoreDep) -> dict[str, Any]:
+    """FansCut's registration with Marcarr and the state of each module it needs
+    (off|pending|registered|failed; modules carry Marcarr's effective state)."""
+    return dict(core.scenes.registry.status())
+
+
 @router.put("/api/settings", tags=["settings"])
 def put_settings(core: CoreDep, body: dict[str, Any], request: Request) -> dict[str, Any]:
     new = config.merge_update(core.cfg, body)
@@ -170,13 +178,19 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
             ident = PlexClient(url(body.url, lib.plex.url), token,
                                timeout=TEST_TIMEOUT).identity()
             return {"ok": True, "message": f"Plex {ident.get('version', '')}".strip()}
+        if service == "marcarr":
+            m = core.cfg.marcarr
+            key = _secret_for(body.url, m.url, body.api_key, m.api_key)
+            st = MarcarrClient(url(body.url, m.url), key or None, timeout=TEST_TIMEOUT,
+                               max_retries=0).status()
+            return {"ok": True, "message": f"Marcarr {st.get('version', '')}".strip()}
         if service == "folder":
             raw = url(body.path, lib.folder.path)
             p = Path(raw)
             if not p.is_absolute():
                 return {"ok": False, "message": "use an absolute path"}
             return {"ok": p.is_dir(), "message": "folder found" if p.is_dir() else "not a folder"}
-    except (ClientError, ValueError) as exc:
+    except (APIError, ClientError, ValueError) as exc:
         return {"ok": False, "message": str(exc)}
     raise AppError(f"unknown service {service!r}")
 

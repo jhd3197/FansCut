@@ -271,7 +271,7 @@ export function Discover() {
       {data && all.length === 0 && (
         <Empty>
           No suggestions yet. Films that share a Plex collection become merges and story orders here.
-          Check your sources in <Link to="/settings">Settings</Link> or add a cut by repo URL.
+          Check your sources in <Link to="/settings?section=sources">Settings</Link> or add a cut by repo URL.
         </Empty>
       )}
 
