@@ -5,7 +5,7 @@ expose it to the internet; if you need remote access, put it behind a reverse
 proxy or VPN that does the authentication.
 
 How to report a problem is in
-[SECURITY.md](../SECURITY.md).
+[SECURITY.md](https://github.com/jhd3197/FansCut/blob/dev/SECURITY.md).
 
 ## What guards the API
 
