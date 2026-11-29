@@ -55,8 +55,7 @@ existing unit tests, UI checks, Docker smoke, and secret scan.
 
 ## Release notes and PR labels
 
-Notes are generated with `gh release create --generate-notes`, driven by
-[`.github/release.yml`](../.github/release.yml):
+Notes are generated with `gh release create --generate-notes`, driven by `.github/release.yml`:
 
 | Labels | Section |
 | --- | --- |
