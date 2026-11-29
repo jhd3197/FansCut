@@ -33,11 +33,14 @@ from this repository (the Main Promotion check enforces that).
 5. Merge `main` back into `dev` with a regular PR, then set `__version__` on
    `dev` to the next `.dev0` (for example `0.1.7.dev0`).
 
-0.1.5 and earlier were cut the old way: every push to `dev` published a `:dev`
-image, and a merge into `main` auto-bumped the patch version and created the
-GitHub release. From the first release that includes this pipeline, the tag is
-what starts the publish, and the version in `fanscut/__init__.py` is the source
-of truth.
+A push to `dev` still publishes `ghcr.io/jhd3197/fanscut:dev` and a
+`:{next}.devN` tag (see `publish_dev_images` below). It does not create a
+GitHub release.
+
+0.1.5 and earlier were cut the old way: a merge into `main` auto-bumped the
+patch version and created the GitHub release. From the first release that
+includes this pipeline, a `vX.Y.Z` tag on `main` is what starts a stable
+publish, and the version in `fanscut/__init__.py` is the source of truth.
 
 ## Dry-run (no publish)
 
@@ -71,22 +74,28 @@ you.
 
 `.github/workflows/release.yml` calls
 `jhd3197/marcarr/.github/workflows/release-reusable.yml`. Until Marcarr
-`v0.3.3` is tagged, both `uses:` and the `pipeline_ref` input are pinned to
-commit `94527d5cb1b29d4d91a567bcd355a5e8f4a516c2`. Bump both to `v0.3.3` once
-that tag exists.
+`v0.3.3` is tagged, `uses:` is pinned to
+`3e1148581f0f06c53ace6d9cec7fc7e21d8f866a`. `pipeline_ref` is omitted so it
+defaults to that same SHA. Bump `uses:` to `v0.3.3` once that tag exists.
 
 FansCut-specific inputs:
 
 - `health_path: /healthz`
 - `publish_pypi: false`
 - `publish_ghcr: true`
-- `extras` is empty (the wheel has no `all` extra)
-- `ui_path: ui`
+- `publish_dev_images: true` and `dev_branch: dev` (a push to `dev` publishes
+  `:dev` and `:{next}.devN`; skipped on a dry run)
+- `extras: ""` (the wheel has no `all` extra)
+- `ui_path: ui` and `ui_dir: fanscut/ui`
+- `default_port: "6464"`
+- `smoke_imports: fanscut.server,numpy,PIL,prompture`
+- `installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"`
+- `platforms: all`
 
-`scripts/standalone` and `scripts/windows` live in this repo so the prepare job
-can read the version and build the UI, and so the Windows launcher is
-`FansCut.bat` on port 6464 rather than Marcarr's defaults. Refresh them from
-the Marcarr pin when the shared scripts change.
+Pipeline scripts stay in the Marcarr repo. This repo does not copy
+`scripts/standalone`, `scripts/windows`, or `scripts/build-ui.sh`. The packaged
+UI still lands in `fanscut/ui` because `ui_dir()` and the wheel's package data
+look there.
 
 The calling workflow grants `contents: write` and `packages: write`. GHCR uses
 `GITHUB_TOKEN`. Docker Hub is also pushed when `DOCKERHUB_USERNAME` /

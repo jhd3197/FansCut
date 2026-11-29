@@ -5,8 +5,8 @@
 Switch the release process to Marcarr's shared reusable workflow: a `vX.Y.Z`
 tag on `main` publishes the GitHub release, standalone assets, and the GHCR
 image. The version in `fanscut/__init__.py` is now the source of truth (currently
-`0.1.6.dev0`; the next published release will be 0.1.6). Pushes to `dev` no
-longer publish a `:dev` image.
+`0.1.6.dev0`; the next published release will be 0.1.6). Pushes to `dev`
+publish `:dev` and `:{next}.devN` images; they do not create a GitHub release.
 
 ## 0.1.5 and earlier
 

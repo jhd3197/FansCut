@@ -38,7 +38,8 @@ gitleaks on each commit.
   push-to-`dev` CI is green. Tag the merge commit on `main` (`vX.Y.Z`) and push
   the tag; do not create the GitHub release by hand. The tag workflow publishes
   the standalone assets, the GitHub release, and `ghcr.io/jhd3197/fanscut`
-  (`X.Y.Z`, `X.Y`, `latest`, and the git SHA).
+  (`X.Y.Z`, `X.Y`, `latest`, and the git SHA). A push to `dev` also publishes
+  `:dev` and a `:{next}.devN` image; it does not create a GitHub release.
 - Label PRs so the generated notes group them: `feature` / `enhancement`,
   `fix` / `bug`, or leave them unlabelled (Other). `dependencies`,
   `skip-changelog`, and `ignore-for-release` are omitted.

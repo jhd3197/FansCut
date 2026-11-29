@@ -4,6 +4,10 @@ name: Release
 # standalone assets, SHA256SUMS) and GHCR. The release is created by
 # github-actions[bot] from this workflow.
 #
+# A push to dev (with publish_dev_images) also publishes
+# ghcr.io/jhd3197/fanscut:dev and :{next}.devN, and builds standalone
+# artifacts, but does not create a GitHub release.
+#
 # To validate the full standalone matrix without publishing anything, run this
 # workflow from the Actions tab (workflow_dispatch). Dry-run is the default
 # and does not create a tag or a release.
@@ -13,6 +17,7 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+    branches: [dev]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,8 +31,9 @@ permissions:
 
 jobs:
   release:
-    # TODO: once Marcarr v0.3.3 is tagged, bump both uses: and pipeline_ref to v0.3.3.
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@94527d5cb1b29d4d91a567bcd355a5e8f4a516c2
+    # TODO: once Marcarr v0.3.3 is tagged, bump uses: to v0.3.3 (and keep
+    # pipeline_ref omitted, or set it to the same tag).
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@3e1148581f0f06c53ace6d9cec7fc7e21d8f866a
     permissions:
       contents: write
       packages: write
@@ -42,13 +48,19 @@ jobs:
       image_description: "Fan cuts of the movies and shows you own, built locally"
       publish_pypi: false
       publish_ghcr: true
-      # workflow_dispatch is the dry-run path. A tag push is a real publish.
+      publish_dev_images: true
+      dev_branch: dev
+      # workflow_dispatch is the dry-run path. A tag or dev-branch push is not.
       dry_run: ${{ github.event_name != 'push' }}
-      asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
+      # "main" only for tag pushes; a push to dev must not name assets "main".
+      asset_branch: ${{ startsWith(github.ref, 'refs/tags/') && 'main' || github.ref_name }}
       health_path: /healthz
       ui_path: ui
-      # Same pin as uses: above; used if this repo is missing a script.
-      pipeline_ref: 94527d5cb1b29d4d91a567bcd355a5e8f4a516c2
+      ui_dir: fanscut/ui
+      default_port: "6464"
+      smoke_imports: fanscut.server,numpy,PIL,prompture
+      installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"
+      platforms: all
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
