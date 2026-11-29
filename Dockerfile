@@ -28,18 +28,6 @@ WORKDIR /app
 # pulls in, so two builds of one commit install the same bytes.
 COPY requirements.lock .
 RUN --mount=type=cache,target=/root/.cache/pip pip install --require-hashes -r requirements.lock
-# Marcarr (marcarr.common, marcarr.client, marcarr.api) from its dev branch; its
-# dependencies are already in the lock above, so --no-deps, and pip check fails
-# the build if one is missing. Plain marcarr: analysis runs in a Marcarr container.
-# The layer is cached by this command's text, not by what the branch holds now: build
-# with --build-arg MARCARR_REF=<commit sha> (release builds should) to pick up Marcarr's
-# latest commit, or --no-cache.
-# TODO: once Marcarr 0.3.0 is on PyPI, put "marcarr>=0.3,<0.4" in requirements.txt
-# (and the lock) and drop this step.
-ARG MARCARR_REF=refs/heads/dev
-RUN pip install --no-cache-dir --no-deps \
-        "marcarr @ https://github.com/jhd3197/marcarr/archive/${MARCARR_REF}.tar.gz" \
-    && pip check
 
 COPY pyproject.toml README.md ./
 COPY fanscut ./fanscut

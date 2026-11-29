@@ -11,8 +11,7 @@
 # FansCut tells Marcarr at start which analysis it needs (the apps:register
 # scope), so Settings > Connected apps lists it. Tags cost AI money: Marcarr
 # waits for your OK ("Allow for fanscut") and FansCut's film page says so.
-# That needs a Marcarr newer than 0.2.0; with 0.2.0 FansCut still works, it just
-# can't register. TODO: pin ghcr.io/jhd3197/marcarr:0.3.0 when it is released.
+# The overlay pins Marcarr 0.3.0, which has the app registry.
 #
 # FansCut reaches Marcarr at http://marcarr:7470 and sends the key in the
 # X-Api-Key header (not ?apikey=). "marcarr" is a Docker service name, so
@@ -30,7 +29,7 @@ services:
     depends_on:
       - marcarr
   marcarr:
-    image: ghcr.io/jhd3197/marcarr:0.2.0
+    image: ghcr.io/jhd3197/marcarr:0.3.0
     container_name: marcarr
     restart: unless-stopped
     ports:

@@ -133,9 +133,8 @@ The overlay sets `FANSCUT_MARCARR_URL=http://marcarr:7470`. FansCut sends the
 key in the `X-Api-Key` header; do not put it on the URL as `?apikey=` — Marcarr
 refuses that with HTTP 400.
 
-The overlay pins Marcarr 0.2.0, which has no app registry: FansCut works with it
-but cannot register (Health shows "not registered, older than Marcarr 0.3"). Use
-a newer Marcarr image to register and to see tags wait for your OK.
+The overlay pins Marcarr 0.3.0, which has the app registry: FansCut registers at
+start and the film page can show when tags are waiting for your OK.
 
 From another container, Marcarr always needs a key (0.2.0+). The service name
 `marcarr` is already a host Marcarr accepts; the overlay still sets
