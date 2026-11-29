@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 
 import pytest
@@ -9,6 +10,12 @@ import pytest
 from fanscut import mcp_server as m
 from tests.conftest import needs_ffmpeg, needs_prompture_video
 from tests.test_scenes import film_dir, marcarr, sc  # noqa: F401 - fixtures
+
+# Marcarr 0.3.0 wraps subprocess.Popen when the in-process Marcarr starts (the sc
+# fixture). mcp annotates Popen[bytes] at import time, which fails if that wrap is
+# already in place, so import it now while Popen is still the class.
+with contextlib.suppress(ImportError):
+    import mcp as _mcp  # noqa: F401
 
 pytestmark = [needs_ffmpeg, needs_prompture_video]
 
