@@ -91,6 +91,6 @@ from the environment instead; see [Secrets](configuration.md#secrets).*
 
 ## Contributing and license
 
-See [CONTRIBUTING.md](https://github.com/jhd3197/FansCut/blob/dev/CONTRIBUTING.md).
+See [CONTRIBUTING.md](../CONTRIBUTING.md).
 FansCut is MIT licensed, see
-[LICENSE](https://github.com/jhd3197/FansCut/blob/dev/LICENSE).
+[LICENSE](../LICENSE).
