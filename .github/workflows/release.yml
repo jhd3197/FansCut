@@ -71,6 +71,7 @@ jobs:
       ui_path: ui
       ui_dir: fanscut/ui
       default_port: "6464"
+      data_dir_env: FANSCUT_DATA_DIR
       smoke_imports: fanscut.server,numpy,PIL,prompture
       installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"
       platforms: all

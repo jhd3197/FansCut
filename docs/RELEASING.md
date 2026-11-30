@@ -100,6 +100,8 @@ FansCut-specific inputs:
 - `extras: ""` (the wheel has no `all` extra)
 - `ui_path: ui` and `ui_dir: fanscut/ui`
 - `default_port: "6464"`
+- `data_dir_env: FANSCUT_DATA_DIR` (standalone launchers and the smoke
+  test; the app must create that folder)
 - `smoke_imports: fanscut.server,numpy,PIL,prompture`
 - `installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"`
 - `platforms: all`

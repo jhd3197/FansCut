@@ -91,6 +91,26 @@ def test_env_overrides_file(tmp_path, clean_env):
     assert cfg.library.plex.url == ""
 
 
+def test_data_dir_env_overrides_file(tmp_path, clean_env):
+    p = tmp_path / "c.yaml"
+    p.write_text("paths:\n  data_dir: /from-file\n")
+    dest = tmp_path / "from-env"
+    clean_env.setenv("FANSCUT_DATA_DIR", str(dest))
+    cfg = config.load(p)
+    assert cfg.paths.data_dir == str(dest)
+    assert cfg.data_dir == dest
+
+
+def test_serve_creates_data_dir_from_env(tmp_path, clean_env):
+    p = tmp_path / "c.yaml"
+    p.write_text("server:\n  host: 127.0.0.1\n  port: 6464\npaths:\n  data_dir: ./data\n")
+    dest = tmp_path / "env-data"
+    clean_env.setenv("FANSCUT_DATA_DIR", str(dest))
+    from fanscut.server import create_app
+    create_app(config_path=p, start_worker=False)
+    assert dest.is_dir()
+
+
 def test_env_file_variant_and_precedence(tmp_path, clean_env):
     f = tmp_path / "token"
     f.write_text("  plex-from-file\n")

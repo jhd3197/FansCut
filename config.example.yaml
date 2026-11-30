@@ -21,7 +21,7 @@ art:
   cache_mb: 1024         # art cache size cap; oldest images go first
 
 paths:
-  data_dir: ./data       # SQLite db, filler snapshot, scratch space
+  data_dir: ./data       # SQLite db, filler snapshot, scratch space; or FANSCUT_DATA_DIR
   output_dir: ./output   # finished cuts land here
 
 library:

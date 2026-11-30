@@ -11,7 +11,9 @@ on media folders. Programmatic `navigate()` is guarded with `wrapNavigate`.
 The release workflow is pinned to Marcarr `v0.3.4`. Pushes to `dev` still
 publish only the GHCR `:dev` image (plus `:{next}.devN` and `sha-<full SHA>`).
 A `workflow_dispatch` dry run can set `simulate_dev_push` to exercise that
-docker-only path from a branch (image built, not pushed). A `vX.Y.Z` tag on
+docker-only path from a branch (image built, not pushed). `FANSCUT_DATA_DIR`
+overrides `paths.data_dir` so the v0.3.4 standalone smoke test (and the
+packaged launchers) can point the data folder at a throwaway directory. A `vX.Y.Z` tag on
 `main` still publishes the GitHub release, standalone assets, and GHCR tags
 `latest` / `<version>` / `sha-<full SHA>`. The version in `fanscut/__init__.py`
 is the source of truth (currently `0.1.6.dev0`; the next published release will
