@@ -1,6 +1,18 @@
 /* Settings: the chrome, fields and theme come from @marcarr/settings-kit (tokens.css,
    settings.css). This file only lays out FansCut's own multi-part rows (tag chips,
-   sliders, check boxes) with the kit's variables, so the page keeps one palette. */
+   sliders, check boxes) with the kit's variables, so the page keeps one palette.
+
+   Do not add .msk-theme-dark: that class sets Marcarr yellow on --accent.
+   The kit defines --kit-* on .msk-page and .msk-dialog-backdrop, so the
+   brand accent has to be set on those selectors too (ConfirmDialog is
+   often rendered beside the shell). Sky #00AEEF, ink #04202C (6.65:1). */
+.msk-page, .msk-dialog-backdrop {
+  --kit-accent: var(--sky);
+  --kit-accent-hover: var(--accent-hover);
+  --kit-accent-contrast: var(--on-accent);
+  --kit-accent-soft: color-mix(in srgb, var(--sky) 22%, transparent);
+}
+
 .fcs-page { max-width: 1180px; width: 100%; background: var(--bg); color: var(--text); border-radius: 16px;
   padding: 24px 28px 0; box-sizing: border-box; font-family: 'DM Sans', system-ui, sans-serif; gap: 0; }
 .fcs-page p.msk-hint { margin: 10px 0 4px; line-height: 1.45; }

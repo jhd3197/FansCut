@@ -23,7 +23,7 @@ dependencies = [
     # (marcarr.api) and its HTTP client. Plain marcarr is enough at runtime: FansCut
     # talks to a running Marcarr over HTTP (marcarr.client). The [analysis] extra is
     # only for scene tests (see dev below).
-    "marcarr>=0.3,<0.4",
+    "marcarr>=0.3.6,<0.4",
 ]
 
 [project.optional-dependencies]
@@ -40,7 +40,7 @@ dev = [
     "types-PyYAML>=6",
     "setuptools>=68",  # tests/test_packaging.py
     # the scene tests start a real Marcarr in-process and use api.label (needs numpy)
-    "marcarr[analysis]>=0.3,<0.4",
+    "marcarr[analysis]>=0.3.6,<0.4",
 ]
 docs = [
     "mkdocs-material>=9.5",

@@ -23,6 +23,12 @@
   --line: var(--border); --line-hover: var(--border-hover);
   --text: var(--porcelain); --text2: var(--soft); --muted: var(--dim);
   --accent: var(--sky); --accent-hover: #0096CF; --on-accent: var(--on-sky); --link: var(--sky);
+  /* Settings kit 0.1.5: kit toggles, buttons and dialogs use FansCut Sky, not Marcarr yellow.
+     #04202C on #00AEEF is 6.65:1; #00AEEF on --panel is 6.40:1 (both WCAG AA). */
+  --kit-accent: var(--accent);
+  --kit-accent-hover: var(--accent-hover);
+  --kit-accent-contrast: var(--on-accent);
+  --kit-accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
   --primary-hover: var(--sky-hover);
   --warn-line: color-mix(in srgb, var(--coral) 55%, transparent); /* border of a card that needs a look */
   --source2: var(--film-4);

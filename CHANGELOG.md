@@ -2,21 +2,26 @@
 
 ## Unreleased
 
-The documented tag catalog (`docs/tags-v1.json`) matches Marcarr's occasion-cue
-fixes: snow, bats and a pumpkin patch are no longer Christmas or Halloween
-cues, Search closely defaults to none, and a tag read back can carry `found_by`
-when Marcarr sends it. The labelling pipeline itself still runs in Marcarr;
-these cue fixes are on Marcarr `dev` ([#77](https://github.com/jhd3197/marcarr/pull/77))
-and are not in Marcarr 0.3.4 yet.
+FansCut now depends on Marcarr `>=0.3.6,<0.4` (the lock pins
+`marcarr==0.3.6`) and `@marcarr/settings-kit` 0.1.5. The release workflow is
+pinned to `release-reusable.yml@v0.3.6`. Marcarr 0.3.6 includes the
+occasion-cue fixes ([#77](https://github.com/jhd3197/marcarr/pull/77)), so a
+running Marcarr 0.3.6 no longer tags snow as Christmas or bats and pumpkin
+patches as Halloween. `docs/tags-v1.json` already matches that catalog, and
+a tag read back can carry `found_by`. About uses the kit's Uptime row
+instead of putting uptime in the Version hint. Kit toggles, buttons and
+dialogs use FansCut Sky (`#00AEEF`) through `--kit-accent`, not Marcarr
+yellow.
 
-Settings uses `@marcarr/settings-kit` 0.1.4: the shared `AboutPanel` (Version,
-Updates, Data folder, Logs, Links / Support), `UnsavedChangesDialog` instead of
-`window.confirm`, Cancel on secret fields, `secretForTest` for connection tests,
-`relatedKey` and `aria-label`s, env-locked Marcarr fields, and PathField Test
-on media folders. Programmatic `navigate()` is guarded with `wrapNavigate`.
+Settings uses `@marcarr/settings-kit` 0.1.5: the shared `AboutPanel` (Version,
+optional Uptime, Updates, Data folder, Logs, Links / Support),
+`UnsavedChangesDialog` instead of `window.confirm`, Cancel on secret fields,
+`secretForTest` for connection tests, `relatedKey` and `aria-label`s,
+env-locked Marcarr fields, and PathField Test on media folders. Programmatic
+`navigate()` is guarded with `wrapNavigate`.
 
-The Docker/runtime lock (`requirements.lock`) now pins `marcarr==0.3.4`.
-The release workflow is pinned to Marcarr `v0.3.4`. Pushes to `dev` still
+The Docker/runtime lock (`requirements.lock`) now pins `marcarr==0.3.6`.
+The release workflow is pinned to Marcarr `v0.3.6`. Pushes to `dev` still
 publish only the GHCR `:dev` image (plus `:{next}.devN` and `sha-<full SHA>`).
 A `workflow_dispatch` dry run can set `simulate_dev_push` to exercise that
 docker-only path from a branch (image built, not pushed). `FANSCUT_DATA_DIR`
