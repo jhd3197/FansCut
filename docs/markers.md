@@ -48,15 +48,16 @@ the closest today), content tags can map to it without renumbering anything.
 
 | Family | Count | Tags |
 |---|---|---|
-| occasion | 14 | christmas, halloween, thanksgiving, new-year, easter, valentines-day, birthday, wedding, funeral, graduation, school-dance, party, festival, summer-holiday |
-| weather | 10 | snow, rain, thunderstorm, fog, sunrise, sunset, night, full-moon, heat, wind |
-| place | 24 | castle, school, hospital, prison, church, courtroom, office, bar, restaurant, kitchen, bedroom, forest, beach, ocean, desert, mountains, city-streets, village, train, airplane, spaceship, underwater, cave, graveyard |
-| action | 22 | fight, sword-fight, gunfight, magic-duel, chase, car-chase, battle, explosion, escape, heist, rescue, sports-match, race, flying, swimming, training, dancing, singing, sneaking, transformation, kidnapping, interrogation |
-| beat | 20 | arrival, goodbye, reunion, first-meeting, confession, proposal, kiss, breakup, death, sacrifice, betrayal, plan, flashback, dream, montage, speech, revelation, celebration, meal, journey |
+| occasion | 15 | christmas, halloween, thanksgiving, new-year, easter, valentines-day, birthday, wedding, funeral, graduation, school-dance, party, festival, summer-holiday, concert |
+| weather | 6 | snow, rain, thunderstorm, fog, heat, wind |
+| time | 4 | sunrise, sunset, night, full-moon |
+| place | 26 | castle, school, hospital, prison, church, courtroom, office, bar, restaurant, kitchen, bedroom, forest, beach, ocean, desert, mountains, city-streets, village, train, airplane, spaceship, underwater, cave, graveyard, living-room, car |
+| action | 24 | fight, sword-fight, gunfight, magic-duel, chase, car-chase, battle, explosion, escape, heist, rescue, sports-match, race, flying, swimming, training, dancing, singing, sneaking, transformation, kidnapping, interrogation, phone-call, crying |
+| beat | 22 | arrival, goodbye, reunion, first-meeting, confession, proposal, kiss, breakup, death, sacrifice, betrayal, plan, flashback, dream, montage, speech, revelation, celebration, meal, journey, argument, apology |
 | people | 10 | family, friendship, romance, rivalry, mentor, siblings, parent-child, children, crowd, alone |
 | mood | 16 | happy, funny, heartwarming, romantic, sad, tense, scary, creepy, epic, triumphant, peaceful, nostalgic, angry, awkward, mysterious, bittersweet |
-| creature | 8 | animal, dog, cat, horse, monster, ghost, robot, magic |
-| element | 2 | fire, water |
+| creature | 7 | animal, dog, cat, horse, monster, ghost, robot |
+| element | 3 | magic, fire, water |
 | content | 4 | gore, nudity, drugs, strong-language |
 
 - `mood` tags are `subjective`: they need more agreement before they enter
@@ -65,12 +66,14 @@ the closest today), content tags can map to it without renumbering anything.
   occasion has them, and so do snow, fire, water and graveyard:
 
   ```json
-  "cues": {"see": ["pumpkins", "jack-o'-lanterns", "costumes", "bats"],
+  "cues": {"see": ["jack-o'-lanterns", "carved pumpkins", "Halloween costumes",
+                   "trick-or-treaters", "Halloween decorations"],
            "hear": ["Halloween", "trick or treat"]}
   ```
 
-  Cues are part of the list, so every copy of FansCut looks for the same
-  things.
+  Cues are part of Marcarr's shipped list (`docs/tags-v1.json` here tracks
+  that list). Snow, bats or a pumpkin patch alone is not an occasion cue.
+  Whole phrases count, not substrings.
 
 ### How the content pass uses cues
 
@@ -82,13 +85,13 @@ the closest today), content tags can map to it without renumbering anything.
    the proposal as its evidence and shown next to it ("seen: pumpkins,
    costumes"). Evidence stays local, like summaries.
 3. **Searching closely.** After the one-pass labelling, some tags get a
-   focused search of their own: the occasions picked in Settings ("Search
-   closely", Christmas and Halloween by default), the ones the film's TMDB
-   keywords name, and any whose `hear` words turn up in the subtitles. Each
-   gets a one-tag text pass with its cues and a look around every line that
-   says a cue word; the ones picked in Settings or named by keywords also get
-   a look at every scene the pass didn't already tag (that is how a Halloween
-   feast with no one saying "Halloween" is found).
+   focused search of their own. This runs in Marcarr: occasions named by the
+   film's TMDB keywords, any whose `hear` words turn up in the subtitles,
+   and any picked in Marcarr's Settings (`tags.search_closely`, empty by
+   default). Each gets a one-tag text pass with its cues and a look only at
+   scenes within 45 seconds of a line that says one of those cues, not at
+   every long scene. The look has to name a specific cue, and it cannot add
+   an occasion that was not already proposed.
 - `content` tags exist so a set or cut can leave scenes out (a family
   version), not to find them.
 

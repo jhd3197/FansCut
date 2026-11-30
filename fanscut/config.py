@@ -262,8 +262,11 @@ class ScenesCfg(BaseModel):
     custom_tags: list[str] = Field(default_factory=list)  # local only, never shared
     # AI moments this sure count as tags straight away (1 = a person accepts everything)
     auto_accept: float = Field(default=0.75, ge=0, le=1)
-    # tags (occasions) searched closely after labelling: own text pass + a look at every scene
-    search_closely: list[str] = Field(default_factory=lambda: ["christmas", "halloween"])
+    # tags (occasions) searched closely after labelling. Default is empty, matching
+    # Marcarr: occasions TMDB names, or that are said aloud, are still searched for.
+    # The close-search window and occasion_floor live in Marcarr; this list is a
+    # leftover local setting and is not sent when FansCut asks Marcarr to tag a film.
+    search_closely: list[str] = Field(default_factory=list)
 
     @field_validator("families_off")
     @classmethod

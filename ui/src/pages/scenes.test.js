@@ -8,14 +8,14 @@ describe('scenes from tag rows', () => {
   it('groups rows over the same range: accepted tags, AI suggestions, every id', () => {
     const rows = [
       { id: 'a', start: 100, end: 200, tags: ['christmas', 'family'], status: 'accepted', summary: 'Presents' },
-      { id: 'b', start: 102, end: 198, tags: ['magic', 'family'], status: 'proposed', confidence: 0.7 },
+      { id: 'b', start: 102, end: 198, tags: ['magic', 'family'], status: 'proposed', confidence: 0.7, found_by: 'hear-hit' },
       { id: 'c', start: 300, end: 400, tags: ['night'], status: 'proposed', summary: 'The cloak' },
       { id: 'd', start: 300, end: 400, tags: ['night'], status: 'rejected' },
       { id: 'e', start: 500, end: 510, tags: ['fc:no-face'], status: 'accepted' },
     ];
     const s = buildScenes(rows);
     expect(s.map((x) => x.id)).toEqual(['a', 'c']);
-    expect(s[0]).toMatchObject({ name: 'Presents', tags: ['christmas', 'family'], ai: ['magic'], start: 100, end: 200 });
+    expect(s[0]).toMatchObject({ name: 'Presents', tags: ['christmas', 'family'], ai: ['magic'], start: 100, end: 200, foundBy: ['hear-hit'] });
     expect(s[0].ids.sort()).toEqual(['a', 'b']);
     expect(s[1].kept).toEqual([]);
     expect(s[1].ai).toEqual(['night']);

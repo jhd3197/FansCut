@@ -7,7 +7,7 @@ import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { Empty, ErrorBox, Loading } from '../components/ui.jsx';
 import { Crumbs, Search, Section, enc } from '../components/kit.jsx';
-import { TagChips, isCutTag, isShownTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
+import { TagChips, foundByLabel, isCutTag, isShownTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
 import { momentTo } from './Sets.jsx';
 import './Sets.css';
 
@@ -138,6 +138,7 @@ function Moment({ r, tag, names }) {
         <span className="mono tiny">
           {fmtTime(r.start)}–{fmtTime(r.end)}
           <span className={r.status === 'accepted' ? 'c-ready' : 'muted'}> · {r.status === 'accepted' ? 'accepted' : 'proposed'}</span>
+          {foundByLabel(r.found_by) ? <span className="muted"> · {foundByLabel(r.found_by)}</span> : null}
         </span>
       </Link>
       <TagChips tags={(r.tags || []).filter((x) => x !== tag)} names={names} className="tag-links-sm" />

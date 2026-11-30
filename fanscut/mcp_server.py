@@ -90,6 +90,8 @@ def _tag_line(t: dict[str, Any]) -> str:
         parts.append(who)
     if t["summary"]:
         parts.append(t["summary"])
+    if t.get("found_by"):
+        parts.append(t["found_by"])
     return " | ".join(parts)
 
 
