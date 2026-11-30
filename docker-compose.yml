@@ -10,7 +10,7 @@ name: fanscut
 
 services:
   fanscut:
-    # :latest follows main releases; :dev follows the dev branch.
+    # :latest is the newest release from main; pin :X.Y.Z to stay on one version.
     image: ghcr.io/jhd3197/fanscut:latest
     # build: .
     container_name: fanscut

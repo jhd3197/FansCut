@@ -425,6 +425,32 @@ def test_no_ui_dir_means_no_root_route(app_cfg, tmp_path, monkeypatch, sonarr_mo
         assert c.get("/").status_code == 404
 
 
+def test_ui_dir_uses_files_packaged_in_the_install(tmp_path, monkeypatch):
+    from fanscut import server
+
+    monkeypatch.delenv("FANSCUT_UI_DIR", raising=False)
+    packaged = tmp_path / "fanscut" / "ui"
+    packaged.mkdir(parents=True)
+    (packaged / "index.html").write_text('<div id="root"></div>', encoding="utf-8")
+    monkeypatch.setattr(server, "__file__", str(tmp_path / "fanscut" / "server.py"))
+    assert server.ui_dir() == packaged
+
+
+def test_serves_packaged_ui_when_ui_dir_env_is_unset(app_cfg, tmp_path, monkeypatch, sonarr_mock):
+    from fastapi.testclient import TestClient
+
+    from fanscut import server
+    from fanscut.server import create_app
+
+    monkeypatch.delenv("FANSCUT_UI_DIR", raising=False)
+    packaged = tmp_path / "fanscut" / "ui"
+    packaged.mkdir(parents=True)
+    (packaged / "index.html").write_text('<div id="root"></div>', encoding="utf-8")
+    monkeypatch.setattr(server, "__file__", str(tmp_path / "fanscut" / "server.py"))
+    with TestClient(create_app(app_cfg, tmp_path / "c.yaml", start_worker=False)) as c:
+        assert 'id="root"' in c.get("/").text
+
+
 # -- built UI ------------------------------------------------------------------
 def test_serves_ui_with_spa_fallback(app_cfg, tmp_path, monkeypatch, sonarr_mock):
     from fastapi.testclient import TestClient
