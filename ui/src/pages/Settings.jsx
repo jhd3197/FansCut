@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
+  AboutPanel,
   AuthPanel,
   Field,
   MarcarrConnectionPanel,
@@ -19,6 +20,7 @@ import {
   SettingsShell,
   TextField,
   ToggleField,
+  UnsavedChangesDialog,
   UrlField,
   sectionFromSearch,
   searchWithSection,
@@ -34,10 +36,10 @@ import { toast } from '../lib/toast.js';
 import { useApi } from '../lib/store.js';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import {
-  SECTIONS, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf,
+  SECTIONS, connectionTestBody, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf,
 } from './settings/model.js';
 import {
-  CachePanel, CheckUpdates, NotifyTargets, PlexSignIn, Schedules, TagsBody, WebhookUrl,
+  CachePanel, NotifyTargets, PlexSignIn, Schedules, TagsBody, WebhookUrl, useCheckUpdates,
 } from './settings/parts.jsx';
 
 export { setPath, tagName, toggleIn } from './settings/model.js';
@@ -60,7 +62,7 @@ export function Settings() {
   const status = useApi('/status', { quiet: true });
   const fillers = useApi('/fillers');
   const marcarr = useApi('/settings/marcarr', { quiet: true });
-  // useDraft 0.1.3 keeps unsaved edits when /settings is refetched with the same values.
+  // useDraft keeps unsaved edits when /settings is refetched with the same values.
   const loadedSettings = loaded.data ? settingsOf(loaded.data) : null;
   const { saved, draft, setDraft, changed, dirty, discard, commit, reset } = useDraft(loadedSettings);
   const [saving, setSaving] = useState(false);
@@ -70,14 +72,22 @@ export function Settings() {
   const { act, busy } = useAct();
 
   const { search, hash } = useLocation();
-  const navigate = useNavigate();
+  const rawNavigate = useNavigate();
+  const [leaving, setLeaving] = useState(null);
+  const { wrapNavigate } = useUnsavedGuard({
+    when: dirty,
+    onBlock: (tx) => setLeaving(tx),
+  });
+  const go = wrapNavigate(rawNavigate);
   const active = pickSection(search, hash, sectionFromSearch);
-  const pick = (id) => navigate({ search: searchWithSection(search, id), hash: '' }, { replace: true });
+  // ?section= is same-page, so wrapNavigate lets it through.
+  const pick = (id) => go({ search: searchWithSection(search, id), hash: '' }, { replace: true });
+  const updates = useCheckUpdates(status.data?.version);
 
   // useDraft already warns before unload. FansCut uses BrowserRouter, which
-  // has no useBlocker, so in-app link clicks are confirmed here instead.
-  // ?section= changes stay on this page and are not blocked.
-  useUnsavedGuard({ when: dirty });
+  // has no useBlocker, so in-app <Link> clicks go through this capture-phase
+  // guard and the kit UnsavedChangesDialog. wrapNavigate covers programmatic
+  // go(). ?section= changes stay on this page and are not blocked.
   useEffect(() => {
     if (!dirty) return undefined;
     const onClick = (e) => {
@@ -86,14 +96,17 @@ export function Settings() {
       if (!a || a.getAttribute('target') === '_blank' || a.hasAttribute('download')) return;
       const url = new URL(a.href, window.location.href);
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      if (!window.confirm('You have unsaved changes. Leave this page?')) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      const href = `${url.pathname}${url.search}${url.hash}`;
+      setLeaving({
+        proceed: () => rawNavigate(href),
+        reset: () => {},
+      });
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [dirty]);
+  }, [dirty, rawNavigate]);
 
   const test = async (service, body) => {
     setTests((t) => ({ ...t, [service]: { testing: true } }));
@@ -108,6 +121,8 @@ export function Settings() {
       return out;
     }
   };
+  // PathField Test always hits the folder endpoint; each field keeps its own result.
+  const testPath = (value) => test('folder', { path: value });
   // check the saved connections once, so each source shows whether it is connected
   const probed = useRef(false);
   useEffect(() => {
@@ -130,23 +145,26 @@ export function Settings() {
   const hintFor = (path, hint) => (locked(path) ? [hint, 'Set by the environment'].filter(Boolean).join(' ') : hint);
   const text = (path, label, hint, { placeholder, mono = true } = {}) => (
     <TextField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} mono={mono}
-      placeholder={placeholder} disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} />
+      placeholder={placeholder} disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)}
+      aria-label={label} />
   );
   const num = (path, label, hint, { min, max, step } = {}) => (
     <NumberField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} min={min} max={max}
-      step={step} disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} />
+      step={step} disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)}
+      aria-label={label} />
   );
   const secret = (path, label, hint) => (
     <SecretField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} reset={reset}
-      disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} />
+      disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} aria-label={label} />
   );
   const toggle = (path, label, description) => (
     <ToggleField key={path} label={label} description={description} disabled={locked(path)}
-      on={!!get(path)} onChange={(v) => put(path, v)} />
+      on={!!get(path)} onChange={(v) => put(path, v)} aria-label={label} />
   );
   const select = (path, label, options, hint) => (
     <SelectField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} options={options}
-      disabled={locked(path)} value={String(get(path) ?? '')} onChange={(v) => put(path, v)} />
+      disabled={locked(path)} value={String(get(path) ?? '')} onChange={(v) => put(path, v)}
+      aria-label={label} />
   );
   const result = (service) => (tests[service] && !tests[service].testing ? tests[service] : null);
   const testing = (service) => !!tests[service]?.testing;
@@ -212,8 +230,9 @@ export function Settings() {
     <SettingsCard key={service}>
       <UrlField id={`set-${urlPath}`} label={name} hint={hintFor(urlPath, desc)} placeholder={placeholder}
         disabled={locked(urlPath)} value={get(urlPath) ?? ''} onChange={(v) => put(urlPath, v)}
-        testing={testing(service)} result={result(service)}
-        onTest={() => test(service, { url: get(urlPath), [keyField]: get(keyPath) })} />
+        testing={testing(service)} result={result(service)} relatedKey={get(keyPath)}
+        aria-label={name}
+        onTest={() => test(service, connectionTestBody(draft, saved, urlPath, keyPath, keyField))} />
       {secret(keyPath, keyLabel)}
       {extra}
     </SettingsCard>
@@ -248,6 +267,11 @@ export function Settings() {
         {active === 'marcarr' && (
           <MarcarrConnectionPanel url={get('marcarr.url') ?? ''} apiKey={get('marcarr.api_key') ?? ''}
             registerKey={get('marcarr.register_key') ?? ''} reset={reset}
+            urlDisabled={locked('marcarr.url')} apiKeyDisabled={locked('marcarr.api_key')}
+            registerKeyDisabled={locked('marcarr.register_key')}
+            urlHint={locked('marcarr.url') ? 'Set by the environment' : undefined}
+            apiKeyHint={locked('marcarr.api_key') ? 'Set by the environment' : undefined}
+            registerKeyHint={locked('marcarr.register_key') ? 'Set by the environment' : undefined}
             onChange={(p) => setDraft((d) => {
               let n = d;
               if (p.url !== undefined) n = setPath(n, 'marcarr.url', p.url);
@@ -255,7 +279,7 @@ export function Settings() {
               if (p.registerKey !== undefined) n = setPath(n, 'marcarr.register_key', p.registerKey);
               return n;
             })}
-            onTest={() => test('marcarr', { url: get('marcarr.url'), api_key: get('marcarr.api_key') })}
+            onTest={() => test('marcarr', connectionTestBody(draft, saved, 'marcarr.url', 'marcarr.api_key', 'api_key'))}
             testing={testing('marcarr')} result={result('marcarr')}
             status={registrationText(mst)} modules={moduleRows(mst)}>
             {marcarrLocked.length > 0 && (
@@ -282,19 +306,12 @@ export function Settings() {
               <p className="msk-hint" style={{ margin: '10px 0 0' }}>Media folders, plain mode (no Sonarr needed): one subfolder per series. Movies: one subfolder per movie; &apos;{'{tmdb-123}'}&apos; in the name sets the id.</p>
               <PathField id="set-library.folder.path" label="Series folder" placeholder="/media"
                 disabled={locked('library.folder.path')} hint={hintFor('library.folder.path')}
-                value={get('library.folder.path') ?? ''} onChange={(v) => put('library.folder.path', v)} />
+                value={get('library.folder.path') ?? ''} onChange={(v) => put('library.folder.path', v)}
+                aria-label="Series folder" onTest={testPath} />
               <PathField id="set-library.movies.path" label="Movies folder" placeholder="/movies"
                 disabled={locked('library.movies.path')} hint={hintFor('library.movies.path')}
-                value={get('library.movies.path') ?? ''} onChange={(v) => put('library.movies.path', v)} />
-              <Field label="">
-                <button className="msk-btn msk-sm" type="button" disabled={testing('folder')}
-                  onClick={() => test('folder', { path: get('library.folder.path') })}>Check folder</button>
-                {result('folder') && (
-                  <span role="status" className="msk-status" style={{ color: result('folder').ok ? undefined : 'var(--bad)' }}>
-                    <span className={result('folder').ok ? 'msk-dot msk-dot-ok' : 'msk-dot msk-dot-bad'} />{result('folder').text}
-                  </span>
-                )}
-              </Field>
+                value={get('library.movies.path') ?? ''} onChange={(v) => put('library.movies.path', v)}
+                aria-label="Movies folder" onTest={testPath} />
             </SettingsCard>
             <SettingsCard>
               <p className="msk-hint" style={{ margin: '10px 0 0' }}>Path mapping: when a server sees files under a different path than FansCut does.</p>
@@ -337,7 +354,8 @@ export function Settings() {
           <SettingsSection id="output" title="Output">
             <PathField id="set-paths.output_dir" label="Output folder" disabled={locked('paths.output_dir')}
               hint={hintFor('paths.output_dir')} value={get('paths.output_dir') ?? ''}
-              onChange={(v) => put('paths.output_dir', v)} />
+              onChange={(v) => put('paths.output_dir', v)} aria-label="Output folder"
+              onTest={testPath} />
             {num('render.ephemeral_days', 'Remove after', 'Days, for renders without “keep”. 0 keeps everything until you delete it.', { min: 0 })}
             {toggle('render.keep', 'Keep renders', 'Keep renders by default. Off plus a day count = watch and clean up.')}
             {text('render.language', 'Audio language', 'Preferred audio track, e.g. jpn or eng. Empty uses the first track.', { placeholder: 'jpn' })}
@@ -474,23 +492,44 @@ export function Settings() {
         )}
 
         {active === 'about' && (
-          <SettingsSection id="about" title="About">
-            <Field label="Version">
-              <span className="msk-mono">{st ? `${st.version}${st.commit ? ` (${st.commit})` : ''}` : '…'}</span>
-              <a href="https://github.com/jhd3197/FansCut/releases" target="_blank" rel="noreferrer" className="msk-btn msk-sm">Releases</a>
-            </Field>
-            {st && <Field label="Running for"><span className="msk-mono">{Math.round(st.uptime_seconds / 60)} min</span></Field>}
-            <PathField label="Data folder" value={draft.paths?.data_dir ?? ''} hint="Set at startup."
-              onCopy={(v) => navigator.clipboard?.writeText(v)} readOnly />
-            <Field label="Logs"><Link className="msk-btn msk-sm" to="/logs">Open logs</Link><Link className="msk-btn msk-sm" to="/health">Health</Link></Field>
-            <CheckUpdates version={st?.version} />
-            <Field label="Support">
-              <a href="https://github.com/jhd3197/FansCut" target="_blank" rel="noreferrer" className="msk-btn msk-sm">Star on GitHub</a>
-              <a href="https://github.com/jhd3197/FansCut/blob/dev/docs/index.md" target="_blank" rel="noreferrer" className="msk-btn msk-sm">Docs</a>
-            </Field>
-          </SettingsSection>
+          <AboutPanel
+            version={st ? `${st.version}${st.commit ? ` (${st.commit})` : ''}` : '…'}
+            versionHint={st
+              ? `This is the version that’s running. Up for ${Math.round(st.uptime_seconds / 60)} min.`
+              : 'This is the version that’s running.'}
+            updates={updates.state ? (
+              <span role="status" className="msk-status" style={{ color: updates.state.ok === false ? 'var(--bad)' : undefined }}>
+                {updates.state.text}
+              </span>
+            ) : null}
+            onCheckUpdates={updates.check}
+            checkingUpdates={updates.busy}
+            checkLabel="Check"
+            dataFolder={draft.paths?.data_dir ?? ''}
+            onCopyDataFolder={async (path) => {
+              try {
+                await navigator.clipboard.writeText(path);
+                toast('Path copied');
+              } catch {
+                toast('Could not copy', { ok: false });
+              }
+            }}
+            logs={(
+              <>
+                <Link className="msk-btn msk-sm" to="/logs">Open logs</Link>
+                <Link className="msk-btn msk-sm" to="/health">Health</Link>
+              </>
+            )}
+            links={[
+              { label: 'Source', href: 'https://github.com/jhd3197/FansCut' },
+              { label: 'Docs', href: 'https://github.com/jhd3197/FansCut/blob/dev/docs/index.md' },
+              { label: 'Star on GitHub', href: 'https://github.com/jhd3197/FansCut' },
+            ]}
+            support={<span className="msk-hint">If FansCut is useful, star the project on GitHub — it helps others find it. MIT license.</span>}
+          />
         )}
       </SettingsShell>
+      <UnsavedChangesDialog transaction={leaving} onResolved={() => setLeaving(null)} />
     </div>
   );
 }

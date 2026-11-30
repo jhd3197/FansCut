@@ -307,7 +307,8 @@ export function TagsBody({ get, put }) {
 }
 
 /** Compare the running version to the latest GitHub release. */
-export function CheckUpdates({ version }) {
+/** Check GitHub Releases for the latest tag. Used by AboutPanel's Updates row. */
+export function useCheckUpdates(version) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const check = async () => {
@@ -328,16 +329,5 @@ export function CheckUpdates({ version }) {
       setBusy(false);
     }
   };
-  return (
-    <Field label="Updates">
-      <button className="msk-btn msk-sm" type="button" disabled={busy} onClick={check}>
-        {busy ? 'Checking…' : 'Check for updates'}
-      </button>
-      {state && (
-        <span role="status" className="msk-status" style={{ color: state.ok === false ? 'var(--bad)' : undefined }}>
-          {state.text}
-        </span>
-      )}
-    </Field>
-  );
+  return { state, busy, check };
 }

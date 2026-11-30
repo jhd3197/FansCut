@@ -42,6 +42,8 @@ ENV_FIELDS = {
     "FANSCUT_MARCARR_URL": "marcarr.url",
     "FANSCUT_MARCARR_API_KEY": "marcarr.api_key",
     "FANSCUT_MARCARR_REGISTER_KEY": "marcarr.register_key",
+    # Standalone launchers and the release smoke test set this (data_dir_env).
+    "FANSCUT_DATA_DIR": "paths.data_dir",
 }
 
 # Fields the settings API will not change: they name programs FansCut runs, or
