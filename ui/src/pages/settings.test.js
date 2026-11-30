@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sectionFromSearch } from '@marcarr/settings-kit';
 import { setPath, tagName, toggleIn } from './Settings.jsx';
 import {
-  SECTIONS, moduleRows, pickSection, registrationText, saveBody, settingsOf,
+  SECTIONS, connectionTestBody, moduleRows, pickSection, registrationText, saveBody, settingsOf,
 } from './settings/model.js';
 
 describe('settings helpers', () => {
@@ -93,5 +93,35 @@ describe('Marcarr status', () => {
     expect(registrationText({ state: 'failed', error: 'refused' })).toBe('refused');
     expect(registrationText({ state: 'failed', error: '' })).toMatch(/did not accept/);
     expect(registrationText({ state: 'off' })).toMatch(/Not registering/);
+  });
+});
+
+describe('connectionTestBody (secretForTest)', () => {
+  const saved = { marcarr: { url: 'http://marcarr:7470', api_key: 'stored-key' } };
+
+  it('reuses the stored key only when the URL is unchanged', () => {
+    const draft = { marcarr: { url: 'http://marcarr:7470', api_key: '••••' } };
+    expect(connectionTestBody(draft, saved, 'marcarr.url', 'marcarr.api_key', 'api_key')).toEqual({
+      url: 'http://marcarr:7470', api_key: 'stored-key',
+    });
+  });
+
+  it('does not send the stored key to a new URL, and Clear sends empty', () => {
+    const moved = { marcarr: { url: 'http://other:7470', api_key: '••••' } };
+    expect(connectionTestBody(moved, saved, 'marcarr.url', 'marcarr.api_key', 'api_key')).toEqual({
+      url: 'http://other:7470', api_key: '',
+    });
+    const cleared = { marcarr: { url: 'http://marcarr:7470', api_key: '' } };
+    expect(connectionTestBody(cleared, saved, 'marcarr.url', 'marcarr.api_key', 'api_key')).toEqual({
+      url: 'http://marcarr:7470', api_key: '',
+    });
+  });
+
+  it('sends a typed key and uses the custom field name', () => {
+    const draft = { library: { plex: { url: 'http://plex:32400', token: 'new-token' } } };
+    const prev = { library: { plex: { url: 'http://plex:32400', token: 'old' } } };
+    expect(connectionTestBody(draft, prev, 'library.plex.url', 'library.plex.token', 'token')).toEqual({
+      url: 'http://plex:32400', token: 'new-token',
+    });
   });
 });

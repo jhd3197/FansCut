@@ -4,6 +4,8 @@
 
 // Shared sections first, FansCut's own in slot 11, then Notifications,
 // Backup, and About last.
+import { secretForTest } from '@marcarr/settings-kit';
+
 export const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'access', label: 'Access' },
@@ -107,3 +109,18 @@ export function registrationText(status) {
 export const tagName = (t) => t.name || String(t.id ?? t).replace(/^fc:/, '').replace(/-/g, ' ');
 // Families switched off are listed; switching one on removes it.
 export const toggleIn = (list, item, on) => (on ? list.filter((x) => x !== item) : [...new Set([...list, item])]);
+
+
+/** Body for a URL+key connection test: a masked key falls back to the stored
+ *  secret only when the draft URL equals the saved URL (docs/SETTINGS-SPEC.md). */
+export function connectionTestBody(draft, saved, urlPath, keyPath, keyField) {
+  const draftUrl = getPath(draft, urlPath) ?? '';
+  return {
+    url: draftUrl,
+    [keyField]: secretForTest(getPath(draft, keyPath) ?? '', {
+      savedSecret: getPath(saved, keyPath) ?? '',
+      draftUrl,
+      savedUrl: getPath(saved, urlPath) ?? '',
+    }),
+  };
+}

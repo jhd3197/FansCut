@@ -11,7 +11,9 @@ name: Release
 #
 # To validate the full standalone matrix without publishing anything, run this
 # workflow from the Actions tab (workflow_dispatch). Dry-run is the default
-# and does not create a tag or a release.
+# and does not create a tag or a release. simulate_dev_push (dry-run only)
+# instead exercises the docker-only dev-image path on this branch: the image
+# is built and not pushed.
 #
 # The heavy matrix does not run on pull requests. See docs/RELEASING.md.
 
@@ -25,6 +27,10 @@ on:
         description: "Build and smoke-test every standalone asset as workflow artifacts. No tag, GitHub release, PyPI, or GHCR publish."
         type: boolean
         default: true
+      simulate_dev_push:
+        description: "Dry-run the docker-only dev-image path on this branch: container build only, nothing pushed."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -32,7 +38,7 @@ permissions:
 
 jobs:
   release:
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.3
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.4
     permissions:
       contents: write
       packages: write
@@ -51,16 +57,21 @@ jobs:
       dev_branch: dev
       # Dev pushes build only the GHCR :dev image (skip standalone, SUMS, PyPI,
       # GitHub release). A workflow_dispatch dry run still runs the full matrix
-      # and publishes nothing. Tag releases are unchanged.
+      # and publishes nothing, unless simulate_dev_push is set (image built,
+      # not pushed). Tag releases are unchanged.
       dev_docker_only: true
       # workflow_dispatch is the dry-run path. A tag or dev-branch push is not.
       dry_run: ${{ github.event_name != 'push' }}
+      # Dispatch with simulate_dev_push is always a dry run, so the reusable
+      # workflow builds the dev image and never pushes it.
+      simulate_dev_push: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
       # "main" only for tag pushes; a push to dev must not name assets "main".
       asset_branch: ${{ startsWith(github.ref, 'refs/tags/') && 'main' || github.ref_name }}
       health_path: /healthz
       ui_path: ui
       ui_dir: fanscut/ui
       default_port: "6464"
+      data_dir_env: FANSCUT_DATA_DIR
       smoke_imports: fanscut.server,numpy,PIL,prompture
       installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"
       platforms: all

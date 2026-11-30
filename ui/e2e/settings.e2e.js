@@ -79,3 +79,46 @@ test('the logs page loads entries', async ({ page }) => {
   await expect(page.getByText(/\d+ entries/)).toBeVisible();
   await expect(page.getByText(/FansCut .* started/)).toBeVisible();
 });
+
+test('About uses the shared panel rows', async ({ page }) => {
+  await page.goto('/settings?section=about');
+  const section = page.getByRole('region', { name: 'About' });
+  await expect(section.getByText('Version', { exact: true })).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Check', exact: true })).toBeVisible();
+  await expect(section.getByText('Data folder', { exact: true })).toBeVisible();
+  await expect(section.getByRole('link', { name: 'Open logs' })).toBeVisible();
+  await expect(section.getByRole('link', { name: 'Health' })).toBeVisible();
+  await expect(section.getByRole('link', { name: 'Source' })).toBeVisible();
+  await expect(section.getByRole('link', { name: 'Docs' })).toBeVisible();
+  await expect(section.getByRole('link', { name: 'Star on GitHub' })).toBeVisible();
+});
+
+test('leaving with unsaved changes uses the kit dialog, not window.confirm', async ({ page }) => {
+  let nativeConfirm = 0;
+  page.on('dialog', async (dialog) => { nativeConfirm += 1; await dialog.dismiss(); });
+  await page.goto('/settings?section=cut');
+  await page.getByLabel('Pad').fill('3.5');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await page.getByRole('link', { name: 'Logs' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Leave settings?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('You have unsaved changes. Leave this page?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/section=cut/);
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await page.getByRole('link', { name: 'Logs' }).click();
+  await page.getByRole('dialog', { name: 'Leave settings?' }).getByRole('button', { name: 'Leave' }).click();
+  await expect(page).toHaveURL(/\/logs/);
+  expect(nativeConfirm).toBe(0);
+});
+
+test('Change on a secret shows Cancel', async ({ page }) => {
+  await page.goto('/settings?section=marcarr');
+  const section = page.getByRole('region', { name: 'Marcarr' });
+  const change = section.getByRole('button', { name: /^(Change|Set)$/ }).first();
+  await change.click();
+  await expect(section.getByRole('button', { name: 'Cancel', exact: true }).first()).toBeVisible();
+  await section.getByRole('button', { name: 'Cancel', exact: true }).first().click();
+  await expect(section.getByRole('button', { name: /^(Change|Set)$/ }).first()).toBeVisible();
+});
