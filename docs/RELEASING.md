@@ -50,9 +50,16 @@ dry run: it builds and smoke-tests the full standalone matrix from the branch
 you select, and uploads the artifacts (`standalone-all`, including
 `SHA256SUMS`). It does not create a tag, a GitHub release, or a GHCR publish.
 
-From the CLI: `gh workflow run release.yml --ref dev -f dry_run=true`. Any
-branch works once this workflow exists on the default branch (`main`). The
-branch part of asset names is sanitized to `[A-Za-z0-9._-]`.
+To dry-run the docker-only dev-image path from a feature branch (the same
+path a push to `dev` uses), check **simulate_dev_push**. The reusable
+workflow builds the image and never logs in or pushes. That input is dry-run
+only: a run with `dry_run: false` fails fast. Until this input exists on
+`main`, dispatch it with the CLI against a branch that already has the field.
+
+From the CLI: `gh workflow run release.yml --ref dev -f dry_run=true`. Add
+`-f simulate_dev_push=true` for the docker-only path. Any branch works once
+this workflow exists on the default branch (`main`). The branch part of
+asset names is sanitized to `[A-Za-z0-9._-]`.
 
 The heavy matrix does **not** run on pull requests. Everyday CI stays the
 existing unit tests, UI checks, Docker smoke, and secret scan.
@@ -74,7 +81,7 @@ you.
 ## How the workflow is wired
 
 `.github/workflows/release.yml` calls
-`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.3`.
+`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.4`.
 `pipeline_ref` is omitted so it defaults to that same tag.
 
 A tagged `vX.Y.Z` release publishes GHCR as `latest`, `X.Y.Z`, `X.Y`, and
@@ -88,6 +95,8 @@ FansCut-specific inputs:
 - `publish_dev_images: true`, `dev_branch: dev`, and `dev_docker_only: true`
   (a push to `dev` publishes `:dev`, `:{next}.devN`, and `sha-<full SHA>`
   only; skipped on a dry run)
+- `simulate_dev_push` (workflow_dispatch checkbox): dry-run the docker-only
+  dev-image path on the current branch; the image is built and not pushed
 - `extras: ""` (the wheel has no `all` extra)
 - `ui_path: ui` and `ui_dir: fanscut/ui`
 - `default_port: "6464"`
