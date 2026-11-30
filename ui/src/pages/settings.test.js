@@ -27,11 +27,11 @@ describe('settings helpers', () => {
 });
 
 describe('sections (docs/SETTINGS-SPEC.md)', () => {
-  it('puts the shared sections first and Backup and About last', () => {
+  it('puts the shared sections first and About last, with Backup just before it', () => {
     const ids = SECTIONS.map((s) => s.id);
     expect(ids.slice(0, 6)).toEqual(['general', 'access', 'marcarr', 'sources', 'ai', 'tags']);
-    expect(ids.slice(-2)).toEqual(['notify', 'backup']);
-    expect(SECTIONS.at(-1).label).toBe('Backup and About');
+    expect(ids.slice(-3)).toEqual(['notify', 'backup', 'about']);
+    expect(SECTIONS.at(-1)).toEqual({ id: 'about', label: 'About' });
     expect(ids.indexOf('system')).toBeLessThan(ids.indexOf('notify'));
   });
 
@@ -39,7 +39,7 @@ describe('sections (docs/SETTINGS-SPEC.md)', () => {
     expect(pickSection('?section=render', '', sectionFromSearch)).toBe('render');
     expect(pickSection('?tab=posters', '', sectionFromSearch)).toBe('posters');
     expect(pickSection('', '#ai', sectionFromSearch)).toBe('ai');
-    expect(pickSection('?section=about', '', sectionFromSearch)).toBe('backup');
+    expect(pickSection('?section=about', '', sectionFromSearch)).toBe('about');
     expect(pickSection('?section=nope', '', sectionFromSearch)).toBe('general');
     expect(pickSection('', '', sectionFromSearch)).toBe('general');
   });
@@ -49,15 +49,18 @@ describe('saving', () => {
   const saved = { ai: { model: 'a', api_key: '••••' }, library: { plex: { url: 'u', token: '••••' }, path_mappings: [] },
     env_locked: [] };
 
-  it('sends only the changed sections, keeping secrets that were opened but left empty', () => {
+  it('sends only the changed sections; Clear sends an empty secret, the mask keeps the stored one', () => {
     const draft = { ...saved, ai: { model: 'b', api_key: '' }, env_locked: ['x'] };
-    expect(saveBody(['ai', 'env_locked'], draft, saved)).toEqual({ ai: { model: 'b', api_key: '••••' } });
+    expect(saveBody(['ai', 'env_locked'], draft)).toEqual({ ai: { model: 'b', api_key: '' } });
+    expect(saveBody(['ai'], { ...saved, ai: { model: 'a', api_key: '••••' } })).toEqual({
+      ai: { model: 'a', api_key: '••••' },
+    });
   });
 
   it('sends a typed secret and keeps an unset one empty', () => {
     const draft = { ...saved, library: { plex: { url: 'v', token: 'new' }, path_mappings: [{ remote: '/a', local: '/b' }] } };
-    expect(saveBody(['library'], draft, saved).library).toEqual({ plex: { url: 'v', token: 'new' }, path_mappings: [{ remote: '/a', local: '/b' }] });
-    expect(saveBody(['ai'], { ai: { api_key: '' } }, { ai: { api_key: '' } })).toEqual({ ai: { api_key: '' } });
+    expect(saveBody(['library'], draft).library).toEqual({ plex: { url: 'v', token: 'new' }, path_mappings: [{ remote: '/a', local: '/b' }] });
+    expect(saveBody(['ai'], { ai: { api_key: '' } })).toEqual({ ai: { api_key: '' } });
   });
 
   it('drops the restart extras from a reply', () => {
@@ -76,7 +79,7 @@ describe('Marcarr status', () => {
       signals: { enabled: false, state: 'off' },
     } });
     expect(Object.fromEntries(rows.map((r) => [r.name, r.status]))).toEqual({
-      shots: 'on', scenes: 'degraded', tags: 'off', faces: 'blocked', cast: 'blocked', signals: 'off',
+      shots: 'on', scenes: 'degraded', tags: 'pending', faces: 'blocked', cast: 'blocked', signals: 'off',
     });
     expect(rows.find((r) => r.name === 'tags').reason).toMatch(/approval/);
     expect(rows.find((r) => r.name === 'cast').reason).toBe('Needs Plex');

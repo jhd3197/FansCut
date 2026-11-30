@@ -2,7 +2,7 @@
 // sign-in, schedules, notification targets, the webhook URL and the tag lists.
 // They sit inside the kit's SettingsSection / Field rows and use its classes.
 import { useState } from 'react';
-import { Field, SettingsCard } from '@marcarr/settings-kit';
+import { Field, SettingsCard, ToggleSwitch } from '@marcarr/settings-kit';
 import { api } from '../../lib/api.js';
 import { useAct } from '../../lib/hooks.js';
 import { useApi } from '../../lib/store.js';
@@ -13,12 +13,9 @@ import { tagName, toggleIn } from './model.js';
 const mb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The kit's switch, without a label column (for rows that carry their own). */
+/** The kit's bare switch, without a label column (for rows that carry their own). */
 export function Toggle({ on, onChange, label, disabled }) {
-  return (
-    <button type="button" className="msk-toggle" role="switch" aria-checked={!!on} aria-label={label}
-      disabled={disabled} onClick={() => onChange(!on)}><i /></button>
-  );
+  return <ToggleSwitch on={!!on} onChange={onChange} aria-label={label} disabled={disabled} />;
 }
 
 // Cache sizes and hit counts, each with a clear button.
@@ -306,5 +303,41 @@ export function TagsBody({ get, put }) {
         </section>
       )}
     </>
+  );
+}
+
+/** Compare the running version to the latest GitHub release. */
+export function CheckUpdates({ version }) {
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    setState(null);
+    try {
+      const r = await fetch('https://api.github.com/repos/jhd3197/FansCut/releases/latest');
+      if (!r.ok) throw new Error('Could not reach GitHub');
+      const latest = await r.json();
+      const tag = String(latest.tag_name || '').replace(/^v/, '');
+      const running = String(version || '').replace(/[.]dev\d+$/, '');
+      if (!tag) throw new Error('No latest release');
+      if (tag === running) setState({ ok: true, text: `You are on the latest release (v${tag}).` });
+      else setState({ ok: true, text: `Latest release is v${tag}. This build is ${version || 'unknown'}.` });
+    } catch (e) {
+      setState({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Field label="Updates">
+      <button className="msk-btn msk-sm" type="button" disabled={busy} onClick={check}>
+        {busy ? 'Checking…' : 'Check for updates'}
+      </button>
+      {state && (
+        <span role="status" className="msk-status" style={{ color: state.ok === false ? 'var(--bad)' : undefined }}>
+          {state.text}
+        </span>
+      )}
+    </Field>
   );
 }

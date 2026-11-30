@@ -1,7 +1,8 @@
 // Settings, on Marcarr's shared settings kit (@marcarr/settings-kit) so FansCut,
 // Marcarr and Doblarr look like one product: docs/SETTINGS-SPEC.md in the marcarr repo.
 // One draft for the whole page; Save sends only the config sections that changed.
-// Secrets come back as "••••" and go back unchanged unless a new one was typed.
+// Secrets come back as "••••" and go back unchanged unless a new one was typed
+// or Clear set the field to "".
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
@@ -22,6 +23,7 @@ import {
   sectionFromSearch,
   searchWithSection,
   useDraft,
+  useUnsavedGuard,
 } from '@marcarr/settings-kit';
 import '@marcarr/settings-kit/tokens.css';
 import '@marcarr/settings-kit/settings.css';
@@ -34,7 +36,9 @@ import { ErrorBox, Loading } from '../components/ui.jsx';
 import {
   SECTIONS, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf,
 } from './settings/model.js';
-import { CachePanel, NotifyTargets, PlexSignIn, Schedules, TagsBody, WebhookUrl } from './settings/parts.jsx';
+import {
+  CachePanel, CheckUpdates, NotifyTargets, PlexSignIn, Schedules, TagsBody, WebhookUrl,
+} from './settings/parts.jsx';
 
 export { setPath, tagName, toggleIn } from './settings/model.js';
 
@@ -56,11 +60,11 @@ export function Settings() {
   const status = useApi('/status', { quiet: true });
   const fillers = useApi('/fillers');
   const marcarr = useApi('/settings/marcarr', { quiet: true });
-  // seed the draft once: background refetches of /settings must not wipe unsaved edits
-  const [first, setFirst] = useState(null);
-  useEffect(() => { if (loaded.data && !first) setFirst(settingsOf(loaded.data)); }, [loaded.data, first]);
-  const { saved, draft, setDraft, changed, dirty, discard, commit, reset } = useDraft(first);
+  // useDraft 0.1.3 keeps unsaved edits when /settings is refetched with the same values.
+  const loadedSettings = loaded.data ? settingsOf(loaded.data) : null;
+  const { saved, draft, setDraft, changed, dirty, discard, commit, reset } = useDraft(loadedSettings);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [restart, setRestart] = useState(null);
   const [tests, setTests] = useState({});
   const { act, busy } = useAct();
@@ -70,24 +74,52 @@ export function Settings() {
   const active = pickSection(search, hash, sectionFromSearch);
   const pick = (id) => navigate({ search: searchWithSection(search, id), hash: '' }, { replace: true });
 
+  // useDraft already warns before unload. FansCut uses BrowserRouter, which
+  // has no useBlocker, so in-app link clicks are confirmed here instead.
+  // ?section= changes stay on this page and are not blocked.
+  useUnsavedGuard({ when: dirty });
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!a || a.getAttribute('target') === '_blank' || a.hasAttribute('download')) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      if (!window.confirm('You have unsaved changes. Leave this page?')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [dirty]);
+
   const test = async (service, body) => {
     setTests((t) => ({ ...t, [service]: { testing: true } }));
     try {
       const r = await api(`/settings/test/${service}`, { method: 'POST', body });
-      setTests((t) => ({ ...t, [service]: { ok: r.ok, text: r.message } }));
+      const out = { ok: r.ok, text: r.message };
+      setTests((t) => ({ ...t, [service]: out }));
+      return out;
     } catch (e) {
-      setTests((t) => ({ ...t, [service]: { ok: false, text: e.message } }));
+      const out = { ok: false, text: e.message };
+      setTests((t) => ({ ...t, [service]: out }));
+      return out;
     }
   };
   // check the saved connections once, so each source shows whether it is connected
   const probed = useRef(false);
   useEffect(() => {
-    if (!first || probed.current) return;
+    if (!saved || probed.current) return;
     probed.current = true;
-    for (const svc of ['plex', 'sonarr', 'radarr']) {
-      if (first.library?.[svc]?.url) test(svc, {});
-    }
-  }, [first]);
+    const lib = saved.library;
+    queueMicrotask(() => {
+      for (const svc of ['plex', 'sonarr', 'radarr']) {
+        if (lib?.[svc]?.url) void test(svc, {});
+      }
+    });
+  }, [saved]);
 
   if (loaded.error && !loaded.data) return <div className="page"><ErrorBox error={loaded.error} onRetry={loaded.reload} /></div>;
   if (!draft || !saved) return <div className="page"><Loading /></div>;
@@ -95,24 +127,26 @@ export function Settings() {
   const get = (path) => getPath(draft, path);
   const put = (path, v) => setDraft((d) => setPath(d, path, v));
   const locked = (path) => (draft.env_locked || []).includes(path);
-  const lockedRow = (label, hint) => (
-    <Field label={label} hint={hint}><span className="msk-hint">Set by the environment</span></Field>
+  const hintFor = (path, hint) => (locked(path) ? [hint, 'Set by the environment'].filter(Boolean).join(' ') : hint);
+  const text = (path, label, hint, { placeholder, mono = true } = {}) => (
+    <TextField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} mono={mono}
+      placeholder={placeholder} disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} />
   );
-  const text = (path, label, hint, { placeholder, mono = true } = {}) => (locked(path) ? lockedRow(label, hint)
-    : <TextField key={path} id={`set-${path}`} label={label} hint={hint} mono={mono} placeholder={placeholder}
-      value={get(path) ?? ''} onChange={(v) => put(path, v)} />);
-  const num = (path, label, hint, { min, max, step } = {}) => (locked(path) ? lockedRow(label, hint)
-    : <NumberField key={path} id={`set-${path}`} label={label} hint={hint} min={min} max={max} step={step}
-      value={get(path) ?? ''} onChange={(v) => put(path, v)} />);
-  const secret = (path, label, hint) => (locked(path) ? lockedRow(label, hint)
-    : <SecretField key={path} id={`set-${path}`} label={label} hint={hint} reset={reset}
-      value={get(path) ?? ''} onChange={(v) => put(path, v)} />);
+  const num = (path, label, hint, { min, max, step } = {}) => (
+    <NumberField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} min={min} max={max}
+      step={step} disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} />
+  );
+  const secret = (path, label, hint) => (
+    <SecretField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} reset={reset}
+      disabled={locked(path)} value={get(path) ?? ''} onChange={(v) => put(path, v)} />
+  );
   const toggle = (path, label, description) => (
-    <ToggleField key={path} label={label} description={description} on={!!get(path)} onChange={(v) => put(path, v)} />
+    <ToggleField key={path} label={label} description={description} disabled={locked(path)}
+      on={!!get(path)} onChange={(v) => put(path, v)} />
   );
   const select = (path, label, options, hint) => (
-    <SelectField key={path} id={`set-${path}`} label={label} hint={hint} options={options}
-      value={String(get(path) ?? '')} onChange={(v) => put(path, v)} />
+    <SelectField key={path} id={`set-${path}`} label={label} hint={hintFor(path, hint)} options={options}
+      disabled={locked(path)} value={String(get(path) ?? '')} onChange={(v) => put(path, v)} />
   );
   const result = (service) => (tests[service] && !tests[service].testing ? tests[service] : null);
   const testing = (service) => !!tests[service]?.testing;
@@ -120,8 +154,9 @@ export function Settings() {
   const save = async () => {
     if (!dirty || saving) return;
     setSaving(true);
+    setSaveError(null);
     try {
-      const reply = await api('/settings', { method: 'PUT', body: saveBody(changed, draft, saved) });
+      const reply = await api('/settings', { method: 'PUT', body: saveBody(changed, draft) });
       commit(settingsOf(reply));
       setRestart(!!reply.restart_required);
       toast('Settings saved');
@@ -129,12 +164,13 @@ export function Settings() {
       status.reload();
       marcarr.reload();
     } catch (e) {
+      setSaveError(e.message);
       toast(`Could not save: ${e.message}`, { ok: false });
     } finally {
       setSaving(false);
     }
   };
-  const onDiscard = () => { discard(); setTests({}); };
+  const onDiscard = () => { discard(); setTests({}); setSaveError(null); };
 
   const detect = () => act(async () => {
     const r = await api('/settings/detect', { method: 'POST' });
@@ -174,11 +210,10 @@ export function Settings() {
 
   const app = (service, name, desc, urlPath, placeholder, keyPath, keyLabel, keyField, extra) => (
     <SettingsCard key={service}>
-      {locked(urlPath) ? lockedRow(name, desc) : (
-        <UrlField id={`set-${urlPath}`} label={name} hint={desc} placeholder={placeholder} value={get(urlPath) ?? ''}
-          onChange={(v) => put(urlPath, v)} testing={testing(service)} result={result(service)}
-          onTest={() => test(service, { url: get(urlPath), [keyField]: get(keyPath) })} />
-      )}
+      <UrlField id={`set-${urlPath}`} label={name} hint={hintFor(urlPath, desc)} placeholder={placeholder}
+        disabled={locked(urlPath)} value={get(urlPath) ?? ''} onChange={(v) => put(urlPath, v)}
+        testing={testing(service)} result={result(service)}
+        onTest={() => test(service, { url: get(urlPath), [keyField]: get(keyPath) })} />
       {secret(keyPath, keyLabel)}
       {extra}
     </SettingsCard>
@@ -187,7 +222,8 @@ export function Settings() {
   return (
     <div className="page fcs-page msk-theme-dark">
       <SettingsShell sections={SECTIONS} active={active} onSelect={pick} dirty={dirty} saving={saving}
-        onSave={save} onDiscard={onDiscard} restartRequired={restartRequired}>
+        onSave={save} onDiscard={onDiscard} restartRequired={restartRequired}
+        error={saveError}>
         {active === 'general' && (
           <SettingsSection id="general" title="General">
             <p className="msk-hint">Saved to config.yaml. Settings apply right away; the address, port and data folder need a restart.</p>
@@ -197,44 +233,38 @@ export function Settings() {
         )}
 
         {active === 'access' && (
-          <>
-            <AuthPanel adminSet={!!saved.server?.api_key}
-              description="FansCut's admin API key. Sonarr's webhook URL carries it, and so does every API call when sign-in needs a key."
-              onRenewAdminKey={async () => (await api('/auth/key/regenerate', { method: 'POST' })).api_key} />
-            <SettingsCard>
-              <Field label="Sign-in" hint="server.auth in config.yaml.">
-                <span className="msk-mono">{draft.server?.auth === 'api_key' ? 'API key required' : 'Not required (trusted network)'}</span>
-              </Field>
-              <Field label="Viewer key" hint="A read-only key, set in config.yaml (server.viewer_key).">
-                <span className="msk-hint">{saved.server?.viewer_key ? 'Set' : 'Not set'}</span>
-              </Field>
-            </SettingsCard>
-          </>
+          <AuthPanel adminSet={!!saved.server?.api_key}
+            description="FansCut's admin API key. Sonarr's webhook URL carries it, and so does every API call when sign-in needs a key."
+            onRenewAdminKey={async () => (await api('/auth/key/regenerate', { method: 'POST' })).api_key}>
+            <Field label="Sign-in" hint="server.auth in config.yaml.">
+              <span className="msk-mono">{draft.server?.auth === 'api_key' ? 'API key required' : 'Not required (trusted network)'}</span>
+            </Field>
+            <Field label="Viewer key" hint="A read-only key, set in config.yaml (server.viewer_key).">
+              <span className="msk-hint">{saved.server?.viewer_key ? 'Set' : 'Not set'}</span>
+            </Field>
+          </AuthPanel>
         )}
 
         {active === 'marcarr' && (
-          <>
-            <MarcarrConnectionPanel url={get('marcarr.url') ?? ''} apiKey={get('marcarr.api_key') ?? ''}
-              registerKey={get('marcarr.register_key') ?? ''} reset={reset}
-              onChange={(p) => setDraft((d) => {
-                let n = d;
-                if (p.url !== undefined) n = setPath(n, 'marcarr.url', p.url);
-                if (p.apiKey !== undefined) n = setPath(n, 'marcarr.api_key', p.apiKey);
-                if (p.registerKey !== undefined) n = setPath(n, 'marcarr.register_key', p.registerKey);
-                return n;
-              })}
-              onTest={() => test('marcarr', { url: get('marcarr.url'), api_key: get('marcarr.api_key') })}
-              testing={testing('marcarr')} result={result('marcarr')}
-              status={registrationText(mst)} modules={moduleRows(mst)} />
-            <SettingsCard>
-              {marcarrLocked.length > 0 && (
-                <Field label="Environment"><span className="msk-hint">{marcarrLocked.join(', ')} come from the environment; edits here are not used.</span></Field>
-              )}
-              {toggle('marcarr.register_app', 'Register', 'Tell Marcarr at start which analysis FansCut needs, so its Connected apps list FansCut.')}
-              {text('marcarr.app_url', 'FansCut address', 'Where Marcarr can reach FansCut (shown there). Empty = not sent.', { placeholder: 'http://fanscut:6464' })}
-              {num('marcarr.timeout', 'Timeout', 'Seconds.', { min: 1 })}
-            </SettingsCard>
-          </>
+          <MarcarrConnectionPanel url={get('marcarr.url') ?? ''} apiKey={get('marcarr.api_key') ?? ''}
+            registerKey={get('marcarr.register_key') ?? ''} reset={reset}
+            onChange={(p) => setDraft((d) => {
+              let n = d;
+              if (p.url !== undefined) n = setPath(n, 'marcarr.url', p.url);
+              if (p.apiKey !== undefined) n = setPath(n, 'marcarr.api_key', p.apiKey);
+              if (p.registerKey !== undefined) n = setPath(n, 'marcarr.register_key', p.registerKey);
+              return n;
+            })}
+            onTest={() => test('marcarr', { url: get('marcarr.url'), api_key: get('marcarr.api_key') })}
+            testing={testing('marcarr')} result={result('marcarr')}
+            status={registrationText(mst)} modules={moduleRows(mst)}>
+            {marcarrLocked.length > 0 && (
+              <Field label="Environment"><span className="msk-hint">{marcarrLocked.join(', ')} come from the environment; edits here are not used.</span></Field>
+            )}
+            {toggle('marcarr.register_app', 'Register', 'Tell Marcarr at start which analysis FansCut needs, so its Connected apps list FansCut.')}
+            {text('marcarr.app_url', 'FansCut address', 'Where Marcarr can reach FansCut (shown there). Empty = not sent.', { placeholder: 'http://fanscut:6464' })}
+            {num('marcarr.timeout', 'Timeout', 'Seconds.', { min: 1 })}
+          </MarcarrConnectionPanel>
         )}
 
         {active === 'sources' && (
@@ -250,14 +280,12 @@ export function Settings() {
               'library.radarr.api_key', 'Radarr API key', 'api_key')}
             <SettingsCard>
               <p className="msk-hint" style={{ margin: '10px 0 0' }}>Media folders, plain mode (no Sonarr needed): one subfolder per series. Movies: one subfolder per movie; &apos;{'{tmdb-123}'}&apos; in the name sets the id.</p>
-              {locked('library.folder.path') ? lockedRow('Series folder') : (
-                <PathField id="set-library.folder.path" label="Series folder" placeholder="/media" value={get('library.folder.path') ?? ''}
-                  onChange={(v) => put('library.folder.path', v)} />
-              )}
-              {locked('library.movies.path') ? lockedRow('Movies folder') : (
-                <PathField id="set-library.movies.path" label="Movies folder" placeholder="/movies" value={get('library.movies.path') ?? ''}
-                  onChange={(v) => put('library.movies.path', v)} />
-              )}
+              <PathField id="set-library.folder.path" label="Series folder" placeholder="/media"
+                disabled={locked('library.folder.path')} hint={hintFor('library.folder.path')}
+                value={get('library.folder.path') ?? ''} onChange={(v) => put('library.folder.path', v)} />
+              <PathField id="set-library.movies.path" label="Movies folder" placeholder="/movies"
+                disabled={locked('library.movies.path')} hint={hintFor('library.movies.path')}
+                value={get('library.movies.path') ?? ''} onChange={(v) => put('library.movies.path', v)} />
               <Field label="">
                 <button className="msk-btn msk-sm" type="button" disabled={testing('folder')}
                   onClick={() => test('folder', { path: get('library.folder.path') })}>Check folder</button>
@@ -307,9 +335,9 @@ export function Settings() {
 
         {active === 'output' && (
           <SettingsSection id="output" title="Output">
-            {locked('paths.output_dir') ? lockedRow('Output folder') : (
-              <PathField id="set-paths.output_dir" label="Output folder" value={get('paths.output_dir') ?? ''} onChange={(v) => put('paths.output_dir', v)} />
-            )}
+            <PathField id="set-paths.output_dir" label="Output folder" disabled={locked('paths.output_dir')}
+              hint={hintFor('paths.output_dir')} value={get('paths.output_dir') ?? ''}
+              onChange={(v) => put('paths.output_dir', v)} />
             {num('render.ephemeral_days', 'Remove after', 'Days, for renders without “keep”. 0 keeps everything until you delete it.', { min: 0 })}
             {toggle('render.keep', 'Keep renders', 'Keep renders by default. Off plus a day count = watch and clean up.')}
             {text('render.language', 'Audio language', 'Preferred audio track, e.g. jpn or eng. Empty uses the first track.', { placeholder: 'jpn' })}
@@ -335,9 +363,9 @@ export function Settings() {
             {num('ffmpeg.crf', 'Quality (CRF)', 'Lower is better and bigger. 18–23 is typical.', { min: 0, max: 51 })}
             {select('ffmpeg.preset', 'Encoder preset', opts(PRESETS))}
             {text('ffmpeg.audio_bitrate', 'Audio bitrate')}
-            <PathField label="ffmpeg binary" value={get('ffmpeg.binary') ?? ''} hint="Set in config.yaml." />
-            <PathField label="ffprobe binary" value={get('ffmpeg.probe_binary') ?? ''} hint="Set in config.yaml." />
-            <PathField label="EffectCraft" value={get('render.effectcraft_cli') || 'Not set'} hint="Renders segments with effects and grades. Empty keeps everything in ffmpeg. Set in config.yaml." />
+            <PathField label="ffmpeg binary" value={get('ffmpeg.binary') ?? ''} hint="Set in config.yaml." readOnly />
+            <PathField label="ffprobe binary" value={get('ffmpeg.probe_binary') ?? ''} hint="Set in config.yaml." readOnly />
+            <PathField label="EffectCraft" value={get('render.effectcraft_cli') || 'Not set'} hint="Renders segments with effects and grades. Empty keeps everything in ffmpeg. Set in config.yaml." readOnly />
             {toggle('render.effectcraft_grade', 'EffectCraft grades', 'Send segment colour grades through EffectCraft')}
           </SettingsSection>
         )}
@@ -438,22 +466,29 @@ export function Settings() {
         )}
 
         {active === 'backup' && (
-          <>
-            <SettingsSection id="backup" title="Backup">
-              <Field label="Config backups">
-                <span className="msk-hint">Every save keeps the previous config.yaml as a timestamped .bak copy next to it (the last 5).</span>
-              </Field>
-            </SettingsSection>
-            <h2 className="msk-sh" style={{ marginTop: 34 }}>About</h2>
+          <SettingsSection id="backup" title="Backup">
+            <Field label="Config backups">
+              <span className="msk-hint">Every save keeps the previous config.yaml as a timestamped .bak copy next to it (the last 5).</span>
+            </Field>
+          </SettingsSection>
+        )}
+
+        {active === 'about' && (
+          <SettingsSection id="about" title="About">
             <Field label="Version">
               <span className="msk-mono">{st ? `${st.version}${st.commit ? ` (${st.commit})` : ''}` : '…'}</span>
               <a href="https://github.com/jhd3197/FansCut/releases" target="_blank" rel="noreferrer" className="msk-btn msk-sm">Releases</a>
             </Field>
             {st && <Field label="Running for"><span className="msk-mono">{Math.round(st.uptime_seconds / 60)} min</span></Field>}
             <PathField label="Data folder" value={draft.paths?.data_dir ?? ''} hint="Set at startup."
-              onCopy={(v) => navigator.clipboard?.writeText(v)} />
+              onCopy={(v) => navigator.clipboard?.writeText(v)} readOnly />
             <Field label="Logs"><Link className="msk-btn msk-sm" to="/logs">Open logs</Link><Link className="msk-btn msk-sm" to="/health">Health</Link></Field>
-          </>
+            <CheckUpdates version={st?.version} />
+            <Field label="Support">
+              <a href="https://github.com/jhd3197/FansCut" target="_blank" rel="noreferrer" className="msk-btn msk-sm">Star on GitHub</a>
+              <a href="https://github.com/jhd3197/FansCut/blob/dev/docs/index.md" target="_blank" rel="noreferrer" className="msk-btn msk-sm">Docs</a>
+            </Field>
+          </SettingsSection>
         )}
       </SettingsShell>
     </div>

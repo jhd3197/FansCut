@@ -327,14 +327,11 @@ def _m1(raw: dict[str, Any]) -> dict[str, Any]:
     return raw  # version 1: the first versioned layout (files before it had no number)
 
 
-# Keys GET/PUT /api/settings add to the config; a PUT that sends them back is fine.
-ECHOED = ("env_locked", "restart_required", "restart_fields")
-
-
 class Config(ConfigBase):
     ENV_FIELDS: ClassVar[dict[str, str]] = ENV_FIELDS
     READ_ONLY: ClassVar[tuple[str, ...]] = READ_ONLY_HTTP
-    ECHOED: ClassVar[tuple[str, ...]] = ECHOED
+    # Keys GET/PUT /api/settings add to the config; a PUT that sends them back is fine.
+    ECHOED: ClassVar[tuple[str, ...]] = ("env_locked", "restart_required", "restart_fields")
     CONFIG_MIGRATIONS: ClassVar[Sequence[FileMigration]] = (_m1,)
     BACKUPS: ClassVar[int] = 5  # timestamped copies of config.yaml kept by every save
 

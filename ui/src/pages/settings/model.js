@@ -2,8 +2,8 @@
 // and how Marcarr's module states map to the shared kit's pills.
 // docs/SETTINGS-SPEC.md in the marcarr repo sets the section ids, labels and order.
 
-// Shared sections first, FansCut's own in slot 11, then Notifications and
-// Backup and About last.
+// Shared sections first, FansCut's own in slot 11, then Notifications,
+// Backup, and About last.
 export const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'access', label: 'Access' },
@@ -21,12 +21,13 @@ export const SECTIONS = [
   { id: 'data', label: 'Filler data' },
   { id: 'system', label: 'Caches & network' },
   { id: 'notify', label: 'Notifications' },
-  { id: 'backup', label: 'Backup and About' },
+  { id: 'backup', label: 'Backup' },
+  { id: 'about', label: 'About' },
 ];
 export const SECTION_IDS = SECTIONS.map((s) => s.id);
 
-// Older links: /settings#ai (a hash), ?section=about.
-const ALIASES = { about: 'backup', notifications: 'notify', network: 'system' };
+// Older links: /settings#ai (a hash), ?section=notifications, ?section=network.
+const ALIASES = { notifications: 'notify', network: 'system' };
 
 /** The section to show for a location: ?section=, then ?tab=, then a #hash. */
 export function pickSection(search, hash, sectionFromSearch) {
@@ -45,31 +46,19 @@ export function setPath(obj, path, value) {
 
 export const getPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
-export const MASK = /^•+$/;
-
 // Keys the settings API adds to GET/PUT replies; they are not settings.
 export const EXTRAS = ['env_locked', 'restart_required', 'restart_fields'];
 
-/** The PUT body: only the top-level sections that changed, each whole. A secret the
- *  user opened (Change) but left empty keeps the stored one: it goes back as the
- *  mask the server sent, never as "". */
-export function saveBody(changed, draft, saved) {
+/** The PUT body: only the top-level sections that changed, each whole.
+ *  Secrets: "••••" keeps the stored value, "" (Clear) clears it, any other
+ *  string is the new secret. Change does not dirty the draft until a value is typed. */
+export function saveBody(changed, draft) {
   const body = {};
   for (const k of changed) {
     if (EXTRAS.includes(k)) continue;
-    body[k] = keepSecrets(draft[k], saved?.[k]);
+    body[k] = draft[k];
   }
   return body;
-}
-
-function keepSecrets(d, s) {
-  if (d === '' && typeof s === 'string' && MASK.test(s)) return s;
-  if (d && typeof d === 'object' && !Array.isArray(d) && s && typeof s === 'object' && !Array.isArray(s)) {
-    const out = {};
-    for (const [k, v] of Object.entries(d)) out[k] = keepSecrets(v, s[k]);
-    return out;
-  }
-  return d;
 }
 
 /** Settings as the page keeps them: the reply without the restart extras. */
@@ -89,7 +78,7 @@ const PILL = {
   blocked: 'blocked',
   unavailable: 'blocked',
   forced_off: 'blocked',
-  needs_approval: 'off',
+  needs_approval: 'pending',
   off: 'off',
 };
 
