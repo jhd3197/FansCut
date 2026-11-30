@@ -1,10 +1,11 @@
 {
  "schema": 3,
  "kind": "fanscut-tags",
- "version": 1,
+ "version": 2,
  "families": [
   "occasion",
   "weather",
+  "time",
   "place",
   "action",
   "beat",
@@ -19,28 +20,33 @@
    "id": "christmas",
    "name": "Christmas",
    "family": "occasion",
-   "hint": "Christmas decorations, trees, presents, carols, a Christmas feast or Christmas Day",
+   "hint": "Christmas itself: Christmas decorations or trees, wrapped presents, a Christmas feast or Christmas Day. Winter, snow, a cold night, a feast or a tree alone is not Christmas",
    "cues": {
     "see": [
      "Christmas tree",
+     "Christmas decorations",
      "wrapped presents",
-     "stockings",
-     "wreaths",
-     "Santa",
-     "snow",
+     "Christmas stockings",
+     "Christmas wreaths",
+     "Santa Claus",
      "Christmas crackers",
-     "fairy lights",
+     "Christmas lights",
      "holly",
-     "a Christmas feast"
+     "mistletoe",
+     "a Christmas feast",
+     "a nativity scene"
     ],
     "hear": [
      "Christmas",
      "Merry Christmas",
      "Happy Christmas",
      "Christmas Eve",
-     "presents",
-     "Santa",
-     "carol"
+     "Christmas Day",
+     "Christmas presents",
+     "Father Christmas",
+     "Santa Claus",
+     "Christmas carol",
+     "Yuletide"
     ]
    }
   },
@@ -48,19 +54,15 @@
    "id": "halloween",
    "name": "Halloween",
    "family": "occasion",
-   "hint": "Halloween costumes, pumpkins, trick-or-treating or a Halloween feast",
+   "hint": "Halloween itself: jack-o'-lanterns, Halloween costumes, trick-or-treating or Halloween decorations. Bats, black cats, cobwebs, witches, skeletons or a pumpkin patch alone are not Halloween",
    "cues": {
     "see": [
-     "pumpkins",
      "jack-o'-lanterns",
-     "costumes",
-     "bats",
-     "black cats",
-     "skeletons",
+     "carved pumpkins",
      "candles in pumpkins",
-     "witch hats",
+     "Halloween costumes",
      "trick-or-treaters",
-     "cobwebs"
+     "Halloween decorations"
     ],
     "hear": [
      "Halloween",
@@ -73,21 +75,19 @@
    "id": "thanksgiving",
    "name": "Thanksgiving",
    "family": "occasion",
-   "hint": "a Thanksgiving dinner or holiday gathering",
+   "hint": "a Thanksgiving dinner or holiday gathering. A roast dinner, a turkey or autumn leaves alone is not Thanksgiving",
    "cues": {
     "see": [
-     "roast turkey",
-     "a family dinner table",
-     "pilgrims",
-     "pumpkin pie",
-     "cornucopia",
-     "autumn leaves"
+     "a Thanksgiving dinner",
+     "Thanksgiving decorations",
+     "pilgrim costumes",
+     "a cornucopia",
+     "a Thanksgiving parade"
     ],
     "hear": [
      "Thanksgiving",
-     "grateful",
-     "give thanks",
-     "turkey"
+     "Happy Thanksgiving",
+     "give thanks"
     ]
    }
   },
@@ -95,22 +95,22 @@
    "id": "new-year",
    "name": "New Year",
    "family": "occasion",
-   "hint": "New Year's Eve, a countdown, fireworks at midnight",
+   "hint": "New Year's Eve, a countdown to midnight, fireworks at midnight. Fireworks, champagne or a party alone is not New Year",
    "cues": {
     "see": [
-     "fireworks",
+     "a New Year countdown",
      "a countdown clock",
-     "champagne",
-     "party hats",
-     "confetti",
-     "a midnight crowd"
+     "a New Year's Eve party",
+     "Happy New Year banners",
+     "fireworks at midnight",
+     "a ball drop"
     ],
     "hear": [
      "Happy New Year",
      "New Year's",
-     "midnight",
-     "countdown",
-     "resolution"
+     "New Year's Eve",
+     "New Year's resolution",
+     "Auld Lang Syne"
     ]
    }
   },
@@ -118,15 +118,15 @@
    "id": "easter",
    "name": "Easter",
    "family": "occasion",
-   "hint": "Easter eggs, an egg hunt or an Easter gathering",
+   "hint": "Easter eggs, an egg hunt or an Easter gathering. Spring flowers or rabbits alone are not Easter",
    "cues": {
     "see": [
      "painted eggs",
      "an egg hunt",
      "Easter baskets",
-     "bunny ears",
-     "spring flowers",
-     "chocolate eggs"
+     "Easter bunny costume",
+     "chocolate eggs",
+     "Easter decorations"
     ],
     "hear": [
      "Easter",
@@ -139,19 +139,20 @@
    "id": "valentines-day",
    "name": "Valentine's Day",
    "family": "occasion",
-   "hint": "Valentine's Day cards, gifts or dates",
+   "hint": "Valentine's Day cards, gifts or dates. Roses, chocolates or a candlelit dinner alone are not Valentine's Day",
    "cues": {
     "see": [
-     "heart decorations",
-     "red roses",
      "Valentine cards",
-     "boxes of chocolates",
-     "a candlelit dinner for two"
+     "Valentine's decorations",
+     "heart decorations",
+     "heart-shaped balloons",
+     "heart-shaped boxes of chocolates"
     ],
     "hear": [
-     "Valentine",
+     "Valentine's",
      "Valentine's Day",
-     "be my valentine"
+     "be my valentine",
+     "valentine card"
     ]
    }
   },
@@ -159,21 +160,19 @@
    "id": "birthday",
    "name": "Birthday",
    "family": "occasion",
-   "hint": "a birthday party, cake with candles or birthday presents",
+   "hint": "a birthday party, cake with candles or birthday presents. Balloons or party hats alone are not a birthday",
    "cues": {
     "see": [
      "a cake with candles",
      "blowing out candles",
      "birthday presents",
-     "balloons",
-     "party hats",
+     "a birthday cake",
      "a birthday banner"
     ],
     "hear": [
      "happy birthday",
      "birthday",
-     "make a wish",
-     "years old"
+     "make a wish"
     ]
    }
   },
@@ -181,24 +180,22 @@
    "id": "wedding",
    "name": "Wedding",
    "family": "occasion",
-   "hint": "a wedding ceremony or reception",
+   "hint": "a wedding ceremony or reception. An altar, flowers or guests in suits alone are not a wedding",
    "cues": {
     "see": [
      "a wedding dress",
-     "a veil",
-     "an altar",
+     "a wedding veil",
      "wedding rings",
      "a wedding cake",
-     "bouquets",
-     "rows of guests"
+     "a bride and groom",
+     "a wedding ceremony"
     ],
     "hear": [
      "wedding",
-     "I do",
      "husband and wife",
      "dearly beloved",
      "bride",
-     "groom"
+     "you may kiss the bride"
     ]
    }
   },
@@ -206,22 +203,21 @@
    "id": "funeral",
    "name": "Funeral",
    "family": "occasion",
-   "hint": "a funeral, wake or burial",
+   "hint": "a funeral, wake or burial. A graveyard or a headstone alone is not a funeral",
    "cues": {
     "see": [
      "a coffin",
-     "a grave",
      "mourners in black",
      "a hearse",
-     "flowers on a grave",
-     "a headstone"
+     "a burial",
+     "a funeral procession",
+     "mourners at a grave"
     ],
     "hear": [
      "funeral",
      "rest in peace",
-     "we are gathered",
-     "buried",
-     "eulogy"
+     "eulogy",
+     "laid to rest"
     ]
    }
   },
@@ -229,20 +225,19 @@
    "id": "graduation",
    "name": "Graduation",
    "family": "occasion",
-   "hint": "a graduation ceremony or end-of-school celebration",
+   "hint": "a graduation ceremony or end-of-school celebration. A stage or a speech alone is not a graduation",
    "cues": {
     "see": [
      "caps and gowns",
      "diplomas",
      "throwing caps",
-     "a stage with a podium"
+     "a graduation ceremony"
     ],
     "hear": [
      "graduation",
-     "graduate",
-     "class of",
      "diploma",
-     "commencement"
+     "commencement",
+     "graduating class"
     ]
    }
   },
@@ -250,23 +245,21 @@
    "id": "school-dance",
    "name": "School dance",
    "family": "occasion",
-   "hint": "a prom, ball or formal school dance",
+   "hint": "a prom, ball or formal school dance. A hall, suits or dancing alone are not a school dance",
    "cues": {
     "see": [
-     "a ballroom",
+     "couples dancing in formal wear",
      "formal dresses",
-     "suits",
-     "a dance floor",
-     "a band or DJ",
      "corsages",
-     "a decorated hall"
+     "a decorated ballroom",
+     "a prom banner",
+     "a dance floor"
     ],
     "hear": [
      "prom",
-     "the ball",
-     "dance with me",
-     "date to the dance",
-     "Yule Ball"
+     "Yule Ball",
+     "school dance",
+     "date to the dance"
     ]
    }
   },
@@ -274,19 +267,18 @@
    "id": "party",
    "name": "Party",
    "family": "occasion",
-   "hint": "a party that is not one of the occasions above",
+   "hint": "an organised social gathering with guests, music, drinks or dancing that is not one of the occasions above: a house party, a reception; cheering a win on the spot is celebration",
    "cues": {
     "see": [
      "balloons",
      "a crowded room with music",
-     "drinks",
-     "decorations",
-     "dancing"
+     "guests with drinks",
+     "party decorations",
+     "people dancing at a party"
     ],
     "hear": [
      "party",
-     "celebrate",
-     "cheers"
+     "the guests"
     ]
    }
   },
@@ -294,21 +286,20 @@
    "id": "festival",
    "name": "Festival or fair",
    "family": "occasion",
-   "hint": "a festival, fair, carnival or parade",
+   "hint": "a festival, fair, carnival or parade. Lanterns, flags or a crowd alone are not a festival",
    "cues": {
     "see": [
      "fairground rides",
-     "stalls",
      "a parade",
-     "lanterns",
      "flags and bunting",
-     "a crowd in costume"
+     "a crowd in costume",
+     "market stalls at a fair"
     ],
     "hear": [
      "festival",
-     "fair",
      "carnival",
-     "parade"
+     "parade",
+     "funfair"
     ]
    }
   },
@@ -316,20 +307,45 @@
    "id": "summer-holiday",
    "name": "Summer holiday",
    "family": "occasion",
-   "hint": "a summer trip or holiday away from home",
+   "hint": "a summer trip or holiday away from home. Sunshine, suitcases or a car ride alone are not a summer holiday",
    "cues": {
     "see": [
-     "suitcases",
-     "a beach or pool",
-     "sunglasses",
+     "a beach holiday",
      "a holiday home",
-     "a road trip"
+     "sunbathing",
+     "a packed car for a trip",
+     "tourists with luggage"
     ],
     "hear": [
-     "holiday",
+     "summer holiday",
+     "summer holidays",
      "vacation",
-     "summer",
-     "trip"
+     "on holiday"
+    ]
+   }
+  },
+  {
+   "id": "concert",
+   "name": "Concert",
+   "family": "occasion",
+   "hint": "a concert or live music show with performers and an audience (one character singing is singing; a crowd without a stage is crowd)",
+   "cues": {
+    "see": [
+     "a band or orchestra on stage",
+     "a stage with lights",
+     "an audience facing a stage",
+     "microphones and amplifiers",
+     "instruments being played live",
+     "a conductor",
+     "raised hands or lighters in a crowd"
+    ],
+    "hear": [
+     "concert",
+     "the gig",
+     "encore",
+     "sound check",
+     "the orchestra",
+     "on tour"
     ]
    }
   },
@@ -340,6 +356,7 @@
    "hint": "snow falling or lying on the ground",
    "cues": {
     "see": [
+     "snow",
      "snow falling",
      "snow on the ground",
      "snowy roofs",
@@ -358,193 +375,737 @@
    "id": "rain",
    "name": "Rain",
    "family": "weather",
-   "hint": "visible rain"
+   "hint": "rain visibly falling, or a scene being soaked by it (not someone talking about rain or a storm that has passed)",
+   "cues": {
+    "see": [
+     "rain",
+     "rain falling",
+     "raindrops on a window",
+     "wet streets and puddles",
+     "umbrellas",
+     "soaked clothes and hair",
+     "rain on a windshield"
+    ],
+    "hear": [
+     "it's raining",
+     "raining",
+     "pouring",
+     "soaked",
+     "umbrella"
+    ]
+   }
   },
   {
    "id": "thunderstorm",
    "name": "Thunderstorm",
    "family": "weather",
-   "hint": "thunder, lightning or a violent storm"
+   "hint": "a storm happening on screen: lightning, thunder, violent wind and rain (not a storm someone only mentions)",
+   "cues": {
+    "see": [
+     "lightning",
+     "lightning flashes lighting a room",
+     "dark storm clouds",
+     "driving rain with wind",
+     "trees thrashing in a storm",
+     "storm waves"
+    ],
+    "hear": [
+     "thunder",
+     "lightning",
+     "the storm",
+     "storm's coming"
+    ]
+   }
   },
   {
    "id": "fog",
    "name": "Fog",
    "family": "weather",
-   "hint": "fog or mist that limits what you can see"
-  },
-  {
-   "id": "sunrise",
-   "name": "Sunrise",
-   "family": "weather",
-   "hint": "dawn or the sun coming up"
-  },
-  {
-   "id": "sunset",
-   "name": "Sunset",
-   "family": "weather",
-   "hint": "dusk or the sun going down"
-  },
-  {
-   "id": "night",
-   "name": "Night",
-   "family": "weather",
-   "hint": "takes place at night, outdoors or by a window"
-  },
-  {
-   "id": "full-moon",
-   "name": "Full moon",
-   "family": "weather",
-   "hint": "a full moon is visible or matters to the scene"
+   "hint": "fog or mist that limits what you can see",
+   "cues": {
+    "see": [
+     "fog",
+     "mist",
+     "haze hiding the background",
+     "figures fading into fog",
+     "fog over water or ground",
+     "headlights in fog"
+    ],
+    "hear": [
+     "fog",
+     "mist",
+     "can't see a thing"
+    ]
+   }
   },
   {
    "id": "heat",
    "name": "Heat",
    "family": "weather",
-   "hint": "scorching heat, a heatwave or blazing sun"
+   "hint": "scorching heat you can see: blazing sun, sweat, heat haze (not a remark that it is hot)",
+   "cues": {
+    "see": [
+     "blazing sun",
+     "sweat on faces",
+     "heat haze",
+     "people fanning themselves",
+     "cracked dry ground",
+     "squinting in glare"
+    ],
+    "hear": [
+     "heatwave",
+     "so hot",
+     "boiling",
+     "sweltering",
+     "scorching"
+    ]
+   }
   },
   {
    "id": "wind",
    "name": "Wind",
    "family": "weather",
-   "hint": "strong wind, a gale or a sandstorm"
+   "hint": "strong wind visibly blowing: a gale or a sandstorm",
+   "cues": {
+    "see": [
+     "hair and clothes whipped by wind",
+     "trees bending",
+     "blowing leaves or debris",
+     "a sandstorm",
+     "flapping flags or sails",
+     "people leaning into the wind"
+    ],
+    "hear": [
+     "the wind",
+     "gale",
+     "sandstorm",
+     "hurricane"
+    ]
+   }
+  },
+  {
+   "id": "sunrise",
+   "name": "Sunrise",
+   "family": "time",
+   "hint": "dawn seen on screen: the sun coming up or first light in the sky",
+   "cues": {
+    "see": [
+     "the sun on the horizon",
+     "a pink or orange dawn sky",
+     "first light over a landscape",
+     "long low morning shadows"
+    ],
+    "hear": [
+     "sunrise",
+     "dawn",
+     "daybreak",
+     "first light",
+     "sun's coming up"
+    ]
+   }
+  },
+  {
+   "id": "sunset",
+   "name": "Sunset",
+   "family": "time",
+   "hint": "dusk seen on screen: the sun going down or the evening sky colouring",
+   "cues": {
+    "see": [
+     "the sun low on the horizon",
+     "an orange or red evening sky",
+     "golden light at dusk",
+     "silhouettes against the setting sun"
+    ],
+    "hear": [
+     "sunset",
+     "dusk",
+     "sundown",
+     "nightfall",
+     "sun's going down"
+    ]
+   }
+  },
+  {
+   "id": "night",
+   "name": "Night",
+   "family": "time",
+   "hint": "night-time seen on screen: a dark sky outdoors or through a window (a dark room alone is not night)",
+   "cues": {
+    "see": [
+     "a dark night sky",
+     "stars",
+     "the moon",
+     "street lamps lit",
+     "lit windows in the dark",
+     "headlights in the dark",
+     "darkness outside a window"
+    ],
+    "hear": [
+     "midnight",
+     "good night",
+     "middle of the night",
+     "it's late"
+    ]
+   }
+  },
+  {
+   "id": "full-moon",
+   "name": "Full moon",
+   "family": "time",
+   "hint": "a full moon is visible in the sky",
+   "cues": {
+    "see": [
+     "a full moon",
+     "a round moon in the sky",
+     "moonlight on a landscape",
+     "the moon behind clouds"
+    ],
+    "hear": [
+     "full moon",
+     "the moon",
+     "moonlight"
+    ]
+   }
   },
   {
    "id": "castle",
    "name": "Castle",
    "family": "place",
-   "hint": "inside or outside a castle or palace"
+   "hint": "inside or outside a castle or palace",
+   "cues": {
+    "see": [
+     "castle walls",
+     "towers and battlements",
+     "a drawbridge or gate",
+     "a throne room",
+     "stone halls",
+     "a palace facade"
+    ],
+    "hear": [
+     "the castle",
+     "the palace",
+     "the throne room",
+     "the keep"
+    ]
+   }
   },
   {
    "id": "school",
    "name": "School",
    "family": "place",
-   "hint": "a school, classroom, dormitory or school grounds"
+   "hint": "a school, classroom, dormitory or school grounds",
+   "cues": {
+    "see": [
+     "a classroom with desks",
+     "a blackboard",
+     "school corridors with lockers",
+     "pupils in uniform",
+     "a dormitory",
+     "a school yard"
+    ],
+    "hear": [
+     "class dismissed",
+     "homework",
+     "the headmaster",
+     "the principal",
+     "detention",
+     "classroom"
+    ]
+   }
   },
   {
    "id": "hospital",
    "name": "Hospital",
    "family": "place",
-   "hint": "a hospital, infirmary or sickroom"
+   "hint": "a hospital, infirmary or sickroom",
+   "cues": {
+    "see": [
+     "hospital beds",
+     "doctors or nurses in scrubs",
+     "an IV drip",
+     "monitors",
+     "a hospital corridor",
+     "an operating room",
+     "an ambulance bay"
+    ],
+    "hear": [
+     "the hospital",
+     "the infirmary",
+     "emergency room",
+     "intensive care",
+     "the ward"
+    ]
+   }
   },
   {
    "id": "prison",
    "name": "Prison",
    "family": "place",
-   "hint": "a prison, cell or dungeon"
+   "hint": "a prison, cell or dungeon",
+   "cues": {
+    "see": [
+     "cell bars",
+     "a prison cell",
+     "inmates in uniform",
+     "guards",
+     "a prison yard",
+     "a dungeon",
+     "chains or shackles"
+    ],
+    "hear": [
+     "prison",
+     "jail",
+     "the cell",
+     "the dungeon",
+     "the warden",
+     "inmate"
+    ]
+   }
   },
   {
    "id": "church",
    "name": "Church",
    "family": "place",
-   "hint": "a church, temple or other place of worship"
+   "hint": "a church, temple or other place of worship",
+   "cues": {
+    "see": [
+     "pews",
+     "an altar",
+     "stained glass",
+     "a cross or crucifix",
+     "a priest or clergy",
+     "a temple hall",
+     "a shrine"
+    ],
+    "hear": [
+     "the church",
+     "the chapel",
+     "the temple",
+     "the cathedral",
+     "let us pray",
+     "amen"
+    ]
+   }
   },
   {
    "id": "courtroom",
    "name": "Courtroom",
    "family": "place",
-   "hint": "a courtroom, trial or hearing"
+   "hint": "a courtroom, trial or hearing",
+   "cues": {
+    "see": [
+     "a judge at the bench",
+     "a witness stand",
+     "a jury box",
+     "lawyers at tables",
+     "a gavel",
+     "a dock with the accused"
+    ],
+    "hear": [
+     "your honor",
+     "your honour",
+     "objection",
+     "the jury",
+     "the court",
+     "the witness",
+     "verdict"
+    ]
+   }
   },
   {
    "id": "office",
    "name": "Office",
    "family": "place",
-   "hint": "an office or workplace with desks"
+   "hint": "an office or workplace with desks",
+   "cues": {
+    "see": [
+     "desks with computers",
+     "cubicles",
+     "office chairs",
+     "a meeting room",
+     "filing cabinets",
+     "a reception desk"
+    ],
+    "hear": [
+     "the office",
+     "my desk",
+     "the meeting",
+     "conference room"
+    ]
+   }
   },
   {
    "id": "bar",
    "name": "Bar or pub",
    "family": "place",
-   "hint": "a bar, pub, tavern or inn"
+   "hint": "a bar, pub, tavern or inn",
+   "cues": {
+    "see": [
+     "a bar counter",
+     "bottles behind the bar",
+     "beer taps",
+     "a bartender",
+     "bar stools",
+     "pint glasses",
+     "a tavern room"
+    ],
+    "hear": [
+     "bartender",
+     "another round",
+     "a pint",
+     "the pub",
+     "the tavern",
+     "what'll it be"
+    ]
+   }
   },
   {
    "id": "restaurant",
    "name": "Restaurant",
    "family": "place",
-   "hint": "a restaurant, cafe or diner"
+   "hint": "a restaurant, cafe or diner",
+   "cues": {
+    "see": [
+     "tables with diners",
+     "a waiter",
+     "menus",
+     "a cafe counter",
+     "diner booths",
+     "set tables with tablecloths"
+    ],
+    "hear": [
+     "the menu",
+     "waiter",
+     "table for two",
+     "the check",
+     "the bill",
+     "a reservation",
+     "ready to order"
+    ]
+   }
   },
   {
    "id": "kitchen",
    "name": "Kitchen",
    "family": "place",
-   "hint": "a kitchen, with cooking or food preparation"
+   "hint": "a kitchen, with cooking or food preparation",
+   "cues": {
+    "see": [
+     "a stove or oven",
+     "pots and pans",
+     "a kitchen counter",
+     "a sink",
+     "a fridge",
+     "someone cooking",
+     "a kitchen table"
+    ],
+    "hear": [
+     "the kitchen",
+     "the oven",
+     "the stove",
+     "the fridge"
+    ]
+   }
   },
   {
    "id": "bedroom",
    "name": "Bedroom",
    "family": "place",
-   "hint": "a bedroom"
+   "hint": "a bedroom",
+   "cues": {
+    "see": [
+     "a bed",
+     "pillows and blankets",
+     "a nightstand",
+     "a wardrobe",
+     "someone in bed",
+     "a bedside lamp"
+    ],
+    "hear": [
+     "go to bed",
+     "my room",
+     "the bedroom",
+     "go to sleep"
+    ]
+   }
   },
   {
    "id": "forest",
    "name": "Forest",
    "family": "place",
-   "hint": "a forest or woods"
+   "hint": "a forest or woods",
+   "cues": {
+    "see": [
+     "trees all around",
+     "a forest path",
+     "undergrowth and ferns",
+     "tree trunks",
+     "a clearing",
+     "light through leaves"
+    ],
+    "hear": [
+     "the forest",
+     "the woods",
+     "the trees",
+     "the jungle"
+    ]
+   }
   },
   {
    "id": "beach",
    "name": "Beach",
    "family": "place",
-   "hint": "a beach or seashore"
+   "hint": "a beach or seashore",
+   "cues": {
+    "see": [
+     "sand",
+     "waves breaking on the shore",
+     "a shoreline",
+     "beach umbrellas or towels",
+     "dunes",
+     "people in swimwear"
+    ],
+    "hear": [
+     "the beach",
+     "the shore",
+     "the sand",
+     "the tide"
+    ]
+   }
   },
   {
    "id": "ocean",
    "name": "Ocean",
    "family": "place",
-   "hint": "on or by the open sea, a ship at sea"
+   "hint": "on or by the open sea, a ship at sea",
+   "cues": {
+    "see": [
+     "open sea to the horizon",
+     "a ship at sea",
+     "a ship's deck",
+     "waves",
+     "a lifeboat or raft",
+     "a sail or mast"
+    ],
+    "hear": [
+     "the sea",
+     "the ocean",
+     "on deck",
+     "overboard",
+     "land ho"
+    ]
+   }
   },
   {
    "id": "desert",
    "name": "Desert",
    "family": "place",
-   "hint": "a desert"
+   "hint": "a desert",
+   "cues": {
+    "see": [
+     "sand dunes",
+     "barren dry land",
+     "cacti",
+     "a desert road",
+     "rock mesas",
+     "camels"
+    ],
+    "hear": [
+     "the desert",
+     "the dunes",
+     "the oasis"
+    ]
+   }
   },
   {
    "id": "mountains",
    "name": "Mountains",
    "family": "place",
-   "hint": "mountains, cliffs or high peaks"
+   "hint": "mountains, cliffs or high peaks",
+   "cues": {
+    "see": [
+     "mountain peaks",
+     "cliffs",
+     "a rocky ridge",
+     "snowy summits",
+     "a mountain pass",
+     "climbers on rock"
+    ],
+    "hear": [
+     "the mountain",
+     "the mountains",
+     "the summit",
+     "the cliff",
+     "the peak"
+    ]
+   }
   },
   {
    "id": "city-streets",
    "name": "City streets",
    "family": "place",
-   "hint": "streets of a town or city"
+   "hint": "streets of a town or city",
+   "cues": {
+    "see": [
+     "a street with buildings",
+     "traffic",
+     "pavements with pedestrians",
+     "shop fronts",
+     "street signs or traffic lights",
+     "an alley",
+     "parked cars along a street"
+    ],
+    "hear": [
+     "downtown",
+     "the street",
+     "the corner of",
+     "the alley",
+     "taxi"
+    ]
+   }
   },
   {
    "id": "village",
    "name": "Village",
    "family": "place",
-   "hint": "a village or small rural settlement"
+   "hint": "a village or small rural settlement",
+   "cues": {
+    "see": [
+     "cottages",
+     "a village square",
+     "a dirt lane with small houses",
+     "a market",
+     "thatched roofs",
+     "fields at the edge of houses"
+    ],
+    "hear": [
+     "the village",
+     "the villagers",
+     "the square"
+    ]
+   }
   },
   {
    "id": "train",
    "name": "Train",
    "family": "place",
-   "hint": "on or around a train or a station platform"
+   "hint": "on or around a train or a station platform",
+   "cues": {
+    "see": [
+     "a train carriage",
+     "train seats and a corridor",
+     "a station platform",
+     "a locomotive",
+     "railway tracks",
+     "a train window with moving landscape"
+    ],
+    "hear": [
+     "the train",
+     "all aboard",
+     "the platform",
+     "next station",
+     "tickets please",
+     "the station"
+    ]
+   }
   },
   {
    "id": "airplane",
    "name": "Airplane",
    "family": "place",
-   "hint": "on board a plane or at an airport"
+   "hint": "on board a plane or at an airport",
+   "cues": {
+    "see": [
+     "an aircraft cabin",
+     "rows of plane seats",
+     "a cockpit",
+     "a plane on a runway",
+     "an airport terminal",
+     "a boarding gate",
+     "clouds through a plane window"
+    ],
+    "hear": [
+     "the plane",
+     "the flight",
+     "boarding",
+     "the airport",
+     "fasten your seat belts",
+     "the runway"
+    ]
+   }
   },
   {
    "id": "spaceship",
    "name": "Spaceship",
    "family": "place",
-   "hint": "on board a spacecraft or in outer space"
+   "hint": "on board a spacecraft or in outer space",
+   "cues": {
+    "see": [
+     "a spacecraft interior",
+     "a starship bridge",
+     "stars or planets through a viewport",
+     "a spaceship in space",
+     "astronauts in suits",
+     "airlocks and corridors",
+     "zero gravity"
+    ],
+    "hear": [
+     "hyperspace",
+     "the bridge",
+     "orbit",
+     "the airlock",
+     "warp",
+     "the hull"
+    ]
+   }
   },
   {
    "id": "underwater",
    "name": "Underwater",
    "family": "place",
-   "hint": "under water"
+   "hint": "under water",
+   "cues": {
+    "see": [
+     "a diver",
+     "bubbles",
+     "fish",
+     "a submerged view",
+     "light rippling from the surface",
+     "a submarine",
+     "hair floating in water"
+    ],
+    "hear": [
+     "underwater",
+     "dive",
+     "the surface",
+     "the submarine",
+     "oxygen"
+    ]
+   }
   },
   {
    "id": "cave",
    "name": "Cave",
    "family": "place",
-   "hint": "a cave, tunnel or underground passage"
+   "hint": "a cave, tunnel or underground passage",
+   "cues": {
+    "see": [
+     "rock walls",
+     "a cave mouth",
+     "stalactites",
+     "a tunnel",
+     "torchlight on stone",
+     "an underground chamber"
+    ],
+    "hear": [
+     "the cave",
+     "the cavern",
+     "the tunnel",
+     "the tunnels",
+     "the mine",
+     "underground"
+    ]
+   }
   },
   {
    "id": "graveyard",
@@ -568,220 +1129,882 @@
    }
   },
   {
+   "id": "living-room",
+   "name": "Living room",
+   "family": "place",
+   "hint": "a home's living room or lounge: sofa, armchairs, television, fireplace (not a hotel lobby or a waiting room)",
+   "cues": {
+    "see": [
+     "a sofa",
+     "armchairs",
+     "a television",
+     "a coffee table",
+     "a fireplace with a mantel",
+     "family photos on the wall",
+     "a rug and bookshelves"
+    ],
+    "hear": [
+     "the living room",
+     "the lounge",
+     "the sitting room",
+     "the couch",
+     "the sofa"
+    ]
+   }
+  },
+  {
+   "id": "car",
+   "name": "Car",
+   "family": "place",
+   "hint": "inside a car or other road vehicle, driving or parked with people in it (a chase in vehicles is car-chase)",
+   "cues": {
+    "see": [
+     "a car interior",
+     "a steering wheel",
+     "a driver and passenger in seats",
+     "a dashboard",
+     "a road through the windshield",
+     "a rear-view mirror",
+     "car windows with passing scenery"
+    ],
+    "hear": [
+     "get in the car",
+     "pull over",
+     "seat belt",
+     "keep driving",
+     "stop the car",
+     "the back seat"
+    ]
+   }
+  },
+  {
    "id": "fight",
    "name": "Fight",
    "family": "action",
-   "hint": "a hand-to-hand fight or brawl"
+   "hint": "a hand-to-hand fight or brawl between a few people: punches, kicks, grappling (armies or large groups clashing is battle; blades is sword-fight; guns is gunfight)",
+   "cues": {
+    "see": [
+     "punches thrown",
+     "kicks",
+     "grappling or wrestling",
+     "a brawl",
+     "someone knocked down",
+     "raised fists",
+     "a bloodied face in a fight"
+    ],
+    "hear": [
+     "fight me",
+     "get off me",
+     "take a swing",
+     "is that all you've got"
+    ]
+   }
   },
   {
    "id": "sword-fight",
    "name": "Sword fight",
    "family": "action",
-   "hint": "a fight with swords or blades"
+   "hint": "a fight with swords or blades",
+   "cues": {
+    "see": [
+     "swords clashing",
+     "drawn blades",
+     "a duel with swords",
+     "fencing",
+     "knives in a fight",
+     "a lightsaber duel"
+    ],
+    "hear": [
+     "draw your sword",
+     "en garde",
+     "my sword",
+     "your blade"
+    ]
+   }
   },
   {
    "id": "gunfight",
    "name": "Gunfight",
    "family": "action",
-   "hint": "a shootout"
+   "hint": "a shootout",
+   "cues": {
+    "see": [
+     "guns being fired",
+     "muzzle flashes",
+     "people shooting from cover",
+     "bullet hits",
+     "aimed pistols or rifles",
+     "shell casings"
+    ],
+    "hear": [
+     "open fire",
+     "take cover",
+     "return fire",
+     "cover me",
+     "he's got a gun",
+     "shots fired",
+     "hold your fire"
+    ]
+   }
   },
   {
    "id": "magic-duel",
    "name": "Magic duel",
    "family": "action",
-   "hint": "a duel or fight with magic or superpowers"
+   "hint": "a duel or fight with magic or superpowers",
+   "cues": {
+    "see": [
+     "two people casting at each other",
+     "beams or bolts of energy colliding",
+     "wands pointed at each other",
+     "energy shields",
+     "superpowers used in a fight"
+    ],
+    "hear": [
+     "duel",
+     "your powers",
+     "expelliarmus",
+     "avada kedavra"
+    ]
+   }
   },
   {
    "id": "chase",
-   "name": "Chase",
+   "name": "Foot or animal chase",
    "family": "action",
-   "hint": "a chase on foot or by animal"
+   "hint": "someone is chased on foot or on an animal (horse, creature); a chase in vehicles is car-chase",
+   "cues": {
+    "see": [
+     "people running after someone",
+     "a pursuer close behind",
+     "running through streets or corridors",
+     "riders chasing on horseback",
+     "someone fleeing and looking back",
+     "leaping obstacles while running"
+    ],
+    "hear": [
+     "after him",
+     "after her",
+     "after them",
+     "stop him",
+     "don't let him get away",
+     "he's getting away"
+    ]
+   }
   },
   {
    "id": "car-chase",
    "name": "Car chase",
    "family": "action",
-   "hint": "a chase in cars or other vehicles"
+   "hint": "a chase in cars or other vehicles",
+   "cues": {
+    "see": [
+     "cars speeding after each other",
+     "swerving through traffic",
+     "a pursuing vehicle in the mirror",
+     "police cars with lights in pursuit",
+     "motorbikes weaving at speed",
+     "vehicles crashing during a pursuit"
+    ],
+    "hear": [
+     "step on it",
+     "lose them",
+     "they're gaining on us",
+     "they're right behind us",
+     "in pursuit"
+    ]
+   }
   },
   {
    "id": "battle",
    "name": "Battle",
    "family": "action",
-   "hint": "a battle between groups or armies"
+   "hint": "a battle between armies or large groups: massed fighters, a charge, a battlefield (a few people brawling is fight)",
+   "cues": {
+    "see": [
+     "armies clashing",
+     "massed soldiers",
+     "a cavalry or infantry charge",
+     "a battlefield",
+     "volleys of arrows or gunfire",
+     "siege engines or tanks",
+     "ranks of troops with banners",
+     "warships or fighter craft engaging"
+    ],
+    "hear": [
+     "charge",
+     "hold the line",
+     "to arms",
+     "fall back",
+     "fire at will",
+     "retreat"
+    ]
+   }
   },
   {
    "id": "explosion",
    "name": "Explosion",
    "family": "action",
-   "hint": "an explosion"
+   "hint": "an explosion seen on screen: a blast, fireball or detonation (talk of a bomb is not one)",
+   "cues": {
+    "see": [
+     "a fireball",
+     "a blast with flying debris",
+     "a building or vehicle blowing up",
+     "a shock wave",
+     "a detonation flash",
+     "smoke and flames after a blast"
+    ],
+    "hear": [
+     "it's gonna blow",
+     "get down",
+     "the bomb",
+     "detonate",
+     "fire in the hole",
+     "explosives"
+    ]
+   }
   },
   {
    "id": "escape",
    "name": "Escape",
    "family": "action",
-   "hint": "someone escapes a place or a captor"
+   "hint": "someone escapes a place or a captor",
+   "cues": {
+    "see": [
+     "climbing out of a window or over a wall",
+     "breaking out of a cell",
+     "slipping out of restraints",
+     "running out through a door or gate",
+     "crawling through a vent or tunnel",
+     "fleeing from guards"
+    ],
+    "hear": [
+     "let's get out of here",
+     "we have to get out",
+     "break out",
+     "this way out",
+     "they've escaped",
+     "make a run for it"
+    ]
+   }
   },
   {
    "id": "heist",
    "name": "Heist",
    "family": "action",
-   "hint": "a robbery, break-in or heist"
+   "hint": "a robbery, break-in or heist",
+   "cues": {
+    "see": [
+     "cracking a safe",
+     "a vault",
+     "masks or disguises",
+     "bags of loot",
+     "a break-in at night",
+     "hacking or picking a lock",
+     "a robbery with hostages",
+     "dodging alarm lasers or security cameras"
+    ],
+    "hear": [
+     "the vault",
+     "the safe",
+     "this is a robbery",
+     "the alarm",
+     "the score",
+     "hands up",
+     "the loot"
+    ]
+   }
   },
   {
    "id": "rescue",
    "name": "Rescue",
    "family": "action",
-   "hint": "someone is rescued from danger"
+   "hint": "someone is rescued from danger",
+   "cues": {
+    "see": [
+     "someone pulled from danger",
+     "untying a captive",
+     "carrying an injured person",
+     "a hand reaching to pull someone up",
+     "a lifeline or rope thrown",
+     "freeing someone from a cell or wreck"
+    ],
+    "hear": [
+     "I've got you",
+     "we've come to rescue you",
+     "you came back for me",
+     "save him",
+     "save her",
+     "get her out of there",
+     "get him out of there"
+    ]
+   }
   },
   {
    "id": "sports-match",
    "name": "Sports match",
    "family": "action",
-   "hint": "a match or game of a sport, real or invented"
+   "hint": "a match or game of a sport, real or invented",
+   "cues": {
+    "see": [
+     "players on a pitch, court or field",
+     "a ball in play",
+     "team uniforms",
+     "a scoreboard",
+     "a referee",
+     "spectators in stands",
+     "goalposts, hoops or nets"
+    ],
+    "hear": [
+     "the match",
+     "the referee",
+     "foul",
+     "half-time",
+     "touchdown",
+     "home run",
+     "goal"
+    ]
+   }
   },
   {
    "id": "race",
    "name": "Race",
    "family": "action",
-   "hint": "a race of any kind"
+   "hint": "a race of any kind",
+   "cues": {
+    "see": [
+     "runners, riders or vehicles side by side",
+     "a start line",
+     "a finish line",
+     "a race track",
+     "a checkered flag",
+     "numbered racers",
+     "a starter's signal"
+    ],
+    "hear": [
+     "on your marks",
+     "ready, set, go",
+     "the finish line",
+     "the race",
+     "the last lap",
+     "first place"
+    ]
+   }
   },
   {
    "id": "flying",
    "name": "Flying",
    "family": "action",
-   "hint": "someone flies: broom, wings, plane cockpit, superhero"
+   "hint": "someone flies: broom, wings, plane cockpit, superhero",
+   "cues": {
+    "see": [
+     "someone in the air",
+     "a broom or winged flight",
+     "a cockpit view in flight",
+     "a superhero flying",
+     "ground far below",
+     "clouds rushing past",
+     "a creature carrying a rider through the sky"
+    ],
+    "hear": [
+     "take off",
+     "we're flying",
+     "I'm flying",
+     "altitude",
+     "pull up"
+    ]
+   }
   },
   {
    "id": "swimming",
    "name": "Swimming",
    "family": "action",
-   "hint": "someone swims"
+   "hint": "someone swims",
+   "cues": {
+    "see": [
+     "someone swimming",
+     "a swimmer's strokes",
+     "people in a pool, lake or sea",
+     "treading water",
+     "diving into water",
+     "a swimmer's head above water"
+    ],
+    "hear": [
+     "swim",
+     "swimming",
+     "dive in",
+     "jump in",
+     "the pool"
+    ]
+   }
   },
   {
    "id": "training",
    "name": "Training",
    "family": "action",
-   "hint": "practice, lessons or a training montage"
+   "hint": "practice, lessons or a training montage",
+   "cues": {
+    "see": [
+     "practice drills",
+     "sparring",
+     "a teacher demonstrating",
+     "repeating a move",
+     "training dummies or targets",
+     "exercise or workout",
+     "a class practising"
+    ],
+    "hear": [
+     "training",
+     "practice",
+     "try again",
+     "once more",
+     "concentrate",
+     "your lesson"
+    ]
+   }
   },
   {
    "id": "dancing",
    "name": "Dancing",
    "family": "action",
-   "hint": "people dance"
+   "hint": "people dance",
+   "cues": {
+    "see": [
+     "people dancing",
+     "couples in a dance hold",
+     "a dance floor",
+     "a choreographed routine",
+     "a ballet or stage dance",
+     "spinning or twirling"
+    ],
+    "hear": [
+     "dance with me",
+     "may I have this dance",
+     "shall we dance",
+     "let's dance",
+     "care to dance"
+    ]
+   }
   },
   {
    "id": "singing",
    "name": "Singing",
    "family": "action",
-   "hint": "someone sings on screen"
+   "hint": "someone sings on screen (a song only on the soundtrack is not singing)",
+   "cues": {
+    "see": [
+     "someone singing with open mouth",
+     "a microphone",
+     "a choir",
+     "a singer on a stage",
+     "a musical number",
+     "a character singing along to music"
+    ],
+    "hear": [
+     "sing",
+     "singing",
+     "the song",
+     "the choir",
+     "♪"
+    ]
+   }
   },
   {
    "id": "sneaking",
    "name": "Sneaking",
    "family": "action",
-   "hint": "someone sneaks, hides or spies"
+   "hint": "someone sneaks, hides or spies",
+   "cues": {
+    "see": [
+     "someone creeping",
+     "hiding behind a wall or door",
+     "peeking around a corner",
+     "crouching in shadows",
+     "tiptoeing",
+     "watching through a gap or keyhole",
+     "hiding under or behind furniture"
+    ],
+    "hear": [
+     "shh",
+     "keep your voice down",
+     "don't make a sound",
+     "someone's coming",
+     "stay low",
+     "stay hidden"
+    ]
+   }
   },
   {
    "id": "transformation",
    "name": "Transformation",
    "family": "action",
-   "hint": "a person or thing changes form"
+   "hint": "a person or thing changes form",
+   "cues": {
+    "see": [
+     "a body changing shape",
+     "a person turning into a creature",
+     "morphing features",
+     "an object changing form",
+     "a werewolf change",
+     "a disguise melting away"
+    ],
+    "hear": [
+     "what's happening to me",
+     "he's changing",
+     "transform",
+     "turning into",
+     "shape-shifter",
+     "change back"
+    ]
+   }
   },
   {
    "id": "kidnapping",
    "name": "Kidnapping",
    "family": "action",
-   "hint": "someone is taken against their will"
+   "hint": "someone is taken against their will",
+   "cues": {
+    "see": [
+     "someone grabbed and dragged away",
+     "a bag over a head",
+     "bound hands or a gag",
+     "someone forced into a vehicle",
+     "a struggling captive",
+     "a hand over a mouth"
+    ],
+    "hear": [
+     "let me go",
+     "let go of me",
+     "they took her",
+     "they took him",
+     "kidnapped",
+     "ransom",
+     "get in the van"
+    ]
+   }
   },
   {
    "id": "interrogation",
    "name": "Interrogation",
    "family": "action",
-   "hint": "someone is questioned under pressure"
+   "hint": "someone is questioned under pressure",
+   "cues": {
+    "see": [
+     "a suspect seated at a table",
+     "an interrogation room",
+     "a captive tied to a chair",
+     "a questioner leaning in",
+     "a bright lamp on a face",
+     "a two-way mirror",
+     "police across a table"
+    ],
+    "hear": [
+     "answer me",
+     "where is he",
+     "where is it",
+     "who sent you",
+     "who do you work for",
+     "I'm asking the questions",
+     "tell me what you know"
+    ]
+   }
+  },
+  {
+   "id": "phone-call",
+   "name": "Phone call",
+   "family": "action",
+   "hint": "a character talks on a phone or radio handset on screen (a phone ringing unanswered or texting is not a call)",
+   "cues": {
+    "see": [
+     "a phone held to an ear",
+     "a handset or receiver",
+     "a mobile phone in a call",
+     "a phone booth",
+     "a split screen of two callers",
+     "a headset or radio handset in use"
+    ],
+    "hear": [
+     "who is this",
+     "call me back",
+     "I'll call you back",
+     "don't hang up",
+     "on the phone",
+     "put him on",
+     "put her on",
+     "can you hear me"
+    ]
+   }
+  },
+  {
+   "id": "crying",
+   "name": "Crying",
+   "family": "action",
+   "hint": "a character visibly cries: tears, sobbing, wiping eyes (a sad scene without tears is not crying)",
+   "cues": {
+    "see": [
+     "tears on a face",
+     "someone sobbing",
+     "wiping eyes",
+     "wet eyes and a trembling lip",
+     "a face buried in hands",
+     "red swollen eyes",
+     "crying on someone's shoulder"
+    ],
+    "hear": [
+     "don't cry",
+     "stop crying",
+     "why are you crying",
+     "crying",
+     "sobbing",
+     "sobs"
+    ]
+   }
   },
   {
    "id": "arrival",
    "name": "Arrival",
    "family": "beat",
-   "hint": "someone arrives at a new place for the first time"
+   "hint": "someone arrives at a new place for the first time",
+   "cues": {
+    "hear": [
+     "welcome to",
+     "here we are",
+     "we're here",
+     "we've arrived",
+     "so this is",
+     "we made it"
+    ]
+   }
   },
   {
    "id": "goodbye",
    "name": "Goodbye",
    "family": "beat",
-   "hint": "a farewell or departure"
+   "hint": "a farewell or departure",
+   "cues": {
+    "hear": [
+     "goodbye",
+     "farewell",
+     "take care of yourself",
+     "I'll miss you",
+     "until we meet again",
+     "safe travels",
+     "write to me"
+    ]
+   }
   },
   {
    "id": "reunion",
    "name": "Reunion",
    "family": "beat",
-   "hint": "people who were apart meet again"
+   "hint": "people who were apart meet again",
+   "cues": {
+    "hear": [
+     "it's been so long",
+     "I thought you were dead",
+     "you came back",
+     "I've missed you",
+     "welcome home",
+     "after all these years",
+     "look who it is"
+    ]
+   }
   },
   {
    "id": "first-meeting",
    "name": "First meeting",
    "family": "beat",
-   "hint": "two characters meet for the first time"
+   "hint": "two characters meet for the first time",
+   "cues": {
+    "hear": [
+     "nice to meet you",
+     "pleased to meet you",
+     "pleasure to meet you",
+     "my name is",
+     "and you are",
+     "how do you do",
+     "I don't think we've met"
+    ]
+   }
   },
   {
    "id": "confession",
    "name": "Confession",
    "family": "beat",
-   "hint": "a character admits a secret or feeling"
+   "hint": "a character admits a secret or feeling",
+   "cues": {
+    "hear": [
+     "I have to tell you something",
+     "there's something I need to tell you",
+     "I've never told anyone",
+     "the truth is",
+     "I lied",
+     "I have a confession",
+     "it was me"
+    ]
+   }
   },
   {
    "id": "proposal",
    "name": "Proposal",
    "family": "beat",
-   "hint": "a marriage proposal"
+   "hint": "a marriage proposal: someone asks another to marry them (the ceremony is wedding)",
+   "cues": {
+    "see": [
+     "down on one knee",
+     "a ring box",
+     "a ring offered",
+     "sliding a ring on a finger"
+    ],
+    "hear": [
+     "will you marry me",
+     "marry me",
+     "be my wife",
+     "be my husband",
+     "spend the rest of my life"
+    ]
+   }
   },
   {
    "id": "kiss",
    "name": "Kiss",
    "family": "beat",
-   "hint": "a kiss"
+   "hint": "a kiss seen on screen",
+   "cues": {
+    "see": [
+     "two people kissing",
+     "lips touching",
+     "a kiss on the cheek or forehead",
+     "faces leaning in to kiss"
+    ],
+    "hear": [
+     "kiss me",
+     "kissed me",
+     "kissed her",
+     "kissed him",
+     "may I kiss you"
+    ]
+   }
   },
   {
    "id": "breakup",
    "name": "Breakup",
    "family": "beat",
-   "hint": "a couple or friends split up"
+   "hint": "a couple or friends split up",
+   "cues": {
+    "hear": [
+     "it's over",
+     "we're done",
+     "I can't do this anymore",
+     "I'm leaving you",
+     "I want a divorce",
+     "we should see other people",
+     "it's not working",
+     "I don't love you anymore"
+    ]
+   }
   },
   {
    "id": "death",
    "name": "Death",
    "family": "beat",
-   "hint": "a character dies on screen"
+   "hint": "a character dies on screen",
+   "cues": {
+    "hear": [
+     "he's dead",
+     "she's dead",
+     "he's gone",
+     "she's gone",
+     "stay with me",
+     "don't leave me",
+     "time of death"
+    ]
+   }
   },
   {
    "id": "sacrifice",
    "name": "Sacrifice",
    "family": "beat",
-   "hint": "a character gives something up to save others"
+   "hint": "a character gives something up to save others",
+   "cues": {
+    "hear": [
+     "go without me",
+     "save yourselves",
+     "I'll hold them off",
+     "it has to be me",
+     "take me instead",
+     "there's no other way"
+    ]
+   }
   },
   {
    "id": "betrayal",
    "name": "Betrayal",
    "family": "beat",
-   "hint": "a character betrays another"
+   "hint": "a character betrays another",
+   "cues": {
+    "hear": [
+     "you betrayed",
+     "traitor",
+     "how could you",
+     "you lied to me",
+     "I trusted you",
+     "you sold us out",
+     "you set me up",
+     "it was you all along"
+    ]
+   }
   },
   {
    "id": "plan",
    "name": "Planning",
    "family": "beat",
-   "hint": "characters lay out a plan or briefing"
+   "hint": "characters lay out a plan or briefing",
+   "cues": {
+    "hear": [
+     "here's the plan",
+     "the plan is",
+     "here's what we're going to do",
+     "listen up",
+     "step one",
+     "on my signal",
+     "we go in"
+    ]
+   }
   },
   {
    "id": "flashback",
    "name": "Flashback",
    "family": "beat",
-   "hint": "a scene set earlier than the main story"
+   "hint": "a scene set earlier than the main story",
+   "cues": {
+    "hear": [
+     "years ago",
+     "I remember when",
+     "when I was a boy",
+     "when I was a girl",
+     "back then",
+     "years earlier"
+    ]
+   }
   },
   {
    "id": "dream",
    "name": "Dream or vision",
    "family": "beat",
-   "hint": "a dream, nightmare or vision"
+   "hint": "a dream, nightmare or vision",
+   "cues": {
+    "hear": [
+     "it was just a dream",
+     "a nightmare",
+     "I had a dream",
+     "I dreamed",
+     "I dreamt",
+     "you were dreaming",
+     "a vision"
+    ]
+   }
   },
   {
    "id": "montage",
@@ -793,104 +2016,348 @@
    "id": "speech",
    "name": "Speech",
    "family": "beat",
-   "hint": "a character gives a speech to a group"
+   "hint": "a character gives a speech to a group",
+   "cues": {
+    "see": [
+     "a speaker facing an audience",
+     "a podium or lectern",
+     "a person addressing a crowd or group",
+     "a raised platform with listeners",
+     "a toast with raised glasses"
+    ],
+    "hear": [
+     "ladies and gentlemen",
+     "may I have your attention",
+     "I stand before you",
+     "a toast",
+     "my friends",
+     "people of"
+    ]
+   }
   },
   {
    "id": "revelation",
    "name": "Revelation",
    "family": "beat",
-   "hint": "a twist or key secret is revealed"
+   "hint": "a twist or key secret is revealed",
+   "cues": {
+    "hear": [
+     "all this time",
+     "it can't be",
+     "that's impossible",
+     "it was you",
+     "you knew all along",
+     "the truth about"
+    ]
+   }
   },
   {
    "id": "celebration",
    "name": "Celebration",
    "family": "beat",
-   "hint": "a victory or celebration after an event"
+   "hint": "characters celebrate something that just happened in the story: a victory, good news, a success (cheering, hugging, a toast); an organised social event with guests is party",
+   "cues": {
+    "hear": [
+     "we did it",
+     "we won",
+     "you did it",
+     "hooray",
+     "hurrah",
+     "congratulations",
+     "three cheers",
+     "a toast to"
+    ]
+   }
   },
   {
    "id": "meal",
    "name": "Meal",
    "family": "beat",
-   "hint": "people eat together"
+   "hint": "people eat together",
+   "cues": {
+    "see": [
+     "people eating at a table",
+     "plates of food",
+     "a set dinner table",
+     "a picnic",
+     "a feast",
+     "someone serving food",
+     "cutlery and glasses in use"
+    ],
+    "hear": [
+     "dinner's ready",
+     "dinner is served",
+     "let's eat",
+     "dig in",
+     "bon appetit",
+     "pass the salt",
+     "say grace",
+     "eat up"
+    ]
+   }
   },
   {
    "id": "journey",
    "name": "Journey",
    "family": "beat",
-   "hint": "characters travel from one place to another"
+   "hint": "characters travel from one place to another",
+   "cues": {
+    "hear": [
+     "how much further",
+     "are we there yet",
+     "a long way",
+     "we leave at",
+     "the road to",
+     "on our way to",
+     "we set out",
+     "we ride at dawn"
+    ]
+   }
+  },
+  {
+   "id": "argument",
+   "name": "Argument",
+   "family": "beat",
+   "hint": "two or more characters argue: raised voices, accusations, talking over each other; it stays verbal (blows are fight; the feeling alone is the mood angry)",
+   "cues": {
+    "hear": [
+     "how dare you",
+     "don't you dare",
+     "shut up",
+     "I'm not finished",
+     "stop shouting",
+     "stop yelling",
+     "you never listen",
+     "that's not fair",
+     "don't raise your voice"
+    ]
+   }
+  },
+  {
+   "id": "apology",
+   "name": "Apology",
+   "family": "beat",
+   "hint": "a character sincerely apologises to another for something they did (a passing 'sorry' or 'excuse me' is not an apology)",
+   "cues": {
+    "hear": [
+     "I'm so sorry",
+     "I'm sorry",
+     "I apologize",
+     "I apologise",
+     "forgive me",
+     "my apologies",
+     "I owe you an apology",
+     "I was wrong",
+     "it was my fault",
+     "can you forgive me"
+    ]
+   }
   },
   {
    "id": "family",
    "name": "Family",
    "family": "people",
-   "hint": "a family together"
+   "hint": "a family as a group is the point of the scene: three or more relatives or several generations together (only a parent with a child is parent-child; only brothers or sisters is siblings)",
+   "cues": {
+    "hear": [
+     "the whole family",
+     "our family",
+     "this family",
+     "we're family",
+     "family dinner",
+     "family meeting",
+     "grandma",
+     "grandpa"
+    ]
+   }
   },
   {
    "id": "friendship",
    "name": "Friendship",
    "family": "people",
-   "hint": "friends spending time together"
+   "hint": "friends spending time together",
+   "cues": {
+    "hear": [
+     "best friend",
+     "best friends",
+     "my friend",
+     "we're friends",
+     "friends forever",
+     "what are friends for",
+     "you're a good friend"
+    ]
+   }
   },
   {
    "id": "romance",
    "name": "Romance",
    "family": "people",
-   "hint": "a romantic moment between two characters"
+   "hint": "what two characters do: a date, flirting, an embrace, a declaration of love (the tender feel of a scene is the mood romantic)",
+   "cues": {
+    "hear": [
+     "I love you",
+     "in love with you",
+     "I'm in love",
+     "go out with me",
+     "be my girlfriend",
+     "be my boyfriend",
+     "you look beautiful"
+    ]
+   }
   },
   {
    "id": "rivalry",
    "name": "Rivalry",
    "family": "people",
-   "hint": "rivals clash or compete"
+   "hint": "rivals clash or compete",
+   "cues": {
+    "hear": [
+     "may the best man win",
+     "you'll never beat me",
+     "rematch",
+     "my rival",
+     "I'll beat you",
+     "is that a challenge",
+     "you're no match"
+    ]
+   }
   },
   {
    "id": "mentor",
    "name": "Mentor",
    "family": "people",
-   "hint": "a mentor guides or teaches a younger character"
+   "hint": "a mentor guides or teaches a younger character",
+   "cues": {
+    "hear": [
+     "you have much to learn",
+     "my apprentice",
+     "my student",
+     "teach me",
+     "you're ready",
+     "remember what I taught you",
+     "as I taught you",
+     "my master"
+    ]
+   }
   },
   {
    "id": "siblings",
    "name": "Siblings",
    "family": "people",
-   "hint": "brothers or sisters together"
+   "hint": "brothers or sisters together, and their bond or quarrel is the point of the scene (with parents and other relatives too it is family)",
+   "cues": {
+    "hear": [
+     "my brother",
+     "my sister",
+     "your brother",
+     "your sister",
+     "little brother",
+     "little sister",
+     "big brother",
+     "big sister"
+    ]
+   }
   },
   {
    "id": "parent-child",
    "name": "Parent and child",
    "family": "people",
-   "hint": "a parent and child together"
+   "hint": "one parent or guardian with their child, of any age, and that relationship is the point of the scene (several relatives together is family)",
+   "cues": {
+    "hear": [
+     "mom",
+     "mum",
+     "mommy",
+     "mummy",
+     "mama",
+     "dad",
+     "daddy",
+     "papa",
+     "my son",
+     "my daughter",
+     "my child"
+    ]
+   }
   },
   {
    "id": "children",
    "name": "Children",
    "family": "people",
-   "hint": "young children are the focus"
+   "hint": "young children are the focus",
+   "cues": {
+    "see": [
+     "young children",
+     "toddlers or babies",
+     "kids playing",
+     "a child in close-up",
+     "a group of small children",
+     "children's toys in use"
+    ],
+    "hear": [
+     "the children",
+     "the kids",
+     "the little ones",
+     "bedtime story",
+     "play with me"
+    ]
+   }
   },
   {
    "id": "crowd",
    "name": "Crowd",
    "family": "people",
-   "hint": "a large crowd or gathering"
+   "hint": "a large crowd or gathering",
+   "cues": {
+    "see": [
+     "a large crowd",
+     "packed stands or seats",
+     "a full hall",
+     "a mass of people in a street or square",
+     "an audience",
+     "a protest or rally"
+    ],
+    "hear": [
+     "the crowd",
+     "all these people",
+     "the whole town",
+     "the audience"
+    ]
+   }
   },
   {
    "id": "alone",
    "name": "Alone",
    "family": "people",
-   "hint": "a character alone"
+   "hint": "a character alone",
+   "cues": {
+    "see": [
+     "one person alone in frame",
+     "a lone figure in a wide space",
+     "an empty room around one person",
+     "someone sitting by themselves",
+     "a solitary walk"
+    ],
+    "hear": [
+     "all alone",
+     "by myself",
+     "on my own",
+     "leave me alone",
+     "nobody's here"
+    ]
+   }
   },
   {
    "id": "happy",
    "name": "Happy",
    "family": "mood",
-   "hint": "cheerful, joyful",
+   "hint": "the characters are happy: smiling, laughing with joy, in good spirits (jokes aimed at the audience are funny)",
    "subjective": true
   },
   {
    "id": "funny",
    "name": "Funny",
    "family": "mood",
-   "hint": "played for laughs",
+   "hint": "played for laughs: jokes, gags, slapstick or comic timing meant to make the audience laugh, whether or not the characters are happy",
    "subjective": true
   },
   {
@@ -904,7 +2371,7 @@
    "id": "romantic",
    "name": "Romantic",
    "family": "mood",
-   "hint": "tender, romantic",
+   "hint": "a tender, romantic atmosphere: soft light, music, longing looks; the feel of the scene, whether or not a couple acts on it (what two characters do is romance)",
    "subjective": true
   },
   {
@@ -967,7 +2434,7 @@
    "id": "angry",
    "name": "Angry",
    "family": "mood",
-   "hint": "anger, an argument",
+   "hint": "the characters are angry: fury, shouting, seething (a verbal clash between them is also the beat argument)",
    "subjective": true
   },
   {
@@ -995,49 +2462,190 @@
    "id": "animal",
    "name": "Animal",
    "family": "creature",
-   "hint": "an animal plays a part in the scene"
+   "hint": "an animal plays a part in the scene (use dog, cat or horse when it is one of those)",
+   "cues": {
+    "see": [
+     "a bird",
+     "an owl",
+     "a wild animal",
+     "farm animals",
+     "a pet",
+     "a snake, rat or insect",
+     "a herd or flock",
+     "an animal in close-up"
+    ],
+    "hear": [
+     "the animals",
+     "the zoo",
+     "the herd",
+     "the bird",
+     "the wolf",
+     "the bear"
+    ]
+   }
   },
   {
    "id": "dog",
    "name": "Dog",
    "family": "creature",
-   "hint": "a dog"
+   "hint": "a dog",
+   "cues": {
+    "see": [
+     "a dog",
+     "a puppy",
+     "a dog on a lead",
+     "a dog's face or paws",
+     "a dog running or barking"
+    ],
+    "hear": [
+     "the dog",
+     "good boy",
+     "good girl",
+     "puppy",
+     "fetch",
+     "woof"
+    ]
+   }
   },
   {
    "id": "cat",
    "name": "Cat",
    "family": "creature",
-   "hint": "a cat"
+   "hint": "a cat",
+   "cues": {
+    "see": [
+     "a cat",
+     "a kitten",
+     "a cat on a lap or windowsill",
+     "a cat's eyes or tail"
+    ],
+    "hear": [
+     "the cat",
+     "kitty",
+     "kitten",
+     "meow"
+    ]
+   }
   },
   {
    "id": "horse",
    "name": "Horse",
    "family": "creature",
-   "hint": "a horse"
+   "hint": "a horse",
+   "cues": {
+    "see": [
+     "a horse",
+     "a rider on horseback",
+     "a horse-drawn carriage",
+     "a stable",
+     "saddles and reins",
+     "a galloping horse"
+    ],
+    "hear": [
+     "the horse",
+     "the horses",
+     "saddle up",
+     "the stable",
+     "giddy up",
+     "whoa"
+    ]
+   }
   },
   {
    "id": "monster",
    "name": "Monster",
    "family": "creature",
-   "hint": "a monster, beast or creature"
+   "hint": "a monster, beast or creature",
+   "cues": {
+    "see": [
+     "a monster",
+     "a giant creature",
+     "fangs or claws",
+     "a dragon",
+     "a troll or giant",
+     "an alien creature",
+     "tentacles",
+     "a beast attacking"
+    ],
+    "hear": [
+     "the monster",
+     "the beast",
+     "the creature",
+     "the dragon"
+    ]
+   }
   },
   {
    "id": "ghost",
    "name": "Ghost",
    "family": "creature",
-   "hint": "a ghost or spirit"
+   "hint": "a ghost or spirit",
+   "cues": {
+    "see": [
+     "a ghost",
+     "a translucent figure",
+     "a floating apparition",
+     "a spirit",
+     "a glowing spectral shape",
+     "a figure passing through a wall"
+    ],
+    "hear": [
+     "ghost",
+     "spirit",
+     "haunted",
+     "apparition"
+    ]
+   }
   },
   {
    "id": "robot",
    "name": "Robot",
    "family": "creature",
-   "hint": "a robot or android"
+   "hint": "a robot or android",
+   "cues": {
+    "see": [
+     "a robot",
+     "an android",
+     "a mechanical body",
+     "a droid",
+     "a metal face with lit eyes",
+     "a robotic arm",
+     "exposed circuitry under skin"
+    ],
+    "hear": [
+     "robot",
+     "android",
+     "droid",
+     "the machine",
+     "cyborg"
+    ]
+   }
   },
   {
    "id": "magic",
    "name": "Magic",
-   "family": "creature",
-   "hint": "spells, potions or visible magic (not a duel)"
+   "family": "element",
+   "hint": "spells, potions or visible magic being worked (a fight with magic is magic-duel)",
+   "cues": {
+    "see": [
+     "a wand being used",
+     "glowing spell effects",
+     "a potion or cauldron",
+     "objects floating by magic",
+     "a magic circle or runes",
+     "sparks or light from hands",
+     "a spell book"
+    ],
+    "hear": [
+     "spell",
+     "magic",
+     "the wand",
+     "potion",
+     "enchantment",
+     "curse",
+     "wizard"
+    ]
+   }
   },
   {
    "id": "fire",
@@ -1085,25 +2693,96 @@
    "id": "gore",
    "name": "Blood and gore",
    "family": "content",
-   "hint": "graphic blood or injury"
+   "hint": "graphic blood or injury",
+   "cues": {
+    "see": [
+     "blood on skin or clothes",
+     "an open wound",
+     "a pool of blood",
+     "a severed limb",
+     "a stabbing or shooting wound",
+     "blood spatter",
+     "a mutilated body"
+    ],
+    "hear": [
+     "blood",
+     "he's bleeding",
+     "she's bleeding",
+     "bleeding out",
+     "the wound"
+    ]
+   }
   },
   {
    "id": "nudity",
    "name": "Nudity",
    "family": "content",
-   "hint": "nudity"
+   "hint": "nudity",
+   "cues": {
+    "see": [
+     "a naked body",
+     "bare breasts",
+     "bare buttocks",
+     "full frontal nudity",
+     "a nude figure in a shower or bath",
+     "undressing to bare skin"
+    ],
+    "hear": [
+     "naked",
+     "take off your clothes",
+     "get dressed",
+     "put some clothes on",
+     "undress"
+    ]
+   }
   },
   {
    "id": "drugs",
    "name": "Drug use",
    "family": "content",
-   "hint": "drug or heavy alcohol use"
+   "hint": "drug or heavy alcohol use",
+   "cues": {
+    "see": [
+     "a syringe or needle in use",
+     "snorting powder",
+     "pills being taken",
+     "a joint or pipe being smoked",
+     "lines of powder",
+     "heavy drinking from bottles",
+     "someone stumbling drunk or high"
+    ],
+    "hear": [
+     "cocaine",
+     "heroin",
+     "weed",
+     "stoned",
+     "drunk",
+     "the dealer",
+     "overdose",
+     "pills",
+     "wasted"
+    ]
+   }
   },
   {
    "id": "strong-language",
    "name": "Strong language",
    "family": "content",
-   "hint": "strong swearing"
+   "hint": "strong swearing in the dialogue (heard, not seen)",
+   "cues": {
+    "hear": [
+     "fuck",
+     "fucking",
+     "fucked",
+     "shit",
+     "bullshit",
+     "motherfucker",
+     "asshole",
+     "bitch",
+     "bastard",
+     "goddamn"
+    ]
+   }
   }
  ],
  "cut_tags": [

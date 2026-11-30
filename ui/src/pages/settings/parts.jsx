@@ -206,7 +206,7 @@ export function TagsBody({ get, put }) {
   const v = vocab.data;
   const off = get('scenes.families_off') || [];
   const custom = get('scenes.custom_tags') || [];
-  const closely = get('scenes.search_closely') ?? ['christmas', 'halloween'];
+  const closely = get('scenes.search_closely') ?? [];
   const auto = get('scenes.auto_accept') ?? 0.75;
   const add = () => {
     const t = draft.trim();

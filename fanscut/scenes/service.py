@@ -515,6 +515,8 @@ class SceneService:
             "status": r["status"],
             "confidence": r["confidence"],
             "evidence": _evidence_texts(r["evidence"]),
+            # Marcarr's tags step pass, when it sent one; "" for a person, an app, or older Marcarr
+            "found_by": r.get("found_by") or "",
             "created_at": r["created_at"],
             "updated_at": r["updated_at"],
         }

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+The documented tag catalog (`docs/tags-v1.json`) matches Marcarr's occasion-cue
+fixes: snow, bats and a pumpkin patch are no longer Christmas or Halloween
+cues, Search closely defaults to none, and a tag read back can carry `found_by`
+when Marcarr sends it. The labelling pipeline itself still runs in Marcarr;
+these cue fixes are on Marcarr `dev` ([#77](https://github.com/jhd3197/marcarr/pull/77))
+and are not in Marcarr 0.3.4 yet.
+
 Settings uses `@marcarr/settings-kit` 0.1.4: the shared `AboutPanel` (Version,
 Updates, Data folder, Logs, Links / Support), `UnsavedChangesDialog` instead of
 `window.confirm`, Cancel on secret fields, `secretForTest` for connection tests,

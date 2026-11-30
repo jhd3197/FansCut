@@ -127,6 +127,16 @@ so "Harry" becomes Harry Potter (Daniel Radcliffe).
 
 ## The AI job
 
+The tag list, cues and the tags step itself live in Marcarr. FansCut does
+not keep a copy of the labelling code. A proposal read back may include
+`found_by` (`dialogue`, `look-add`, `hear-hit`, `search-closely-dialogue`
+or `search-closely-scene`) when Marcarr includes the occasion-cue fixes
+(from [Marcarr #77](https://github.com/jhd3197/marcarr/pull/77), on Marcarr
+`dev`; not in the 0.3.4 release). Until then the field is empty. The
+documented list in [`tags-v1.json`](tags-v1.json) is kept in sync with that
+catalog: snow is not a Christmas cue, and bats or a pumpkin patch are not
+Halloween cues.
+
 **Tag** runs Marcarr's tags step over the whole tag list. **Add → Find with
 AI** asks for one tag and what it means ("Christmas at Hogwarts: snow,
 presents, the feast"): a tag from the list is searched closely, and one that

@@ -27,6 +27,22 @@ export function tagName(id, names) {
 
 export const tagTo = (id) => `/library/tags/${encodeURIComponent(id)}`;
 
+// How Marcarr's tags step found a proposal (`found_by`). Empty for a person or an older Marcarr.
+const FOUND_BY = {
+  dialogue: 'dialogue',
+  'look-add': 'look',
+  'hear-hit': 'heard cue',
+  'search-closely-dialogue': 'close search (dialogue)',
+  'search-closely-scene': 'close search (scene)',
+};
+
+export function foundByLabel(value) {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  return FOUND_BY[v] || v.replace(/-/g, ' ');
+}
+
+
 // id -> name, from the vocab (content and cut tags) and tag-counts.
 export function useTagNames() {
   const vocab = useApi('/scenes/vocab', { quiet: true });
