@@ -224,7 +224,8 @@ def test_check_frame_only_serves_flagged_files(movie_client, movie_library, tmp_
 def test_hdr_frames_are_tone_mapped_with_a_plain_fallback(movie_client, movie_library, monkeypatch):
     """An HDR still shown as is looks grey: grab it through zscale/tonemap, and fall back
     to the plain frame on an ffmpeg without zscale."""
-    from fanscut.errors import FFmpegError
+    from marcarr.common.errors import FFmpegError
+
     from fanscut.render import ffmpeg as ff
 
     core = movie_client.core

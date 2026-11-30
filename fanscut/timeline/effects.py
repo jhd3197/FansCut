@@ -23,14 +23,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from ..errors import FansCutError
+from marcarr.common.errors import AppError
 
 TRANSITIONS = ("cut", "dissolve", "dip", "fade")
 FX_KEYS = ("audio", "speed", "hold", "video", "transition", "j_cut", "l_cut", "title")
 MAX_TITLE_TEXT = 80
 
 
-class EffectError(FansCutError):
+class EffectError(AppError):
     pass
 
 

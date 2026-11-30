@@ -5,12 +5,15 @@ The image is `ghcr.io/jhd3197/fanscut`, built for amd64 and arm64.
 | Tag | What it is |
 |---|---|
 | `latest` | the newest release from `main` |
-| `X.Y.Z` | one release, pinned (for example `0.1.0`) |
+| `X.Y` | the newest patch of that minor (for example `0.1`) |
+| `X.Y.Z` | one release, pinned (for example `0.1.5`) |
 | `dev` | the newest build of the `dev` branch |
-| `X.Y.Z.devN` | one dev build |
-| `sha-<commit>` | the build of one exact commit |
+| `{next}.devN` | one dev build (upcoming `X.Y.Z` plus the workflow run number) |
+| `sha-<commit>` | the build of that exact commit |
 
-Use `latest` unless you want to test what's coming.
+Use `latest` unless you want to pin a release. Stable images are published when
+a `vX.Y.Z` tag is pushed on `main`. Pushes to `dev` publish `:dev` and
+`:{next}.devN` (see [Releasing](RELEASING.md)).
 
 ## Quick start
 
@@ -111,6 +114,35 @@ or use Docker secrets with the `_FILE` variables, for example
 override `config.yaml` and are never written back to it.
 
 Set `TZ` (for example `TZ=Europe/Madrid`) so job times show your local time.
+
+## Scene analysis with Marcarr
+
+Scene analysis runs in a [Marcarr](https://github.com/jhd3197/marcarr) of its
+own, not inside the FansCut image. Start both with the overlay:
+
+```bash
+mkdir -p marcarr-config && chown 1000:1000 marcarr-config
+# edit docker-compose.marcarr.yml: point /path/to/your/media at the same library
+docker compose -f docker-compose.yml -f docker-compose.marcarr.yml up -d
+```
+
+Open <http://localhost:7470>, finish Marcarr's setup, and under Settings >
+Connected apps add a key with the read, propose, review, run and apps:register
+scopes (see [Scene tagging](scene-tagging.md#the-key-and-its-scopes) for what each
+one is for). Put that key in `FANSCUT_MARCARR_API_KEY` (or `marcarr.api_key` in
+`config.yaml`). To keep `apps:register` off the data key, give Marcarr a second
+key with only that scope and set it as `FANSCUT_MARCARR_REGISTER_KEY`.
+The overlay sets `FANSCUT_MARCARR_URL=http://marcarr:7470`. FansCut sends the
+key in the `X-Api-Key` header; do not put it on the URL as `?apikey=` — Marcarr
+refuses that with HTTP 400.
+
+The overlay pins Marcarr 0.3.0, which has the app registry: FansCut registers at
+start and the film page can show when tags are waiting for your OK.
+
+From another container, Marcarr always needs a key (0.2.0+). The service name
+`marcarr` is already a host Marcarr accepts; the overlay still sets
+`MARCARR_ALLOWED_HOSTS=marcarr`. If you reach Marcarr by a public domain or IP
+(a reverse proxy), add that name there too, comma-separated, or you get HTTP 421.
 
 ## GPU encoding
 

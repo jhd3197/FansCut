@@ -14,7 +14,8 @@ docker compose up -d
 
 Open <http://localhost:6464>. Compose pulls `ghcr.io/jhd3197/fanscut:latest`
 (amd64 and arm64). `:latest` is the newest release from `main`, and `:dev`
-follows the dev branch. Every release also gets an `:X.Y.Z` tag to pin to.
+follows the `dev` branch. Every release also gets an `:X.Y.Z` tag (and `:X.Y`)
+to pin to. See [Docker](docker.md) for the full tag list.
 
 The container runs as uid 1000, so `config`, `data` and `output` need to be
 writable by it. For other ids, set `user:` or PUID/PGID. The library is

@@ -6,9 +6,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from marcarr.common.errors import ClientError
 
 from fanscut.cache import SourceCache
-from fanscut.errors import ClientError
 
 
 def test_fresh_then_stale_served_while_refreshing():

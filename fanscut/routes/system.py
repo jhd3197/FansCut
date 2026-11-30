@@ -12,13 +12,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from marcarr.client import APIError, MarcarrClient
+from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
+from marcarr.common.errors import AppError, ClientError
 from pydantic import BaseModel
 
 from .. import __version__, config, doctor, logs
-from ..clients.plex import PlexClient
-from ..clients.radarr import RadarrClient
-from ..clients.sonarr import SonarrClient
-from ..errors import ClientError, FansCutError
 from ..security import rate_limit
 from . import CoreDep
 
@@ -89,12 +88,12 @@ def get_logs(core: CoreDep, level: str = "INFO", search: str = "",
 
 @router.get("/api/doctor", tags=["system"])
 def get_doctor(core: CoreDep) -> dict[str, Any]:
-    return doctor.run(core.cfg)
+    return doctor.run(core.cfg, core.scenes.registry.status())
 
 
 @router.get("/api/settings", tags=["settings"])
 def get_settings(core: CoreDep) -> dict[str, Any]:
-    return config.masked(core.cfg) | {"env_locked": config.env_locked()}
+    return config.shown(core.cfg)
 
 
 @router.post("/api/settings/detect", tags=["settings"])
@@ -110,25 +109,31 @@ def detect_local_apps(core: CoreDep, request: Request) -> dict[str, Any]:
         try:
             config.save(new, path)
         except OSError as exc:
-            raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+            raise AppError(f"could not write {path}: {exc.strerror}") from exc
         core.apply_config(new)
     return {"filled": filled,
             "found": [{"service": f.service, "url": f.url, "source": f.source} for f in found],
-            "settings": config.masked(core.cfg) | {"env_locked": config.env_locked()}}
+            "settings": config.shown(core.cfg)}
+
+
+@router.get("/api/settings/marcarr", tags=["settings"])
+def marcarr_status(core: CoreDep) -> dict[str, Any]:
+    """FansCut's registration with Marcarr and the state of each module it needs
+    (off|pending|registered|failed; modules carry Marcarr's effective state)."""
+    return dict(core.scenes.registry.status())
 
 
 @router.put("/api/settings", tags=["settings"])
 def put_settings(core: CoreDep, body: dict[str, Any], request: Request) -> dict[str, Any]:
-    new = config.merge_update(core.cfg, body, from_http=True)
+    new = config.merge_update(core.cfg, body)
     path: Path = request.app.state.config_path
     try:
         config.save(new, path)
     except OSError as exc:
-        raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+        raise AppError(f"could not write {path}: {exc.strerror}") from exc
     core.apply_config(new)
     pending = restart_needed(core, request)
-    return config.masked(new) | {"env_locked": config.env_locked(),
-                                 "restart_required": bool(pending), "restart_fields": pending}
+    return config.shown(new) | {"restart_required": bool(pending), "restart_fields": pending}
 
 
 class TestBody(BaseModel):
@@ -141,7 +146,7 @@ class TestBody(BaseModel):
 def _secret_for(posted_url: str | None, saved_url: str, posted: str | None, saved: str) -> str:
     """The secret to test with. A saved secret is only ever sent to the saved URL: a
     new URL needs its key typed in again, so a test cannot leak the stored one."""
-    if posted not in (None, "", config.MASK):
+    if posted not in (None, "", config.MASK, config.LEGACY_MASK):
         return posted or ""
     if posted_url and posted_url.rstrip("/") != saved_url.rstrip("/"):
         raise ValueError("enter the key again to test a different URL")
@@ -173,15 +178,21 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
             ident = PlexClient(url(body.url, lib.plex.url), token,
                                timeout=TEST_TIMEOUT).identity()
             return {"ok": True, "message": f"Plex {ident.get('version', '')}".strip()}
+        if service == "marcarr":
+            m = core.cfg.marcarr
+            key = _secret_for(body.url, m.url, body.api_key, m.api_key)
+            st = MarcarrClient(url(body.url, m.url), key or None, timeout=TEST_TIMEOUT,
+                               max_retries=0).status()
+            return {"ok": True, "message": f"Marcarr {st.get('version', '')}".strip()}
         if service == "folder":
             raw = url(body.path, lib.folder.path)
             p = Path(raw)
             if not p.is_absolute():
                 return {"ok": False, "message": "use an absolute path"}
             return {"ok": p.is_dir(), "message": "folder found" if p.is_dir() else "not a folder"}
-    except (ClientError, ValueError) as exc:
+    except (APIError, ClientError, ValueError) as exc:
         return {"ok": False, "message": str(exc)}
-    raise FansCutError(f"unknown service {service!r}")
+    raise AppError(f"unknown service {service!r}")
 
 
 def _arr_extras(client: Any) -> dict[str, Any]:
@@ -214,4 +225,4 @@ def cache_clear(core: CoreDep, name: str) -> dict[str, Any]:
         n = core.db.one("SELECT COUNT(*) AS n FROM http_cache")
         core.db.execute("DELETE FROM http_cache")
         return {"removed": n["n"] if n else 0}
-    raise FansCutError(f"unknown cache {name!r}")
+    raise AppError(f"unknown cache {name!r}")

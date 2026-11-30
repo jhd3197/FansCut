@@ -19,29 +19,30 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from marcarr.common.errors import AppError, ClientError, FFmpegError, NotFoundError
+from marcarr.common.fileio import atomic_write
+from marcarr.common.jobs import JobContext
+from marcarr.common.net import apply_proxy
+from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
-from . import art, notify
+from . import art, notify, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
 from .catalogues.http import CachedHttp
 from .config import Config
-from .db import Database, dumps
-from .errors import ClientError, FansCutError, FFmpegError, NotFoundError
 from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
-from .fsutil import atomic_write
-from .jobs import JobContext, JobStore, Worker
 from .library.service import Library
 from .models import LABELS, TRIM_KINDS, Episode
-from .net import apply_proxy
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
+from .schema import Database, dumps
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
@@ -56,9 +57,9 @@ def _opts_from(base: dict[str, Any], extra: dict[str, Any] | None) -> CutOptions
     merged = {**base, **{k: v for k, v in (extra or {}).items() if v is not None}}
     unknown = set(merged) - known
     if unknown:
-        raise FansCutError(f"unknown cut option(s): {', '.join(sorted(unknown))}")
+        raise AppError(f"unknown cut option(s): {', '.join(sorted(unknown))}")
     if merged.get("preset") not in PRESETS:
-        raise FansCutError(f"unknown preset {merged.get('preset')!r}")
+        raise AppError(f"unknown preset {merged.get('preset')!r}")
     if "trim_kinds" in merged:
         merged["trim_kinds"] = tuple(merged["trim_kinds"])
     return CutOptions(**merged)
@@ -104,7 +105,7 @@ class Core:
         self.db = db
         self._own_session = session is None
         self.session = session or requests.Session()
-        self.jobs = JobStore(db)
+        self.jobs = schema.job_store(db)
         self.renders = RenderStore(db)
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
@@ -116,8 +117,8 @@ class Core:
         from .posters import Posters
 
         self.posters = Posters(self)
-        self.worker = Worker(self.jobs, {k: self._pin(fn) for k, fn in handlers.items()},
-                             on_finish=self._job_finished)
+        self.worker = schema.worker(self.jobs, {k: self._pin(fn) for k, fn in handlers.items()},
+                                    on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
         self.apply_config(cfg)
         self.scheduler = Scheduler({
@@ -158,6 +159,7 @@ class Core:
     def apply_config(self, cfg: Config) -> None:
         """(Re)build everything that depends on settings; at start and after a settings save."""
         with self._apply_lock:
+            set_secrets(cfg.secret_values())  # the job queue scrubs them from failure messages
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
             art.CACHE_REMOTE = cfg.art.cache_remote
@@ -174,7 +176,8 @@ class Core:
                 http_jikan=CachedHttp(self.db, 0.4, cat.cache_days, cat.offline, self.session),
                 http_anilist=CachedHttp(self.db, 0.8, cat.cache_days, cat.offline, self.session))
             self._fillers: anifiller.FillerIndex | None = None
-            self.scenes.link.apply_config(cfg)  # Marcarr's settings follow FansCut's
+            self.scenes.link.forget()  # Marcarr's address may have changed
+            self.scenes.registry.sync()  # ...and so may the key or what FansCut needs
 
     # -- filler data ----------------------------------------------------------
     @property
@@ -274,7 +277,7 @@ class Core:
     def set_override(self, key: str, episode_id: str, label: Any = UNSET,
                      include: Any = UNSET) -> None:
         if label is not UNSET and label is not None and label not in LABELS:
-            raise FansCutError(f"bad label {label!r}")
+            raise AppError(f"bad label {label!r}")
         row = self.db.one(
             "SELECT label, include FROM overrides WHERE series_key=? AND episode_id=?",
             (key, episode_id))
@@ -299,11 +302,11 @@ class Core:
                  start: float | None, end: float | None) -> None:
         """start/end None = cleared by the user (detection will not bring it back)."""
         if kind not in TRIM_KINDS:
-            raise FansCutError(f"unknown trim kind {kind!r}")
+            raise AppError(f"unknown trim kind {kind!r}")
         if (start is None) != (end is None):
-            raise FansCutError("give both start and end, or neither to clear")
+            raise AppError("give both start and end, or neither to clear")
         if start is not None and end is not None and (start < 0 or end <= start):
-            raise FansCutError("end must be after start, and start must not be negative")
+            raise AppError("end must be after start, and start must not be negative")
         self.db.execute(
             "INSERT OR REPLACE INTO trims (series_key, episode_id, kind, start, end, source)"
             " VALUES (?,?,?,?,?,'user')", (key, episode_id, kind, start, end))
@@ -335,13 +338,13 @@ class Core:
         clean = []
         for r in ranges:
             if not isinstance(r, list | tuple) or len(r) != 2:
-                raise FansCutError("each segment must be [start, end]")
+                raise AppError("each segment must be [start, end]")
             s, e = r[0], r[1]
             if isinstance(s, bool) or isinstance(e, bool) \
                     or not isinstance(s, int | float) or not isinstance(e, int | float):
-                raise FansCutError("segment bounds must be numbers")
+                raise AppError("segment bounds must be numbers")
             if s < 0 or e <= s:
-                raise FansCutError("segment end must be after start, and start not negative")
+                raise AppError("segment end must be after start, and start not negative")
             clean.append([float(s), float(e)])
         self.db.execute(
             "INSERT OR REPLACE INTO custom_segments (series_key, episode_id, ranges)"
@@ -547,7 +550,7 @@ class Core:
             jobs.append(self.submit_render(key, seasons, None, "auto",
                                            keep=self.cfg.automation.keep,
                                            after=[j["id"] for j in jobs]))
-        except FansCutError as exc:
+        except AppError as exc:
             return {"ok": False, "action": "error", "reason": str(exc)}
         return {"ok": True, "action": "queued", "series": series.title, "seasons": seasons,
                 "jobs": [j["id"] for j in jobs]}
@@ -563,7 +566,7 @@ class Core:
         eps = [e for e in self.library.episodes(key)
                if e.season == season and e.file and e.duration]
         if len(eps) < 2:
-            raise FansCutError("need at least two episodes with files in the season")
+            raise AppError("need at least two episodes with files in the season")
         files = [(e.id, e.file or "", e.duration or 0.0) for e in eps]
         found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg,
                                      lambda p: ctx.progress(p),
@@ -610,7 +613,7 @@ class Core:
         from .timeline import recipe as tl_recipe
 
         if len(dumps(doc)) > tl_recipe.MAX_BYTES:
-            raise FansCutError("recipe is over the 2 MB limit")
+            raise AppError("recipe is over the 2 MB limit")
         clean = tl_recipe.validate(doc)
         files = self._source_files(key, clean)
         available = {src for src, (f, _d) in files.items() if f}
@@ -641,7 +644,7 @@ class Core:
         if row is None:
             raise NotFoundError(f"timeline {tid} not found")
         if len(dumps(doc)) > tl_recipe.MAX_BYTES:
-            raise FansCutError("recipe is over the 2 MB limit")
+            raise AppError("recipe is over the 2 MB limit")
         clean = tl_recipe.validate(doc)
         with self.db.transaction():
             self.db.execute("UPDATE timelines SET title = ?, doc = ?, updated_at = ? WHERE id = ?",
@@ -703,10 +706,10 @@ class Core:
         """Build → nudge: pin one cut point to time t in the user's copy (None = back to
         what sync found). Kept across re-syncs; a saved recipe edit resets the sync."""
         if side not in ("start", "end"):
-            raise FansCutError("side is start or end")
+            raise AppError("side is start or end")
         row = self.db.one("SELECT report FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         if row is None:
-            raise FansCutError("run sync first: POST /api/timelines/{id}/sync")
+            raise AppError("run sync first: POST /api/timelines/{id}/sync")
         report = json.loads(row["report"])
         found = next((b for s in report.get("sources", {}).values()
                       for b in s.get("boundaries", [])
@@ -725,7 +728,7 @@ class Core:
             if other is not None:
                 o = overrides.get(f"{part}:{segment}:{other['side']}", other.get("corrected"))
                 if o is not None and (t >= o if side == "start" else t <= o):
-                    raise FansCutError("a segment's start must stay before its end")
+                    raise AppError("a segment's start must stay before its end")
             overrides[key] = round(float(t), 3)
         self.db.execute("UPDATE timeline_syncs SET report = ? WHERE timeline_id = ?",
                         (dumps(report), tid))
@@ -973,7 +976,7 @@ class Core:
 
         doc, _key, report = self._timeline_ctx(tid)
         if require_sync and not report:
-            raise FansCutError("run sync first: POST /api/timelines/{id}/sync")
+            raise AppError("run sync first: POST /api/timelines/{id}/sync")
         tg.resolve(doc, set(), variant, toggles)  # unknown variant/toggle -> 400 now
         label = tg.variant_label(doc, variant)
         name = f"Render {doc['title']}" + (f" ({label})" if label else "")
@@ -992,7 +995,7 @@ class Core:
         tid = payload["timeline_id"]
         doc, key, report = self._timeline_ctx(tid)
         if not report:
-            raise FansCutError("run sync first: POST /api/timelines/{id}/sync")
+            raise AppError("run sync first: POST /api/timelines/{id}/sync")
         keep = payload.get("keep")
         if keep is None:
             keep = self.cfg.render.keep
@@ -1001,7 +1004,7 @@ class Core:
                   f"{len(episodes_files)} source{'s' if len(episodes_files) != 1 else ''}")
         bad, health = self._files_health([f for f, _d in episodes_files.values() if f])
         if bad:
-            raise FansCutError("library check failed: " + "; ".join(
+            raise AppError("library check failed: " + "; ".join(
                 f"{Path(b['file']).name}: {b['message']} ({b['fix']})" for b in bad))
         corr = tl_render.corrected_map(report)
         skip = self._skip_set(report)
@@ -1197,7 +1200,7 @@ class Core:
         """(Plex URL, server id) for Plex Web links on the user's own server."""
         pc = self.cfg.library.plex
         if not (pc.url and pc.token):
-            raise FansCutError("Plex is not set up: add it in Settings")
+            raise AppError("Plex is not set up: add it in Settings")
         machine = getattr(self, "_plex_machine", None)
         if not machine:
             plex = self.library.plex()
@@ -1237,7 +1240,7 @@ class Core:
         for v in doc.get("variants", []):  # a variant build is "<show> (<label>)"
             names.append(tl_render.with_variant(show, v["label"]))
         if not (self.cfg.library.plex.url and self.cfg.library.plex.token):
-            raise FansCutError("Plex is not set up: add it in Settings")
+            raise AppError("Plex is not set up: add it in Settings")
         for name in names:
             item, _sec = self._plex_find(name)
             if item:
@@ -1420,7 +1423,7 @@ class Core:
     def _frame(self, file: str, t: float, crop: str | None = None) -> Path:
         """One frame at t as a 640 px jpeg; `crop` (w:h:x:y) is drawn on it as a box."""
         if crop is not None and not CROP_RE.match(crop):
-            raise FansCutError("crop must be w:h:x:y in pixels")
+            raise AppError("crop must be w:h:x:y in pixels")
         info = self.prober(file)
         duration = info.get("duration") or 0
         if duration and t >= duration:
@@ -1493,7 +1496,7 @@ class Core:
         if not ep or not ep.file:
             raise NotFoundError(f"{episode_id} has no file in this library")
         if end - start < 2:
-            raise FansCutError("the range must be at least 2 seconds")
+            raise AppError("the range must be at least 2 seconds")
         return self.worker.submit("find_similar", f"Find {episode_id} {start:.0f}s scene",
                                   {"series_key": key, "episode_id": episode_id,
                                    "start": start, "end": end})
@@ -1578,7 +1581,7 @@ class Core:
         try:
             done = apply_rename(proposals, file, to)
         except (ValueError, OSError) as exc:
-            raise FansCutError(str(exc)) from exc
+            raise AppError(str(exc)) from exc
         self.library.refresh()
         return done
 
@@ -1727,7 +1730,7 @@ class Core:
         movie = next((s for s in doc["sources"].values() if s.get("kind") == "movie"), None)
         if movie:
             return f"movie:{movie['tmdb']}"
-        raise FansCutError("no series or movie from this cut is in the library")
+        raise AppError("no series or movie from this cut is in the library")
 
     def _fetch_poster(self, slug: str, url: str, tid: str) -> str:
         from . import community
@@ -1795,7 +1798,7 @@ class Core:
                 if m is None:
                     raise NotFoundError(f"movie {k} not found")
                 if not m.tmdb_id:
-                    raise FansCutError(f"{m.title}: no TMDB id (add {{tmdb-...}} to its folder)")
+                    raise AppError(f"{m.title}: no TMDB id (add {{tmdb-...}} to its folder)")
                 dur = m.duration or (self.prober(m.file).get("duration") if m.file else None)
                 films.append({"tmdb": m.tmdb_id, "title": m.title, "year": m.year,
                               "duration": dur, "edition": self._movie_edition(m)})
@@ -1986,7 +1989,7 @@ class Core:
             first_movie = next((s for s in doc["sources"].values()
                                 if s.get("kind") == "movie"), None)
             if not match and not first_movie:
-                raise FansCutError("no series or movie from this recipe is in the library")
+                raise AppError("no series or movie from this recipe is in the library")
             key = match.key if match else f"movie:{(first_movie or {}).get('tmdb')}"
             tid = self.create_timeline(key, doc)["id"]
             sync = self.submit_timeline_sync(tid)
@@ -1996,7 +1999,7 @@ class Core:
         if kind == "merge":
             name, movies = self._collection_movies(ref)
             if len(movies) < 2:
-                raise FansCutError(f"collection {ref!r} has fewer than two owned movies")
+                raise AppError(f"collection {ref!r} has fewer than two owned movies")
             doc = self._merge_doc(name, movies)
             tid = self.create_timeline(f"movie:{movies[0].tmdb_id}", doc)["id"]
             sync = self.submit_timeline_sync(tid)
@@ -2007,10 +2010,10 @@ class Core:
             name, movies = self._collection_movies(ref)
             keys = [m.plex_key for m in movies if m.plex_key]
             if not keys:
-                raise FansCutError("watch-order playlists need the movies in Plex")
+                raise AppError("watch-order playlists need the movies in Plex")
             plex = self.library.plex()
             if not plex:
-                raise FansCutError("Plex is not configured")
+                raise AppError("Plex is not configured")
             title = f"{name} — watch order"
             pid = plex.create_playlist(title, keys)
             self._remember_plex("playlist", sid, pid, title,

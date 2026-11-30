@@ -1,4 +1,4 @@
-"""FastAPI app: REST under /api, /healthz, docs at /docs, and ui/dist if it has been built."""
+"""FastAPI app: REST under /api, /healthz, docs at /docs, and the built UI if it is present."""
 
 from __future__ import annotations
 
@@ -12,14 +12,13 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from marcarr.common.errors import AppError, ClientError, NotFoundError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__, config, logs, security
 from .config import Config
 from .core import Core
-from .db import Database
-from .errors import ClientError, FansCutError, NotFoundError
 from .routes import (
     auth,
     browse,
@@ -35,14 +34,19 @@ from .routes import (
     timeline,
     webhooks,
 )
+from .schema import Database
 
 log = logging.getLogger("fanscut.server")
 
 def ui_dir() -> Path:
-    """The built UI: FANSCUT_UI_DIR, else ui/dist next to the package."""
-    return Path(
-        os.environ.get("FANSCUT_UI_DIR") or Path(__file__).resolve().parent.parent / "ui" / "dist"
-    )
+    """The built UI: FANSCUT_UI_DIR, files packaged in this install, or ui/dist in a checkout."""
+    env = os.environ.get("FANSCUT_UI_DIR")
+    if env:
+        return Path(env)
+    packaged = Path(__file__).resolve().parent / "ui"
+    if (packaged / "index.html").is_file():
+        return packaged
+    return Path(__file__).resolve().parent.parent / "ui" / "dist"
 
 
 def _autodetect(cfg: Config, path: Path) -> None:
@@ -149,7 +153,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
         if start_worker:
             core.worker.start()
             core.scheduler.start()
-            core.scenes.link.start_worker()  # the embedded Marcarr runs its analysis jobs
+            core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
         yield
         core.scheduler.stop()
@@ -176,8 +180,8 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
     async def _upstream(_r: Request, exc: ClientError) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "code": "upstream"}, status_code=502)
 
-    @app.exception_handler(FansCutError)
-    async def _bad(_r: Request, exc: FansCutError) -> JSONResponse:
+    @app.exception_handler(AppError)
+    async def _bad(_r: Request, exc: AppError) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "code": "bad_request"}, status_code=400)
 
     @app.exception_handler(ValueError)

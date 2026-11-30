@@ -24,9 +24,8 @@ from typing import Any
 from urllib.parse import urlparse, urlsplit
 
 import requests
-
-from .errors import FansCutError
-from .net import read_capped as _read_capped
+from marcarr.common.clients import read_capped as _read_capped
+from marcarr.common.errors import AppError
 
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
                      r"(?:\.git)?/?$")
@@ -39,7 +38,7 @@ TOKEN_HOSTS = {"api.github.com", "raw.githubusercontent.com"}
 KINDS = {"merge", "supercut", "order", "canon", "character", "chronological", "cut"}
 
 
-class CommunityError(FansCutError):
+class CommunityError(AppError):
     pass
 
 

@@ -2,16 +2,17 @@ import threading
 import time
 
 import pytest
+from marcarr.common.errors import JobCancelled, NotFoundError
+from marcarr.common.jobs import JobStore, Worker
 
-from fanscut.errors import JobCancelled, NotFoundError
-from fanscut.jobs import JobStore, Worker
+from fanscut import schema
 
 
 def make(handlers):
-    from fanscut.db import Database
+    from fanscut.schema import Database
 
-    store = JobStore(Database(":memory:"))
-    return store, Worker(store, handlers)
+    store = schema.job_store(Database(":memory:"))
+    return store, schema.worker(store, handlers)
 
 
 def test_job_runs_to_done_with_result_and_progress():
@@ -171,7 +172,7 @@ def test_cancel_check_and_parts():
 
 def test_on_finish_called_with_the_finished_job():
     got = []
-    from fanscut.db import Database
+    from fanscut.schema import Database
 
     store = JobStore(Database(":memory:"))
     worker = Worker(store, {"k": lambda p, c: {"message": "ok"}}, on_finish=got.append)

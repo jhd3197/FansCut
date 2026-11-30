@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from fanscut.core import Core
-from fanscut.db import Database
 from fanscut.library import check, known
 from fanscut.models import Episode, Series
+from fanscut.schema import Database
 
 HDR = {"codec": "hevc", "width": 3836, "height": 1608, "fps": 23.976, "hdr": "HDR10"}
 ENG = [{"codec": "eac3", "language": "eng", "title": ""},

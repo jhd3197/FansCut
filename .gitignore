@@ -37,3 +37,6 @@ ui/playwright-report/
 ui/test-results/
 ui/.e2e-run/
 .coverage
+
+# UI files copied into the package during a release build
+/fanscut/ui/

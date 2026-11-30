@@ -13,14 +13,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
+from marcarr.common.errors import ClientError, NotFoundError
+
 from ..cache import SourceCache
-from ..clients.plex import PlexClient
-from ..clients.radarr import RadarrClient
-from ..clients.sonarr import SonarrClient
 from ..config import Config
-from ..errors import ClientError, NotFoundError
 from ..models import Episode, Movie, Series
-from ..net import apply_proxy
 from . import scan
 from .paths import map_path
 
@@ -87,8 +85,7 @@ class Library:
         if c is None:
             if len(self._clients) > 16:
                 self._clients.clear()
-            c = self._clients[k] = cls(url, secret, timeout=timeout)
-            apply_proxy(c.session, self.cfg.network, url)
+            c = self._clients[k] = cls(url, secret, timeout=timeout, network=self.cfg.network)
         return c
 
     def sonarr(self) -> SonarrClient | None:

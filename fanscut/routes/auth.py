@@ -60,8 +60,9 @@ def regenerate_key(core: CoreDep, request: Request) -> dict[str, str]:
     """A new admin API key; the old one (and any webhook using it) stops working."""
     from pathlib import Path
 
+    from marcarr.common.errors import AppError
+
     from .. import config
-    from ..errors import FansCutError
     from ..security import new_key
 
     server = core.cfg.server
@@ -73,6 +74,6 @@ def regenerate_key(core: CoreDep, request: Request) -> dict[str, str]:
     try:
         config.save(new, path)
     except OSError as exc:
-        raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+        raise AppError(f"could not write {path}: {exc.strerror}") from exc
     core.apply_config(new)
     return {"api_key": new.server.api_key}

@@ -18,11 +18,11 @@ import os
 from typing import Any
 
 import numpy as np
+from marcarr.common.db import Database
+from marcarr.common.errors import AppError
 from numpy.lib.stride_tricks import sliding_window_view
 
 from ..config import FFmpegCfg, FingerprintCfg
-from ..db import Database
-from ..errors import FansCutError
 from ..fingerprint.audio import features
 from ..render import ffmpeg
 
@@ -56,7 +56,7 @@ def decode_bits(s: str, cols: int) -> np.ndarray:
     bits = np.unpackbits(np.frombuffer(raw, dtype=np.uint8))
     bits = bits[:bits.size - bits.size % cols]  # drop packbits' zero padding
     if bits.size == 0:
-        raise FansCutError(f"anchor {s[:3]}… decodes to nothing")
+        raise AppError(f"anchor {s[:3]}… decodes to nothing")
     return bits.reshape(-1, cols)
 
 
@@ -214,7 +214,7 @@ def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
     if found is None and widen:
         try:
             total = float(ffmpeg.probe(ff, path).get("duration") or 0.0)
-        except FansCutError:
+        except AppError:
             total = 0.0
         if total > duration:
             found = try_window(0.0, total)

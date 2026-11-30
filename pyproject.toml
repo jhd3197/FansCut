@@ -19,13 +19,15 @@ dependencies = [
     "numpy>=1.26",
     "prompture[media]>=1.19.2",
     "pillow>=10.1",
-    # Scene analysis (shots, subtitles, scenes, faces, tags) runs in an embedded Marcarr.
-    "marcarr @ https://github.com/jhd3197/marcarr/archive/refs/heads/main.tar.gz",
+    # Shared DB, jobs, config, Plex/*arr clients (marcarr.common), the Marcarr facade
+    # (marcarr.api) and its HTTP client. Plain marcarr is enough at runtime: FansCut
+    # talks to a running Marcarr over HTTP (marcarr.client). The [analysis] extra is
+    # only for scene tests (see dev below).
+    "marcarr>=0.3,<0.4",
 ]
 
 [project.optional-dependencies]
 mcp = ["prompture[mcp]>=1.19.1"]  # `fanscut mcp`: let an AI client tag scenes
-faces = ["opencv-python-headless>=4.8"]  # who is on screen (Marcarr's faces step)
 dev = [
     "pytest>=8",
     "pytest-cov>=5",
@@ -37,6 +39,8 @@ dev = [
     "types-requests>=2.31",
     "types-PyYAML>=6",
     "setuptools>=68",  # tests/test_packaging.py
+    # the scene tests start a real Marcarr in-process and use api.label (needs numpy)
+    "marcarr[analysis]>=0.3,<0.4",
 ]
 docs = [
     "mkdocs-material>=9.5",
@@ -53,14 +57,16 @@ Issues = "https://github.com/jhd3197/FansCut/issues"
 include = ["fanscut", "fanscut.*"]
 
 [tool.setuptools.package-data]
-fanscut = ["assets/fonts/*.ttf", "assets/fonts/OFL.txt"]
+fanscut = ["assets/fonts/*.ttf", "assets/fonts/OFL.txt", "ui/**/*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "fanscut.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
 
 [tool.coverage.run]
 source = ["fanscut"]

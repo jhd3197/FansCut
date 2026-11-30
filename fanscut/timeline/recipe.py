@@ -22,7 +22,8 @@ import math
 import re
 from typing import Any
 
-from ..errors import FansCutError
+from marcarr.common.errors import AppError
+
 from . import effects
 
 SCHEMA = 2
@@ -44,7 +45,7 @@ MAX_VARIANTS = 20
 TOLERANCE = 5.0  # a cut may point up to this far past the stated duration
 
 
-class TimelineError(FansCutError):
+class TimelineError(AppError):
     pass
 
 

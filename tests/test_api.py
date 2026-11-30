@@ -53,7 +53,7 @@ def test_unknown_series_is_404(client):
 # -- settings ------------------------------------------------------------------
 def test_settings_masked_saved_and_applied(client, tmp_path):
     shown = client.get("/api/settings").json()
-    assert shown["library"]["sonarr"]["api_key"] == "***"
+    assert shown["library"]["sonarr"]["api_key"] == "••••"
     shown["cut"]["pad"] = 2.5
     r = client.put("/api/settings", json=shown)
     assert r.status_code == 200 and r.json()["cut"]["pad"] == 2.5
@@ -74,6 +74,35 @@ def test_connection_tests(client, tmp_path):
     assert not client.post("/api/settings/test/folder", json={"path": str(tmp_path / "no")}).json()["ok"]
     assert client.post("/api/settings/test/nope").status_code == 400
 
+
+
+MARCARR = "http://marcarr.test:7470"
+
+
+def test_marcarr_connection_test(client, sonarr_mock):
+    """The settings page's Test button for Marcarr: the draft URL, the saved key."""
+    cfg = core_of(client).cfg
+    cfg.marcarr.url, cfg.marcarr.api_key = MARCARR, "mk_saved"
+    sonarr_mock.add(responses.GET, f"{MARCARR}/api/v1/status", json={"version": "0.3.0"})
+    r = client.post("/api/settings/test/marcarr", json={"api_key": "••••"}).json()
+    assert r == {"ok": True, "message": "Marcarr 0.3.0"}
+    sent = [c.request for c in sonarr_mock.calls if c.request.url.startswith(MARCARR)][-1]
+    assert sent.headers.get("X-Api-Key") == "mk_saved" or "mk_saved" in sent.headers.get(
+        "Authorization", "")
+    # a new address needs the key typed again, so the saved one never leaves
+    moved = client.post("/api/settings/test/marcarr",
+                        json={"url": "http://elsewhere.test:7470", "api_key": ""}).json()
+    assert moved["ok"] is False and "enter the key again" in moved["message"]
+    sonarr_mock.add(responses.GET, "http://down.test:7470/api/v1/status", status=401,
+                    json={"detail": "wrong key"})
+    bad = client.post("/api/settings/test/marcarr",
+                      json={"url": "http://down.test:7470", "api_key": "typed"}).json()
+    assert bad["ok"] is False and "401" in bad["message"]
+
+
+def test_marcarr_status_for_settings(client):
+    st = client.get("/api/settings/marcarr").json()
+    assert st["state"] == "off" and st["modules"] == {}
 
 # -- library -------------------------------------------------------------------
 def test_library_list_search_and_match_status(client):
@@ -394,6 +423,32 @@ def test_no_ui_dir_means_no_root_route(app_cfg, tmp_path, monkeypatch, sonarr_mo
     monkeypatch.setenv("FANSCUT_UI_DIR", str(tmp_path / "missing"))
     with TestClient(create_app(app_cfg, tmp_path / "c.yaml", start_worker=False)) as c:
         assert c.get("/").status_code == 404
+
+
+def test_ui_dir_uses_files_packaged_in_the_install(tmp_path, monkeypatch):
+    from fanscut import server
+
+    monkeypatch.delenv("FANSCUT_UI_DIR", raising=False)
+    packaged = tmp_path / "fanscut" / "ui"
+    packaged.mkdir(parents=True)
+    (packaged / "index.html").write_text('<div id="root"></div>', encoding="utf-8")
+    monkeypatch.setattr(server, "__file__", str(tmp_path / "fanscut" / "server.py"))
+    assert server.ui_dir() == packaged
+
+
+def test_serves_packaged_ui_when_ui_dir_env_is_unset(app_cfg, tmp_path, monkeypatch, sonarr_mock):
+    from fastapi.testclient import TestClient
+
+    from fanscut import server
+    from fanscut.server import create_app
+
+    monkeypatch.delenv("FANSCUT_UI_DIR", raising=False)
+    packaged = tmp_path / "fanscut" / "ui"
+    packaged.mkdir(parents=True)
+    (packaged / "index.html").write_text('<div id="root"></div>', encoding="utf-8")
+    monkeypatch.setattr(server, "__file__", str(tmp_path / "fanscut" / "server.py"))
+    with TestClient(create_app(app_cfg, tmp_path / "c.yaml", start_worker=False)) as c:
+        assert 'id="root"' in c.get("/").text
 
 
 # -- built UI ------------------------------------------------------------------

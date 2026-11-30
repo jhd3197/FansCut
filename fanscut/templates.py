@@ -17,7 +17,7 @@ import json
 import re
 from typing import Any
 
-from .errors import FansCutError
+from marcarr.common.errors import AppError
 
 TEMPLATES = [
     {"id": "trilogy-merge", "label": "Trilogy merge", "kind": "merge", "needs": "movies",
@@ -38,7 +38,7 @@ SLUG_RE = re.compile(r"[^a-z0-9]+")
 def get(tid: str) -> dict[str, Any]:
     t = next((t for t in TEMPLATES if t["id"] == tid), None)
     if t is None:
-        raise FansCutError(f"unknown template {tid!r}")
+        raise AppError(f"unknown template {tid!r}")
     return t
 
 
@@ -65,13 +65,13 @@ def movie_doc(template: dict[str, Any], title: str, films: list[dict[str, Any]],
               author: str = "") -> dict[str, Any]:
     """films: [{tmdb, title, year, duration, edition?}] in the chosen order."""
     if len(films) < (2 if template["id"] == "trilogy-merge" else 1):
-        raise FansCutError("pick at least two films" if template["id"] == "trilogy-merge"
+        raise AppError("pick at least two films" if template["id"] == "trilogy-merge"
                            else "pick at least one film")
     used: set[str] = set()
     sources, segs, parts = {}, [], []
     for f in films:
         if not f.get("duration"):
-            raise FansCutError(f"{f['title']}: no runtime known (is the file on disk?)")
+            raise AppError(f"{f['title']}: no runtime known (is the file on disk?)")
         key = alias(f["title"], used)
         src: dict[str, Any] = {"kind": "movie", "tmdb": f["tmdb"], "note": f["title"],
                                "duration": round(float(f["duration"]), 3)}
@@ -101,7 +101,7 @@ def series_doc(template: dict[str, Any], title: str, series: dict[str, Any],
     if template["id"] == "canon":
         keep = [e for e in keep if e.get("label") in ("canon", "mixed")]
     if not keep:
-        raise FansCutError("no episodes with a known runtime"
+        raise AppError("no episodes with a known runtime"
                            + (" and a canon/mixed label (match the show first)"
                               if template["id"] == "canon" else ""))
     sources = {e["id"]: {"duration": round(float(e["duration"]), 3),

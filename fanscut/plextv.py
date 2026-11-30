@@ -14,9 +14,9 @@ from typing import Any
 from urllib.parse import urlencode
 
 import requests
+from marcarr.common.errors import ClientError
 
 from . import __version__
-from .errors import ClientError
 
 API = "https://plex.tv/api/v2"
 PRODUCT = "FansCut"

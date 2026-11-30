@@ -35,9 +35,8 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlsplit
 
 import requests
-
-from .errors import ClientError
-from .net import read_capped
+from marcarr.common.clients import read_capped
+from marcarr.common.errors import ClientError
 
 if TYPE_CHECKING:
     from .library.service import Library

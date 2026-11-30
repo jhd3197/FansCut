@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+from marcarr.common.errors import AppError
 from pydantic import BaseModel
 
 from .. import config, plextv
-from ..errors import FansCutError
 from ..security import rate_limit
 from . import CoreDep
 
@@ -34,7 +34,7 @@ def check_pin(core: CoreDep, pin_id: int, body: PinCheck, request: Request) -> d
     if not token:
         return {"done": False}
     if "library.plex.token" in config.env_locked():
-        raise FansCutError("the Plex token is set by FANSCUT_PLEX_TOKEN; change it there")
+        raise AppError("the Plex token is set by FANSCUT_PLEX_TOKEN; change it there")
     found = plextv.servers(cid, token, core.session)
     url = body.url or core.cfg.library.plex.url or next(
         (u for s in found if s["owned"] for u in s["urls"]), "")
@@ -46,6 +46,6 @@ def check_pin(core: CoreDep, pin_id: int, body: PinCheck, request: Request) -> d
     try:
         config.save(new, path)
     except OSError as exc:
-        raise FansCutError(f"could not write {path}: {exc.strerror}") from exc
+        raise AppError(f"could not write {path}: {exc.strerror}") from exc
     core.apply_config(new)
     return {"done": True, "servers": found, "url": url}
