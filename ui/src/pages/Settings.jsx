@@ -57,6 +57,18 @@ const WEIGHTS = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['color', '
 const opts = (xs) => xs.map((x) => ({ value: x, label: x }));
 const SERVICE = { plex: 'Plex', radarr: 'Radarr', sonarr: 'Sonarr' };
 
+/** How long the process has been running, for AboutPanel's Uptime row. */
+function formatUptime(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h} h ${rem} min` : `${h} h`;
+}
+
+
 export function Settings() {
   const loaded = useApi('/settings');
   const status = useApi('/status', { quiet: true });
@@ -239,7 +251,7 @@ export function Settings() {
   );
 
   return (
-    <div className="page fcs-page msk-theme-dark">
+    <div className="page fcs-page">
       <SettingsShell sections={SECTIONS} active={active} onSelect={pick} dirty={dirty} saving={saving}
         onSave={save} onDiscard={onDiscard} restartRequired={restartRequired}
         error={saveError}>
@@ -494,9 +506,9 @@ export function Settings() {
         {active === 'about' && (
           <AboutPanel
             version={st ? `${st.version}${st.commit ? ` (${st.commit})` : ''}` : '…'}
-            versionHint={st
-              ? `This is the version that’s running. Up for ${Math.round(st.uptime_seconds / 60)} min.`
-              : 'This is the version that’s running.'}
+            versionHint="This is the version that’s running."
+            uptime={st ? formatUptime(st.uptime_seconds) : undefined}
+            uptimeHint="How long this process has been running."
             updates={updates.state ? (
               <span role="status" className="msk-status" style={{ color: updates.state.ok === false ? 'var(--bad)' : undefined }}>
                 {updates.state.text}

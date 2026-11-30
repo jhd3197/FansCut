@@ -364,9 +364,9 @@ jsonschema-specifications==2025.9.1 \
     --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe \
     --hash=sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d
     # via jsonschema
-marcarr==0.3.4 \
-    --hash=sha256:22926c235c2b5cde28dd0e7a8da2ff0bb6dc93789fb0a30bd667c0f622b7664b \
-    --hash=sha256:639cae34a13cdf9bae18b144ebe8fbd2d99404abf3e8eca280736ac87fb23680
+marcarr==0.3.6 \
+    --hash=sha256:09c575f89373ab164c56454690a9c2a723d7ca81d140cc206eeec3a27a30795c \
+    --hash=sha256:5f5f3eb84aaf88c07708d0b7b3005e34d5fcb7091310efdc55af10d9d329a96a
     # via -r requirements.txt
 numpy==2.4.6 ; python_full_version < '3.12' \
     --hash=sha256:001fbb8e08d942dd57599e781f2472269ee7f2755fae407b4f67b2f0b17da3f1 \

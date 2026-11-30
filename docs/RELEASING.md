@@ -81,7 +81,7 @@ you.
 ## How the workflow is wired
 
 `.github/workflows/release.yml` calls
-`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.4`.
+`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6`.
 `pipeline_ref` is omitted so it defaults to that same tag.
 
 A tagged `vX.Y.Z` release publishes GHCR as `latest`, `X.Y.Z`, `X.Y`, and
