@@ -75,6 +75,35 @@ def test_connection_tests(client, tmp_path):
     assert client.post("/api/settings/test/nope").status_code == 400
 
 
+
+MARCARR = "http://marcarr.test:7470"
+
+
+def test_marcarr_connection_test(client, sonarr_mock):
+    """The settings page's Test button for Marcarr: the draft URL, the saved key."""
+    cfg = core_of(client).cfg
+    cfg.marcarr.url, cfg.marcarr.api_key = MARCARR, "mk_saved"
+    sonarr_mock.add(responses.GET, f"{MARCARR}/api/v1/status", json={"version": "0.3.0"})
+    r = client.post("/api/settings/test/marcarr", json={"api_key": "••••"}).json()
+    assert r == {"ok": True, "message": "Marcarr 0.3.0"}
+    sent = [c.request for c in sonarr_mock.calls if c.request.url.startswith(MARCARR)][-1]
+    assert sent.headers.get("X-Api-Key") == "mk_saved" or "mk_saved" in sent.headers.get(
+        "Authorization", "")
+    # a new address needs the key typed again, so the saved one never leaves
+    moved = client.post("/api/settings/test/marcarr",
+                        json={"url": "http://elsewhere.test:7470", "api_key": ""}).json()
+    assert moved["ok"] is False and "enter the key again" in moved["message"]
+    sonarr_mock.add(responses.GET, "http://down.test:7470/api/v1/status", status=401,
+                    json={"detail": "wrong key"})
+    bad = client.post("/api/settings/test/marcarr",
+                      json={"url": "http://down.test:7470", "api_key": "typed"}).json()
+    assert bad["ok"] is False and "401" in bad["message"]
+
+
+def test_marcarr_status_for_settings(client):
+    st = client.get("/api/settings/marcarr").json()
+    assert st["state"] == "off" and st["modules"] == {}
+
 # -- library -------------------------------------------------------------------
 def test_library_list_search_and_match_status(client):
     body = client.get("/api/library/series").json()

@@ -95,7 +95,7 @@ export function LibraryPage() {
       {loading && !data && <SkeletonTiles n={12} />}
 
       {noSources && (
-        <Empty>No library source is set up yet. Add Sonarr, Radarr, Plex or a media folder in <Link to="/settings">Settings</Link>.</Empty>
+        <Empty>No library source is set up yet. Add Sonarr, Radarr, Plex or a media folder in <Link to="/settings?section=sources">Settings</Link>.</Empty>
       )}
       {data && !noSources && nothing && !errors.length && (
         <Empty>{needle ? 'Nothing in your library matches that search.' : 'Your sources answered, but no shows or movies were found.'}</Empty>
