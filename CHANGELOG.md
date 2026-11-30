@@ -8,6 +8,7 @@ Updates, Data folder, Logs, Links / Support), `UnsavedChangesDialog` instead of
 `relatedKey` and `aria-label`s, env-locked Marcarr fields, and PathField Test
 on media folders. Programmatic `navigate()` is guarded with `wrapNavigate`.
 
+The Docker/runtime lock (`requirements.lock`) now pins `marcarr==0.3.4`.
 The release workflow is pinned to Marcarr `v0.3.4`. Pushes to `dev` still
 publish only the GHCR `:dev` image (plus `:{next}.devN` and `sha-<full SHA>`).
 A `workflow_dispatch` dry run can set `simulate_dev_push` to exercise that
