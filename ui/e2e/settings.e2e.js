@@ -6,10 +6,9 @@ const SECTIONS = [
   ['general', 'General'], ['access', 'Access'], ['marcarr', 'Marcarr'], ['sources', 'Sources'], ['ai', 'AI'],
   ['tags', 'Tags'], ['output', 'Output'], ['plex-out', 'Add to Plex'], ['render', 'Rendering'], ['cut', 'Cut defaults'],
   ['markers', 'Markers'], ['posters', 'Posters'], ['auto', 'Automation'], ['data', 'Filler data'],
-  ['system', 'Caches & network'], ['notify', 'Notifications'], ['backup', 'Backup and About'],
+  ['system', 'Caches & network'], ['notify', 'Notifications'], ['backup', 'Backup'],
+  ['about', 'About'],
 ];
-// the heading inside each section (Backup and About shows Backup, then About)
-const HEADING = { backup: 'Backup' };
 
 test('settings renders every section', async ({ page }) => {
   await page.goto('/settings');
@@ -19,7 +18,7 @@ test('settings renders every section', async ({ page }) => {
     await nav.getByRole('button', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`[?&]section=${id}(&|$)`));
     await expect(nav.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('heading', { level: 2, name: HEADING[id] || label, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: label, exact: true })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
   await expect(page.getByText('All changes saved')).toBeVisible();
@@ -62,7 +61,13 @@ test('secrets show as dots and Marcarr lists its status', async ({ page }) => {
   const section = page.getByRole('region', { name: 'Marcarr' });
   await expect(section.getByLabel('URL')).toBeVisible();
   await expect(section.getByText(/Not set|••••/).first()).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Test', exact: true })).toBeVisible();
   await expect(section.getByText(/Not registering|Registering|Registered|Marcarr/).first()).toBeVisible();
+  // Set (empty) or Change (already stored). Clear is shown when a secret is set.
+  await expect(section.getByRole('button', { name: /^(Change|Set)$/ }).first()).toBeVisible();
+  if (await section.getByRole('button', { name: 'Change' }).count()) {
+    await expect(section.getByRole('button', { name: 'Clear', exact: true }).first()).toBeVisible();
+  }
   // an old #hash link still opens its section
   await page.goto('/settings#ai');
   await expect(page.getByRole('heading', { level: 2, name: 'AI', exact: true })).toBeVisible();

@@ -33,9 +33,10 @@ from this repository (the Main Promotion check enforces that).
 5. Merge `main` back into `dev` with a regular PR, then set `__version__` on
    `dev` to the next `.dev0` (for example `0.1.7.dev0`).
 
-A push to `dev` still publishes `ghcr.io/jhd3197/fanscut:dev` and a
-`:{next}.devN` tag (see `publish_dev_images` below). It does not create a
-GitHub release.
+A push to `dev` still publishes `ghcr.io/jhd3197/fanscut:dev`, a
+`:{next}.devN` tag, and `sha-<full 40-char commit SHA>` (see
+`publish_dev_images` below). With `dev_docker_only`, that run builds only the
+image: it skips the standalone matrix and does not create a GitHub release.
 
 0.1.5 and earlier were cut the old way: a merge into `main` auto-bumped the
 patch version and created the GitHub release. From the first release that
@@ -73,18 +74,20 @@ you.
 ## How the workflow is wired
 
 `.github/workflows/release.yml` calls
-`jhd3197/marcarr/.github/workflows/release-reusable.yml`. Until Marcarr
-`v0.3.3` is tagged, `uses:` is pinned to
-`3e1148581f0f06c53ace6d9cec7fc7e21d8f866a`. `pipeline_ref` is omitted so it
-defaults to that same SHA. Bump `uses:` to `v0.3.3` once that tag exists.
+`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.3`.
+`pipeline_ref` is omitted so it defaults to that same tag.
+
+A tagged `vX.Y.Z` release publishes GHCR as `latest`, `X.Y.Z`, `X.Y`, and
+`sha-<full 40-char commit SHA>`.
 
 FansCut-specific inputs:
 
 - `health_path: /healthz`
 - `publish_pypi: false`
 - `publish_ghcr: true`
-- `publish_dev_images: true` and `dev_branch: dev` (a push to `dev` publishes
-  `:dev` and `:{next}.devN`; skipped on a dry run)
+- `publish_dev_images: true`, `dev_branch: dev`, and `dev_docker_only: true`
+  (a push to `dev` publishes `:dev`, `:{next}.devN`, and `sha-<full SHA>`
+  only; skipped on a dry run)
 - `extras: ""` (the wheel has no `all` extra)
 - `ui_path: ui` and `ui_dir: fanscut/ui`
 - `default_port: "6464"`

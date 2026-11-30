@@ -41,7 +41,7 @@ def needs(cfg: Config) -> list[str]:
     return [*out, "cast", "faces", "tags"]
 
 
-def refusal(exc: Exception) -> str:
+def refusal(exc: BaseException) -> str:
     """Why registering failed, in words for the person who set FansCut up."""
     if isinstance(exc, APIError):
         if exc.status is None:
@@ -58,7 +58,7 @@ def refusal(exc: Exception) -> str:
     return f"{exc.__class__.__name__}: {exc}"
 
 
-def refused(exc: Exception | None) -> bool:
+def refused(exc: BaseException | None) -> bool:
     """Marcarr answered and said no (as opposed to not answering): a setting to fix.
     A 404 is a Marcarr older than the app registry: nothing to fix, FansCut works with it."""
     return (isinstance(exc, APIError) and exc.status is not None and exc.status < 500
