@@ -161,7 +161,7 @@ function Renders({ act, busy }) {
           Clean up expired
         </button>
       </div>
-      <p className="muted tiny" style={{ margin: 0 }}>Files without “keep” are deleted after the retention days in <Link to="/settings">Settings</Link>.</p>
+      <p className="muted tiny" style={{ margin: 0 }}>Files without “keep” are deleted after the retention days in <Link to="/settings?section=output">Settings</Link>.</p>
       <ErrorBox error={error} onRetry={reload} />
       {data && renders.length === 0 && <Empty>No rendered files.</Empty>}
       {renders.length > 0 && (

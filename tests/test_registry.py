@@ -66,7 +66,9 @@ def test_fanscut_registers_what_it_needs(reg):
     # Marcarr says per module whether it runs: tags wait for its owner's OK
     assert st["modules"]["scenes"]["enabled"] is True
     assert st["modules"]["tags"] == {"enabled": False, "state": "needs_approval", "status": "available",
-                                     "detail": "Needs your OK: requested by fanscut"}
+                                     "detail": "Needs your OK: requested by fanscut",
+                                     "effective": "needs_approval",
+                                     "reason": "Needs your OK: requested by fanscut"}
     assert st["error"] == "" and st["refused"] is False
     assert "signals" in needs(_with(reg.cfg, signals=True))
 
@@ -231,3 +233,16 @@ def test_the_server_starts_and_stops_with_marcarr_unreachable(tmp_path, cfg, mon
         assert started.wait(5)
         assert c.get("/api/doctor").json()["checks"][-1]["name"] == "marcarr"
     assert time.monotonic() - t0 < 10
+
+
+@responses.activate
+def test_status_carries_marcarr_effective_state(reg):
+    """Marcarr 0.3 says when a module that is on runs degraded; Settings shows it."""
+    responses.add(responses.POST, REGISTER, json=_reply(scenes={
+        "status": "available", "enabled": True, "state": "on", "detail": "On in Settings",
+        "effective": "degraded", "reason": "Runs without subtitles"}))
+    reg.start()
+    st = _wait(reg, "registered")
+    assert st["modules"]["scenes"]["effective"] == "degraded"
+    assert st["modules"]["scenes"]["reason"] == "Runs without subtitles"
+    assert st["modules"]["shots"]["effective"] == "on"

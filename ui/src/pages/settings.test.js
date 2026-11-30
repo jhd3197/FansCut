@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { sectionFromSearch } from '@marcarr/settings-kit';
 import { setPath, tagName, toggleIn } from './Settings.jsx';
+import {
+  SECTIONS, moduleRows, pickSection, registrationText, saveBody, settingsOf,
+} from './settings/model.js';
 
 describe('settings helpers', () => {
   it('shows tag names, never the fc: id', () => {
@@ -19,5 +23,72 @@ describe('settings helpers', () => {
     expect(next.posters.weights).toEqual({ exposure: 30, detail: 45 });
     expect(next.posters.layout).toBe('frame');
     expect(cfg.posters.weights.detail).toBe(20);
+  });
+});
+
+describe('sections (docs/SETTINGS-SPEC.md)', () => {
+  it('puts the shared sections first and Backup and About last', () => {
+    const ids = SECTIONS.map((s) => s.id);
+    expect(ids.slice(0, 6)).toEqual(['general', 'access', 'marcarr', 'sources', 'ai', 'tags']);
+    expect(ids.slice(-2)).toEqual(['notify', 'backup']);
+    expect(SECTIONS.at(-1).label).toBe('Backup and About');
+    expect(ids.indexOf('system')).toBeLessThan(ids.indexOf('notify'));
+  });
+
+  it('reads ?section=, ?tab=, an old #hash and aliases', () => {
+    expect(pickSection('?section=render', '', sectionFromSearch)).toBe('render');
+    expect(pickSection('?tab=posters', '', sectionFromSearch)).toBe('posters');
+    expect(pickSection('', '#ai', sectionFromSearch)).toBe('ai');
+    expect(pickSection('?section=about', '', sectionFromSearch)).toBe('backup');
+    expect(pickSection('?section=nope', '', sectionFromSearch)).toBe('general');
+    expect(pickSection('', '', sectionFromSearch)).toBe('general');
+  });
+});
+
+describe('saving', () => {
+  const saved = { ai: { model: 'a', api_key: '••••' }, library: { plex: { url: 'u', token: '••••' }, path_mappings: [] },
+    env_locked: [] };
+
+  it('sends only the changed sections, keeping secrets that were opened but left empty', () => {
+    const draft = { ...saved, ai: { model: 'b', api_key: '' }, env_locked: ['x'] };
+    expect(saveBody(['ai', 'env_locked'], draft, saved)).toEqual({ ai: { model: 'b', api_key: '••••' } });
+  });
+
+  it('sends a typed secret and keeps an unset one empty', () => {
+    const draft = { ...saved, library: { plex: { url: 'v', token: 'new' }, path_mappings: [{ remote: '/a', local: '/b' }] } };
+    expect(saveBody(['library'], draft, saved).library).toEqual({ plex: { url: 'v', token: 'new' }, path_mappings: [{ remote: '/a', local: '/b' }] });
+    expect(saveBody(['ai'], { ai: { api_key: '' } }, { ai: { api_key: '' } })).toEqual({ ai: { api_key: '' } });
+  });
+
+  it('drops the restart extras from a reply', () => {
+    expect(settingsOf({ ai: {}, restart_required: true, restart_fields: ['server.port'] })).toEqual({ ai: {} });
+  });
+});
+
+describe('Marcarr status', () => {
+  it('maps Marcarr module states to the kit pills', () => {
+    const rows = moduleRows({ modules: {
+      shots: { enabled: true, state: 'on', effective: 'on', reason: '' },
+      scenes: { enabled: true, state: 'on', effective: 'degraded', reason: 'Runs without subtitles' },
+      tags: { enabled: false, state: 'needs_approval', detail: '' },
+      faces: { enabled: false, state: 'forced_off', effective: 'forced_off', reason: 'Turned off in Settings' },
+      cast: { enabled: false, state: 'unavailable', detail: 'Needs Plex' },
+      signals: { enabled: false, state: 'off' },
+    } });
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.status]))).toEqual({
+      shots: 'on', scenes: 'degraded', tags: 'off', faces: 'blocked', cast: 'blocked', signals: 'off',
+    });
+    expect(rows.find((r) => r.name === 'tags').reason).toMatch(/approval/);
+    expect(rows.find((r) => r.name === 'cast').reason).toBe('Needs Plex');
+    expect(moduleRows(null)).toEqual([]);
+  });
+
+  it('describes the registration', () => {
+    expect(registrationText(null)).toMatch(/Checking/);
+    expect(registrationText({ state: 'registered' })).toMatch(/Registered/);
+    expect(registrationText({ state: 'pending' })).toMatch(/Registering/);
+    expect(registrationText({ state: 'failed', error: 'refused' })).toBe('refused');
+    expect(registrationText({ state: 'failed', error: '' })).toMatch(/did not accept/);
+    expect(registrationText({ state: 'off' })).toMatch(/Not registering/);
   });
 });

@@ -191,5 +191,7 @@ class Registry:
         out["error"] = refusal(err) if err is not None else ""
         out["refused"] = refused(err)
         out["modules"] = {k: {"enabled": bool(v.enabled), "state": v.state, "detail": v.detail,
-                              "status": v.status} for k, v in h.reply.modules.items()}
+                              "status": v.status, "effective": v.effective or v.state,
+                              "reason": v.reason or v.detail}
+                          for k, v in h.reply.modules.items()}
         return out

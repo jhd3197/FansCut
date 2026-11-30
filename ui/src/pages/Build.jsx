@@ -419,7 +419,7 @@ export function Build() {
               <li style={{ display: 'flex', gap: 10 }}><span className="c-ready" style={{ width: 56 }}>On</span><span>Reuse parts already built with the same cut points</span></li>
               <li style={{ display: 'flex', gap: 10 }}>
                 <span className={settings.data.ffmpeg?.nvenc ? 'c-ready' : 'c-accent'} style={{ width: 56 }}>{settings.data.ffmpeg?.nvenc ? 'On' : 'Off'}</span>
-                <span>GPU encoder (NVENC){settings.data.ffmpeg?.nvenc ? '' : <> · <Link to="/settings">Turn on</Link></>}</span>
+                <span>GPU encoder (NVENC){settings.data.ffmpeg?.nvenc ? '' : <> · <Link to="/settings?section=render">Turn on</Link></>}</span>
               </li>
             </ul>
           </div>
