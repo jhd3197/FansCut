@@ -103,6 +103,8 @@ class SceneStore:
         d["tags"] = json.loads(d["tags"])
         d["people"] = json.loads(d["people"])
         d["evidence"] = json.loads(d.get("evidence") or "[]")
+        # leftover local cut tags predate found_by; Marcarr-sourced rows carry it in _row()
+        d["found_by"] = d.get("found_by") or ""
         return d
 
     def add_tag(

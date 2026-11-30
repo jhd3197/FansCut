@@ -128,6 +128,7 @@ def test_store_round_trip(db):
     a = s.add_tag("radarr:1", 671, 10, 40, ["fc:filler"], [], "a detour", source="ai:x")
     s.add_tag("radarr:1", 671, 100, 120, ["fc:recap"], [], status="accepted")
     assert a["status"] == "proposed" and a["tags"] == ["fc:filler"]
+    assert a["found_by"] == ""  # leftover local rows have no tags-step provenance
     assert [t["start"] for t in s.tags(["radarr:1"], "fc:Filler")] == [10]
     assert s.overlapping("radarr:1", 30, 60, "fc:filler")["id"] == a["id"]
     assert s.overlapping("radarr:1", 50, 60, "fc:filler") is None
@@ -157,6 +158,35 @@ def test_tidy_accepts_sure_ai_moments_and_merges_twins(db):
 
 
 # -- the link to Marcarr -----------------------------------------------------------
+def test_marcarr_tag_row_keeps_found_by():
+    """found_by is passed through when Marcarr sends it, and is empty otherwise."""
+    from types import SimpleNamespace
+
+    from fanscut.scenes.service import SceneService
+
+    film = SimpleNamespace(key="radarr:1", tmdb_id=671)
+    raw = {
+        "id": "abc123",
+        "start": 1.0,
+        "end": 5.0,
+        "tag": "christmas",
+        "people": [],
+        "summary": "",
+        "source": "ai",
+        "source_detail": "ai:x",
+        "status": "proposed",
+        "confidence": 0.8,
+        "evidence": {"seen": ["Christmas tree"]},
+        "found_by": "hear-hit",
+        "created_at": "t",
+        "updated_at": "t",
+    }
+    row = SceneService._row(SceneService, raw, film, {})
+    assert row["found_by"] == "hear-hit" and row["tags"] == ["christmas"]
+    raw.pop("found_by")
+    assert SceneService._row(SceneService, raw, film, {})["found_by"] == ""
+
+
 def test_films_become_marcarr_titles():
     assert link.title_id(SimpleNamespace(key="radarr:1", tmdb_id=671)) == "movie:tmdb:671"
     assert link.title_id(SimpleNamespace(key="foldermovie:Inception (2010)", tmdb_id=None)) == \

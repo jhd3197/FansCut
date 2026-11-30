@@ -18,6 +18,7 @@ import {
   ClipVideo, clipUrl, clipWindows, namedFaces, q, sceneFrameUrl, segmentEditUrl, shownTags,
   tagLabel, useFacesAt, useTagNames, visibleRows,
 } from '../components/ScenePlayer.jsx';
+import { foundByLabel } from '../components/TagChip.jsx';
 import './Scenes.css';
 
 export { segmentEditUrl };
@@ -92,6 +93,7 @@ export function buildScenes(rows) {
       name: anchor.summary || rs.find((x) => x.summary)?.summary || '',
       tags, ai: uniq(proposed.flatMap(shownTags)).filter((g) => !tags.includes(g)),
       people, evidence: uniq(rs.flatMap((x) => x.evidence || [])),
+      foundBy: uniq(rs.map((x) => x.found_by).filter(Boolean)),
       ids: rs.flatMap((x) => [x.id, ...(x.dups || [])]),
     };
   }).sort((a, b) => a.start - b.start || a.end - b.end);
@@ -867,7 +869,7 @@ export function ScenesPage() {
                         <div className="tags-row sx-tags">{scene.ai.map((g) => <AiTag key={g} name={tagLabel(names, g)} />)}</div>
                       </div>
                     )}
-                    {(scene.evidence.length > 0 || scene.people.length > 0) && (
+                    {(scene.evidence.length > 0 || scene.people.length > 0 || scene.foundBy.length > 0) && (
                       <div className="sx-found">
                         {scene.people.length > 0 && (
                           <div className="tags-row">
@@ -879,6 +881,9 @@ export function ScenesPage() {
                           </div>
                         )}
                         {scene.evidence.length > 0 && <span className="tiny muted">Seen: {scene.evidence.join(', ')}</span>}
+                        {scene.foundBy.length > 0 && (
+                          <span className="tiny muted">Found by: {scene.foundBy.map(foundByLabel).join(', ')}</span>
+                        )}
                       </div>
                     )}
                     <div className="sx-acts">
