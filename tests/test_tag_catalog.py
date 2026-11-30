@@ -83,3 +83,20 @@ def test_snow_and_rain_are_weather_cues_of_themselves() -> None:
     assert "snow" in snow_see
     assert "rain" in rain_see
     assert "snow" in snow_hear
+
+
+def test_installed_marcarr_catalog_matches_docs() -> None:
+    """The installed Marcarr (0.3.6+, with #77) ships the same content-tag cues."""
+    import marcarr
+    from marcarr import api
+
+    ver = tuple(int(x) for x in marcarr.__version__.split(".")[:3])
+    assert ver >= (0, 3, 6)
+    shipped = api.vocab.public()
+    got = {t["id"]: t for t in shipped["tags"]}
+    assert set(got) == set(BY_ID)
+    for tag_id, expected in BY_ID.items():
+        row = got[tag_id]
+        assert row["hint"] == expected["hint"]
+        assert (row.get("cues") or {}) == (expected.get("cues") or {})
+        assert row["family"] == expected["family"]

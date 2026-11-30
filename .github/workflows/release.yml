@@ -38,7 +38,7 @@ permissions:
 
 jobs:
   release:
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.4
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6
     permissions:
       contents: write
       packages: write

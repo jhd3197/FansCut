@@ -84,6 +84,9 @@ test('About uses the shared panel rows', async ({ page }) => {
   await page.goto('/settings?section=about');
   const section = page.getByRole('region', { name: 'About' });
   await expect(section.getByText('Version', { exact: true })).toBeVisible();
+  await expect(section.getByText('This is the version that’s running.')).toBeVisible();
+  await expect(section.getByText('Uptime', { exact: true })).toBeVisible();
+  await expect(section.getByText('How long this process has been running.')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Check', exact: true })).toBeVisible();
   await expect(section.getByText('Data folder', { exact: true })).toBeVisible();
   await expect(section.getByRole('link', { name: 'Open logs' })).toBeVisible();
