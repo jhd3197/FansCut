@@ -386,7 +386,8 @@ def test_scene_api_end_to_end(sc, monkeypatch):
                                              "tags": ["snow", "fc:spoiler"], "status": "proposed"}).json()
     assert both["tags"] == ["snow", "fc:spoiler"] and len(both["ids"]) == 2
     for tid in both["ids"]:
-        assert sc.delete(f"/api/scenes/tags/{tid}").status_code == 204
+        deleted = sc.delete(f"/api/scenes/tags/{tid}")
+        assert deleted.status_code == 204
 
     # The cast (Plex or TMDB in real use) is Marcarr's.
     sc.m.store.save_cast("movie:tmdb:671", "test", [

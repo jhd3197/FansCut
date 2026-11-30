@@ -97,7 +97,7 @@ def test_marcarr_connection_test(client, sonarr_mock):
                     json={"detail": "wrong key"})
     bad = client.post("/api/settings/test/marcarr",
                       json={"url": "http://down.test:7470", "api_key": "typed"}).json()
-    assert bad["ok"] is False and "401" in bad["message"]
+    assert bad == {"ok": False, "message": "could not connect"}
 
 
 def test_marcarr_status_for_settings(client):

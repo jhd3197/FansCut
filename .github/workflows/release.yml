@@ -1,12 +1,13 @@
 name: Release
 
 # Tag a final version on main (vX.Y.Z) to publish: GitHub release (notes,
-# standalone assets, SHA256SUMS) and GHCR. The release is created by
+# standalone assets, SHA256SUMS) and GHCR tags latest / X.Y.Z / X.Y /
+# sha-<full 40-char commit SHA>. The release is created by
 # github-actions[bot] from this workflow.
 #
-# A push to dev (with publish_dev_images) also publishes
-# ghcr.io/jhd3197/fanscut:dev and :{next}.devN, and builds standalone
-# artifacts, but does not create a GitHub release.
+# A push to dev (publish_dev_images + dev_docker_only) publishes only
+# ghcr.io/jhd3197/fanscut:dev, :{next}.devN and sha-<full SHA>. It skips the
+# standalone matrix and does not create a GitHub release.
 #
 # To validate the full standalone matrix without publishing anything, run this
 # workflow from the Actions tab (workflow_dispatch). Dry-run is the default
@@ -31,9 +32,7 @@ permissions:
 
 jobs:
   release:
-    # TODO: once Marcarr v0.3.3 is tagged, bump uses: to v0.3.3 (and keep
-    # pipeline_ref omitted, or set it to the same tag).
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@3e1148581f0f06c53ace6d9cec7fc7e21d8f866a
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.3
     permissions:
       contents: write
       packages: write
@@ -50,6 +49,10 @@ jobs:
       publish_ghcr: true
       publish_dev_images: true
       dev_branch: dev
+      # Dev pushes build only the GHCR :dev image (skip standalone, SUMS, PyPI,
+      # GitHub release). A workflow_dispatch dry run still runs the full matrix
+      # and publishes nothing. Tag releases are unchanged.
+      dev_docker_only: true
       # workflow_dispatch is the dry-run path. A tag or dev-branch push is not.
       dry_run: ${{ github.event_name != 'push' }}
       # "main" only for tag pushes; a push to dev must not name assets "main".

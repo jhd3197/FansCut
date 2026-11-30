@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import logging
 import os
 import subprocess
 import time
@@ -23,6 +24,7 @@ from . import CoreDep
 
 TEST_TIMEOUT = 8.0
 
+log = logging.getLogger("fanscut.routes.system")
 router = APIRouter()
 
 
@@ -190,8 +192,11 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
             if not p.is_absolute():
                 return {"ok": False, "message": "use an absolute path"}
             return {"ok": p.is_dir(), "message": "folder found" if p.is_dir() else "not a folder"}
-    except (APIError, ClientError, ValueError) as exc:
+    except ValueError as exc:
         return {"ok": False, "message": str(exc)}
+    except (APIError, ClientError) as exc:
+        log.warning("connection test for %s failed: %s", service, exc)
+        return {"ok": False, "message": "could not connect"}
     raise AppError(f"unknown service {service!r}")
 
 

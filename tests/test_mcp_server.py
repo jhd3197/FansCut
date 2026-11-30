@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import re
 
 import pytest
@@ -15,7 +16,7 @@ from tests.test_scenes import film_dir, marcarr, sc  # noqa: F401 - fixtures
 # fixture). mcp annotates Popen[bytes] at import time, which fails if that wrap is
 # already in place, so import it now while Popen is still the class.
 with contextlib.suppress(ImportError):
-    import mcp as _mcp  # noqa: F401
+    importlib.import_module("mcp")
 
 pytestmark = [needs_ffmpeg, needs_prompture_video]
 

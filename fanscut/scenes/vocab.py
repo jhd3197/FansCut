@@ -110,8 +110,8 @@ def load() -> dict[str, Any]:
                 try:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(json.dumps(fetched), encoding="utf-8")
-                except OSError:
-                    pass
+                except OSError as exc:
+                    log.debug("could not cache the tag list to %s: %s", path, exc)
             _data, _next = fetched, now + FRESH
         else:
             _data, _next = _data or _saved() or shipped() or EMPTY, now + RETRY
