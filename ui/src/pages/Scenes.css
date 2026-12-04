@@ -136,3 +136,5 @@
 .sx-legend i { width: 18px; height: 8px; border-radius: 2px; }
 .sx-lg-talk { background: var(--dim); }
 .sx-lg-quiet { border: 1px dashed #5B8090; }
+
+.sx-sort { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
