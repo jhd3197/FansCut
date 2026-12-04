@@ -4,6 +4,7 @@
     watch-order     films as parts, in the order you pick (a playlist or a show)
     chronological   a series re-ordered by story time (one part per season to start)
     canon           a series without filler (canon and mixed episodes, whole)
+    winter-edition  accepted Christmas or snow scenes of the films you pick
 
 The output is the same repo shape as published cuts (jhd3197/took): the
 recipe at the root, a README for people and an outline for the editor. It
@@ -19,7 +20,7 @@ from typing import Any
 
 from marcarr.common.errors import AppError
 
-TEMPLATES = [
+TEMPLATES: list[dict[str, Any]] = [
     {"id": "trilogy-merge", "label": "Trilogy merge", "kind": "merge", "needs": "movies",
      "description": "Two or more films cut into one. Starts with every film whole, in order."},
     {"id": "watch-order", "label": "Watch order", "kind": "order", "needs": "movies",
@@ -31,6 +32,12 @@ TEMPLATES = [
                     "scenes in the editor."},
     {"id": "canon", "label": "Canon cut", "kind": "canon", "needs": "series",
      "description": "A show without filler: canon and mixed episodes, whole."},
+    {"id": "winter-edition", "label": "Winter edition", "kind": "supercut", "needs": "movies",
+     "description": "A winter cut of the films you pick: every accepted Christmas or snow "
+                    "scene, in source order. Overlapping moments become one segment.",
+     "tags_any": ["christmas", "snow"],
+     "status": "accepted",
+     "min_segment": 2.0},
 ]
 SLUG_RE = re.compile(r"[^a-z0-9]+")
 
