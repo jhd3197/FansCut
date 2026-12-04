@@ -16,10 +16,11 @@ from your own footage and join a "FansCut" collection in Plex.
 
 ## Templates
 
-"New cut from template" (trilogy merge, watch order, chronological, canon)
-writes `README.md`, `fanscut.json` and `outline.md` for a new cut repo and can
-push it to a private GitHub repo (`community.github_token` or
-`FANSCUT_GITHUB_TOKEN`).
+"New cut from template" (trilogy merge, watch order, chronological, canon,
+winter edition) writes `README.md`, `fanscut.json` and `outline.md` for a new
+cut repo and can push it to a private GitHub repo (`community.github_token` or
+`FANSCUT_GITHUB_TOKEN`). Winter edition builds a supercut of accepted
+Christmas or snow scenes on the films you pick.
 
 ## Community cuts
 

@@ -1793,6 +1793,7 @@ class Core:
             movies, _ = self.library.list_movies()
             by_key = {m.key: m for m in movies}
             films = []
+            keys = []
             for k in params.get("movies") or []:
                 m = by_key.get(k)
                 if m is None:
@@ -1801,9 +1802,41 @@ class Core:
                     raise AppError(f"{m.title}: no TMDB id (add {{tmdb-...}} to its folder)")
                 dur = m.duration or (self.prober(m.file).get("duration") if m.file else None)
                 films.append({"tmdb": m.tmdb_id, "title": m.title, "year": m.year,
-                              "duration": dur, "edition": self._movie_edition(m)})
-            name = title or " + ".join(str(f["title"]) for f in films)[:200]
-            doc = templates.movie_doc(t, name, films, author)
+                              "duration": dur, "edition": self._movie_edition(m),
+                              "key": m.key})
+                keys.append(m.key)
+            if t.get("tags_any") or t.get("tags_all"):
+                if not films:
+                    raise AppError("pick at least one film")
+                if not title and t["id"] == "winter-edition" and len(films) == 1:
+                    name = f"Winter edition of {films[0]['title']}"
+                else:
+                    name = title or t["label"]
+                try:
+                    doc = self.scenes.themed_doc(
+                        name,
+                        keys=keys,
+                        tags_any=t.get("tags_any") or [],
+                        tags_all=t.get("tags_all") or [],
+                        found_by=t.get("found_by"),
+                        min_segment=t.get("min_segment"),
+                        max_segment=t.get("max_segment"),
+                        status=t.get("status") or "accepted",
+                        title=name,
+                    )
+                except ValueError as e:
+                    raise AppError(str(e)) from e
+                if author:
+                    doc.setdefault("credits", {})["author"] = author
+                else:
+                    doc.setdefault("credits", {})
+                doc["credits"].setdefault("based_on", f"FansCut template: {t['label']}")
+                doc["credits"].setdefault("license", "CC-BY-4.0")
+                doc.setdefault("category", "Supercuts")
+                doc.setdefault("tagline", t["description"][:80])
+            else:
+                name = title or " + ".join(str(f["title"]) for f in films)[:200]
+                doc = templates.movie_doc(t, name, films, author)
             key = f"movie:{films[0]['tmdb']}"
         else:
             key = str(params.get("series_key") or "")

@@ -459,8 +459,46 @@ def test_scene_api_end_to_end(sc, monkeypatch):
                                                        "films": ["nope:1"]})
     assert unknown.status_code == 404
 
-    gone = [sc.delete(f"/api/scenes/tags/{t['id']}").status_code for t in (kept, fc)]
-    assert gone == [204, 204]
+    snow = sc.post("/api/scenes/tags", json={"key": key, "start": 8, "end": 16, "tags": ["snow"],
+                                             "summary": "the courtyard in snow"}).json()
+    assert snow["status"] == "accepted" and "snow" in snow["tags"]
+    any_tl = sc.post("/api/scenes/to-timeline",
+                     json={"collection": "Snow Saga", "tags_any": ["christmas", "snow"],
+                           "title": "Winter edition"})
+    assert any_tl.status_code == 201, any_tl.text
+    any_doc = sc.core.get_timeline(any_tl.json()["id"])["doc"]
+    any_seg = any_doc["parts"][0]["segments"]
+    assert any_doc["title"] == "Winter edition"
+    assert len(any_seg) == 1 and any_seg[0]["src"] == "M671"
+    assert any_seg[0]["start"] == pytest.approx(0.0)
+    assert any_seg[0]["end"] >= 10  # snow snaps to a camera cut (10 or 20)
+    all_tl = sc.post("/api/scenes/to-timeline",
+                     json={"collection": "Snow Saga", "tags_all": ["christmas", "snow"]})
+    assert all_tl.status_code == 201, all_tl.text
+    all_seg = sc.core.get_timeline(all_tl.json()["id"])["doc"]["parts"][0]["segments"]
+    assert len(all_seg) == 1 and all_seg[0]["start"] == pytest.approx(0.0)
+    assert sc.post("/api/scenes/to-timeline",
+                   json={"collection": "Snow Saga", "tags_any": ["christmas"],
+                         "found_by": ["look-add"]}).status_code == 400
+    assert sc.post("/api/scenes/to-timeline",
+                   json={"collection": "Snow Saga", "tag": "christmas",
+                         "min_segment": 100}).status_code == 400
+
+    preview = sc.post("/api/templates/winter-edition/preview",
+                      json={"movies": [key], "title": "Winter edition of Snow Film"})
+    assert preview.status_code == 200, preview.text
+    files = preview.json()["files"]
+    assert set(files) == {"README.md", "fanscut.json", "outline.md"}
+    wdoc = json.loads(files["fanscut.json"])
+    assert wdoc["title"] == "Winter edition of Snow Film"
+    assert wdoc["parts"][0]["segments"][0]["src"] == "M671"
+    created = sc.post("/api/templates/winter-edition/create", json={"movies": [key]})
+    assert created.status_code == 200, created.text
+    assert created.json()["title"].startswith("Winter edition of")
+    assert sc.get(f"/api/timelines/{created.json()['id']}").status_code == 200
+
+    gone = [sc.delete(f"/api/scenes/tags/{t['id']}").status_code for t in (kept, fc, snow)]
+    assert gone == [204, 204, 204]
     assert sc.get("/api/scenes/tags", params={"key": key}).json()["tags"] == []
 
 

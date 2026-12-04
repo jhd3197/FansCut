@@ -98,6 +98,7 @@ function FindScenes({ id, cut }) {
   const { doc, change } = cut;
   const [params, setParams] = useSearchParams();
   const tags = params.getAll('tag');
+  const match = params.get('match') === 'any' ? 'any' : 'all';
   const askedPerson = params.get('person') || '';
   const off = useMemo(() => new Set(params.getAll('off')), [params]);
   const sel = params.get('scene') || '';
@@ -146,7 +147,7 @@ function FindScenes({ id, cut }) {
   const person = resolvePerson(rows, askedPerson);
   const order = useMemo(() => Object.fromEntries(films.map((f, i) => [f.key, i])), [films]);
   const sortRows = (list) => [...list].sort((a, b) => order[a.film_key] - order[b.film_key] || a.start - b.start);
-  const found = sortRows(matchRows(rows, { off, tags, person }));
+  const found = sortRows(matchRows(rows, { off, tags, person, match }));
   const sure = found.filter((r) => isSure(r, threshold));
   const maybe = found.filter((r) => !isSure(r, threshold));
   const segs = segList(doc);
@@ -260,7 +261,13 @@ function FindScenes({ id, cut }) {
 
         {tagOpts.length > 0 && (
           <div>
-            <Label className="lab fnd-lab">Tags</Label>
+            <div className="fnd-labrow">
+              <Label className="lab fnd-lab">Tags</Label>
+              <div className="fnd-match" role="group" aria-label="Match tags">
+                <FilterChip on={match === 'all'} onClick={() => setQ((n) => { n.delete('match'); })}>All</FilterChip>
+                <FilterChip on={match === 'any'} onClick={() => setQ((n) => { n.set('match', 'any'); })}>Any</FilterChip>
+              </div>
+            </div>
             <div className="tags-row fnd-chips">
               {tagShown.map((x) => (
                 <FilterChip key={x.tag} on={tags.includes(x.tag)} count={x.n} onClick={() => toggleIn('tag', x.tag)}>

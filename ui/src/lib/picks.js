@@ -69,13 +69,19 @@ export function overlapShare(a, b) {
   return o > 0 && m > 0 ? o / m : 0;
 }
 
-// Rows of one film that cover the same moment: keep the surest (accepted first).
+// Rows of one film that cover the same moment: keep the surest (accepted first)
+// and merge the tags of the overlapping rows so Any/All filters can see both.
 /** @param {SceneRow[]} rows */
 export function dedupeRows(rows) {
   const score = (r) => (r.status === 'accepted' ? 2 : 1) + (r.confidence ?? 0.5) / 10;
   const kept = [];
   for (const r of [...rows].filter((x) => x.status !== 'rejected').sort((a, b) => score(b) - score(a))) {
-    if (!kept.some((k) => k.film_key === r.film_key && overlapShare(k, r) > 0.8)) kept.push(r);
+    const twin = kept.find((k) => k.film_key === r.film_key && overlapShare(k, r) > 0.8);
+    if (twin) {
+      twin.tags = [...new Set([...(twin.tags || []), ...(r.tags || [])])];
+      continue;
+    }
+    kept.push({ ...r, tags: [...(r.tags || [])] });
   }
   return kept.sort((a, b) => a.start - b.start);
 }
@@ -108,10 +114,14 @@ export function tagCounts(rows, shown = () => true) {
   return [...n.entries()].map(([tag, c]) => ({ tag, n: c })).sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag));
 }
 
-// Rows that pass the filters: films left out, every picked tag, the picked person.
-export function matchRows(rows, { off = new Set(), tags = [], person = '' } = {}) {
+// Rows that pass the filters: films left out, the picked tags (all of them by
+// default, or any of them when `match` is "any"), the picked person.
+export function matchRows(rows, { off = new Set(), tags = [], person = '', match = 'all' } = {}) {
+  const any = match === 'any';
   return rows.filter((r) => !off.has(r.film_key)
-    && tags.every((t) => (r.tags || []).includes(t))
+    && (!tags.length || (any
+      ? tags.some((t) => (r.tags || []).includes(t))
+      : tags.every((t) => (r.tags || []).includes(t))))
     && (!person || (r.people || []).some((p) => personId(p) === person)));
 }
 

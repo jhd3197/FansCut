@@ -77,3 +77,14 @@ def test_unknown_template(client):
 @pytest.mark.parametrize("tid", [t["id"] for t in templates.TEMPLATES])
 def test_templates_listed(client, tid):
     assert tid in [t["id"] for t in client.get("/api/templates").json()["templates"]]
+
+
+def test_winter_edition_is_listed_and_needs_tagged_scenes(client, took_library):  # noqa: F811
+    t = templates.get("winter-edition")
+    assert t["tags_any"] == ["christmas", "snow"] and t["min_segment"] == 2.0
+    assert t["needs"] == "movies"
+    empty = client.post("/api/templates/winter-edition/preview", json={})
+    assert empty.status_code == 400
+    r = client.post("/api/templates/winter-edition/preview", json={"movies": _keys(client)})
+    assert r.status_code == 400
+    assert "christmas" in r.json()["detail"] or "snow" in r.json()["detail"]

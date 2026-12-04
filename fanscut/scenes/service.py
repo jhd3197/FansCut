@@ -848,48 +848,130 @@ class SceneService:
             ],
         }
 
-    def to_timeline(
-        self, name: str, tag: str, title: str = "", keys: list[str] | None = None
+    def themed_doc(
+        self,
+        name: str,
+        *,
+        keys: list[str] | None = None,
+        tag: str | None = None,
+        tags_any: list[str] | None = None,
+        tags_all: list[str] | None = None,
+        found_by: list[str] | str | None = None,
+        min_segment: float | None = None,
+        max_segment: float | None = None,
+        status: str = "accepted",
+        title: str = "",
     ) -> dict[str, Any]:
-        """Accepted scenes with *tag* across a collection (or the films in *keys*) -> a
-        timeline cut, in film order."""
-        t = st.norm_tag(tag)
-        col = self.collection(name, t, "accepted", keys)
-        name = col["name"]
+        """Build a timeline recipe from tagged scenes, in source order.
+
+        ``tag`` is the older single-tag form. ``tags_any`` / ``tags_all`` pick
+        scenes that have any or all of those tags (overlapping moments on the
+        same film are merged). Accepted scenes only, unless *status* says
+        otherwise.
+        """
+        from .select import describe_tags, order_segments, select_moments, tag_filter
+
+        any_, all_ = tag_filter(tag, tags_any, tags_all)
+        if not any_ and not all_:
+            raise AppError("pick a tag, tags_any, or tags_all")
+        if keys:
+            films = []
+            known = {f["key"]: f for f in self.films()}
+            for k in keys:
+                f = known.get(k)
+                if f is None:
+                    raise NotFoundError(f"movie {k} not found")
+                films.append(f)
+        else:
+            films = [f for f in self.films() if name in (f.get("franchises") or [])]
+            if not films:
+                raise NotFoundError(f"no films in {name}")
+        st_filter = None if status in (None, "", "all") else status
+        rows: list[dict[str, Any]] = []
+        for f in films:
+            rows.extend(self.tags([f["key"]], None, st_filter))
+        picked = select_moments(
+            rows,
+            tags_any=any_,
+            tags_all=all_,
+            found_by=found_by,
+            min_segment=min_segment,
+            max_segment=max_segment,
+            status=st_filter,
+        )
+        picked = order_segments(picked, [f["key"] for f in films])
+        label = describe_tags(any_, all_)
+        if not picked:
+            kind = "accepted" if st_filter in (None, "accepted") else (st_filter or "matching")
+            raise AppError(f"no {kind} '{label}' scenes in {name} yet")
+
         sources: dict[str, Any] = {}
-        segments = []
-        for f in col["films"]:
-            if not f["scenes"] or not f["tmdb_id"]:
+        segments: list[dict[str, Any]] = []
+        by_key = {f["key"]: f for f in films}
+        for x in picked:
+            f = by_key[x["film_key"]]
+            if not f.get("tmdb_id"):
                 continue
-            m = self.film(f["key"])
             src = f"M{f['tmdb_id']}"
-            dur = m.duration
-            sources[src] = {
-                "kind": "movie",
-                "tmdb": f["tmdb_id"],
-                "note": f["title"],
-                **({"duration": round(float(dur), 3)} if dur else {}),
-            }
-            for x in f["scenes"]:
-                segments.append(
-                    {
-                        "src": src,
-                        "start": x["start"],
-                        "end": x["end"],
-                        **({"desc": x["summary"][:200]} if x["summary"] else {}),
-                    }
-                )
+            if src not in sources:
+                m = self.film(f["key"])
+                dur = m.duration
+                sources[src] = {
+                    "kind": "movie",
+                    "tmdb": f["tmdb_id"],
+                    "note": f["title"],
+                    **({"duration": round(float(dur), 3)} if dur else {}),
+                }
+            segments.append(
+                {
+                    "src": src,
+                    "start": x["start"],
+                    "end": x["end"],
+                    **({"desc": x["summary"][:200]} if x.get("summary") else {}),
+                }
+            )
         if not segments:
-            raise AppError(f"no accepted '{t}' scenes in {name} yet")
-        label = title or f"{name}: {t.replace('-', ' ')}"
-        doc = {
+            raise AppError(f"no {status or 'matching'} '{label}' scenes in {name} yet")
+        heading = (title or f"{name}: {label.replace('-', ' ')}")[:200]
+        return {
             "schema": 2,
             "kind": "timeline",
-            "title": label[:200],
+            "title": heading,
             "series": {"title": name},
             "sources": sources,
-            "parts": [{"title": label[:200], "segments": segments}],
-            "credits": {"author": "FansCut scene tags", "based_on": f"'{t}' scenes in {name}"},
+            "parts": [{"title": heading, "segments": segments}],
+            "credits": {
+                "author": "FansCut scene tags",
+                "based_on": f"'{label}' scenes in {name}",
+            },
         }
-        first = next(f for f in col["films"] if f["scenes"] and f["tmdb_id"])
-        return self.core.create_timeline(f"movie:{first['tmdb_id']}", doc)
+
+    def to_timeline(
+        self,
+        name: str,
+        tag: str | None = None,
+        title: str = "",
+        keys: list[str] | None = None,
+        *,
+        tags_any: list[str] | None = None,
+        tags_all: list[str] | None = None,
+        found_by: list[str] | str | None = None,
+        min_segment: float | None = None,
+        max_segment: float | None = None,
+        status: str = "accepted",
+    ) -> dict[str, Any]:
+        """Tagged scenes across a collection (or the films in *keys*) -> a timeline cut."""
+        doc = self.themed_doc(
+            name,
+            keys=keys,
+            tag=tag,
+            tags_any=tags_any,
+            tags_all=tags_all,
+            found_by=found_by,
+            min_segment=min_segment,
+            max_segment=max_segment,
+            status=status,
+            title=title,
+        )
+        first = next(s for s in doc["sources"].values() if s.get("tmdb"))
+        return self.core.create_timeline(f"movie:{first['tmdb']}", doc)
