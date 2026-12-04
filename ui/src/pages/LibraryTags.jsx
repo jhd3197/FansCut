@@ -7,6 +7,7 @@ import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { Empty, ErrorBox, Loading } from '../components/ui.jsx';
 import { Crumbs, Search, Section, enc } from '../components/kit.jsx';
+import { FilterChip, Label } from '../components/v2.jsx';
 import { TagChips, foundByLabel, isCutTag, isShownTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
 import { momentTo } from './Sets.jsx';
 import './Sets.css';
@@ -110,8 +111,49 @@ const OTHER_FILMS = 'Other films';
 const still = (key, t) => `/api/scenes/frame?${new URLSearchParams({ key, t: (Math.max(0, t)).toFixed(2), height: '240' })}`;
 const who = (p) => (typeof p === 'string' ? p : p?.character || p?.name || '');
 
+const FOUND_BY_ORDER = ['dialogue', 'hear-hit', 'look-add', 'search-closely-dialogue', 'search-closely-scene'];
+const STATUS_ORDER = { proposed: 0, accepted: 1, rejected: 2 };
+
+export function foundByValues(rows) {
+  const seen = new Set();
+  const out = [];
+  for (const r of rows || []) {
+    const v = r.found_by || '';
+    if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return out.sort((a, b) => {
+    const ia = FOUND_BY_ORDER.indexOf(a);
+    const ib = FOUND_BY_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+}
+
+// '' / live (default): hide rejected. accepted | proposed | rejected | all.
+export function filterMoments(moments, { status = '', foundBy = '' } = {}) {
+  return (moments || []).filter((r) => {
+    const st = r.status || '';
+    const live = !status || status === 'live';
+    if (live && st === 'rejected') return false;
+    if (!live && status !== 'all' && st !== status) return false;
+    if (foundBy && (r.found_by || '') !== foundBy) return false;
+    return true;
+  });
+}
+
+export function compareMoments(a, b, sort = 'time') {
+  if (sort === 'found_by') {
+    const la = foundByLabel(a.found_by) || 'zzz';
+    const lb = foundByLabel(b.found_by) || 'zzz';
+    return la.localeCompare(lb) || a.start - b.start;
+  }
+  if (sort === 'status') {
+    return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || a.start - b.start;
+  }
+  return a.start - b.start || a.end - b.end;
+}
+
 // Moments grouped by collection (a film's first franchise; none -> "Other films"), then film.
-export function byCollection(moments, films) {
+export function byCollection(moments, films, sort = 'time') {
   const film = new Map((films || []).map((f) => [f.key, f]));
   const groups = new Map();
   for (const r of moments) {
@@ -124,7 +166,7 @@ export function byCollection(moments, films) {
   }
   return [...groups].sort(([a], [b]) => (a === OTHER_FILMS) - (b === OTHER_FILMS) || a.localeCompare(b)).map(([name, g]) => ({
     name,
-    films: [...g.values()].map((f) => ({ ...f, moments: f.moments.sort((a, b) => a.start - b.start) }))
+    films: [...g.values()].map((f) => ({ ...f, moments: f.moments.sort((a, b) => compareMoments(a, b, sort)) }))
       .sort((a, b) => (a.year || 0) - (b.year || 0) || a.title.localeCompare(b.title)),
   }));
 }
@@ -137,7 +179,7 @@ function Moment({ r, tag, names }) {
         <img src={still(r.film_key, r.start + 1)} alt="" loading="lazy" decoding="async" />
         <span className="mono tiny">
           {fmtTime(r.start)}–{fmtTime(r.end)}
-          <span className={r.status === 'accepted' ? 'c-ready' : 'muted'}> · {r.status === 'accepted' ? 'accepted' : 'proposed'}</span>
+          <span className={r.status === 'accepted' ? 'c-ready' : 'muted'}> · {r.status || 'proposed'}</span>
           {foundByLabel(r.found_by) ? <span className="muted"> · {foundByLabel(r.found_by)}</span> : null}
         </span>
       </Link>
@@ -154,6 +196,9 @@ export function LibraryTag() {
   usePageTitle(name);
   const rowsQ = useApi(`/scenes/tags?${new URLSearchParams({ tag })}`);
   const filmsQ = useApi('/scenes/films', { quiet: true });
+  const [status, setStatus] = useUrlState('status');
+  const [foundBy, setFoundBy] = useUrlState('found_by');
+  const [sort, setSort] = useUrlState('sort', 'time');
 
   const crumbs = [['Library', '/library'], ['Tags', '/library/tags'], [name]];
   const head = (
@@ -166,20 +211,41 @@ export function LibraryTag() {
   // wait for the films too, so moments don't flash under "Other films"
   if (!rowsQ.data || (!filmsQ.data && !filmsQ.error)) return <div className="page">{head}<Loading /></div>;
 
-  const moments = isShownTag(tag) ? (rowsQ.data.tags || []).filter((r) => r.status !== 'rejected') : [];
-  const groups = byCollection(moments, filmsQ.data?.films);
+  const raw = isShownTag(tag) ? (rowsQ.data.tags || []) : [];
+  const moments = filterMoments(raw, { status, foundBy });
+  const groups = byCollection(moments, filmsQ.data?.films, sort || 'time');
   const accepted = moments.filter((r) => r.status === 'accepted').length;
+  const proposed = moments.filter((r) => r.status === 'proposed').length;
+  const rejected = moments.filter((r) => r.status === 'rejected').length;
   const filmCount = groups.reduce((n, g) => n + g.films.length, 0);
+  const foundOpts = foundByValues(raw);
+  const filtering = !!status || !!foundBy;
 
   return (
     <div className="page" style={{ gap: 30 }}>
       {head}
-      {moments.length === 0 ? <Empty>No moments with this tag.</Empty> : (<>
+      {raw.length === 0 ? <Empty>No moments with this tag.</Empty> : (<>
+        <div className="tags-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Label as="span" className="lab">Status</Label>
+          {[['accepted', 'Accepted'], ['proposed', 'Proposed'], ['rejected', 'Rejected'], ['all', 'All']].map(([id, lab]) => (
+            <FilterChip key={id} on={status === id} onClick={() => setStatus(status === id ? '' : id)}>{lab}</FilterChip>
+          ))}
+          {foundOpts.length > 0 && <Label as="span" className="lab">Found by</Label>}
+          {foundOpts.map((v) => (
+            <FilterChip key={v} on={foundBy === v} onClick={() => setFoundBy(foundBy === v ? '' : v)}>{foundByLabel(v)}</FilterChip>
+          ))}
+          <Label as="span" className="lab">Sort</Label>
+          {[['time', 'Time'], ['found_by', 'Found by'], ['status', 'Status']].map(([id, lab]) => (
+            <FilterChip key={id} on={(sort || 'time') === id} onClick={() => setSort(id === 'time' ? '' : id)}>{lab}</FilterChip>
+          ))}
+        </div>
+        {moments.length === 0 ? <Empty>{filtering ? 'No moments match these filters.' : 'No moments with this tag.'}</Empty> : (<>
         <ul className="facts">
           <li><b>{moments.length}</b>{moments.length === 1 ? 'moment' : 'moments'}</li>
           <li><b>{filmCount}</b>{filmCount === 1 ? 'film' : 'films'}</li>
           <li><b>{accepted}</b>accepted</li>
-          <li><b>{moments.length - accepted}</b>proposed</li>
+          <li><b>{proposed}</b>proposed</li>
+          {rejected > 0 && <li><b>{rejected}</b>rejected</li>}
         </ul>
         {groups.map((g, i) => (
           <Section key={g.name} id={`ltc-${i}`} title={g.name} count={g.films.reduce((n, f) => n + f.moments.length, 0)}>
@@ -197,6 +263,7 @@ export function LibraryTag() {
             ))}
           </Section>
         ))}
+      </>)}
       </>)}
     </div>
   );

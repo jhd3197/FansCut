@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Scenes and Library Tags can filter and sort by `found_by` and status, so a
+leftover false Christmas tag (for example one found by look) is easy to
+reject. Rejected moments stay hidden unless you ask for them.
+
 `POST /api/scenes/to-timeline` can build a themed cut from several tags
 (`tags_any` or `tags_all`), with optional `found_by`, `min_segment` /
 `max_segment`, and accepted-only scenes by default, ordered by source time.

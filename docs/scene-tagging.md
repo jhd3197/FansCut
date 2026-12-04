@@ -176,6 +176,11 @@ Accepted scenes only, unless you set `status`. Overlapping or touching moments
 on the same film become one segment. Find uses the same idea: an Any/All
 toggle next to Tags, so `christmas` OR `snow` is one search (`?match=any`).
 
+A tag read back from Marcarr can carry `found_by` (dialogue, look, a heard
+cue, or a close search). On a film's Scenes page and on a Library Tags
+detail page you can filter and sort by that and by status, so a leftover
+false Christmas tag is easy to find and reject.
+
 The built-in **Winter edition** template (`winter-edition`) is that cut of the
 films you pick: accepted `christmas` or `snow` scenes, at least two seconds,
 in source order. Preview and create it from New cut, like the other templates.
