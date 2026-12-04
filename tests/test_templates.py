@@ -88,3 +88,76 @@ def test_winter_edition_is_listed_and_needs_tagged_scenes(client, took_library):
     r = client.post("/api/templates/winter-edition/preview", json={"movies": _keys(client)})
     assert r.status_code == 400
     assert "christmas" in r.json()["detail"] or "snow" in r.json()["detail"]
+
+
+def test_builtins_are_schema_v1_and_on_disk():
+    from fanscut.templates.schema import SCHEMA, validate_definition
+
+    assert templates.SCHEMA == SCHEMA == 1
+    ids = [t["id"] for t in templates.TEMPLATES]
+    assert ids == ["trilogy-merge", "watch-order", "chronological", "canon", "winter-edition"]
+    for t in templates.load_builtins():
+        again = validate_definition(t)
+        assert again["id"] == t["id"] and again["schema"] == 1
+    winter = templates.get("winter-edition")
+    assert winter["kind"] == "supercut"
+    assert winter["tags_any"] == ["christmas", "snow"]
+    assert winter["tag_rules"]["min_segment"] == 2.0
+    assert "Winter edition of {title}" in winter["title_one"]
+
+
+def test_schema_rejects_bad_definitions():
+    from fanscut.templates import TemplateError, validate_definition
+
+    base = {"schema": 1, "id": "demo-cut", "label": "Demo", "kind": "supercut",
+            "needs": "movies", "description": "A themed cut.",
+            "tag_rules": {"tags_any": ["snow"]}}
+    validate_definition(base)
+    with pytest.raises(TemplateError):
+        validate_definition({**base, "schema": 2})
+    with pytest.raises(TemplateError):
+        validate_definition({**base, "id": "Nope"})
+    with pytest.raises(TemplateError):
+        validate_definition({**{k: base[k] for k in base if k != "tag_rules"}})
+    with pytest.raises(TemplateError):
+        validate_definition({**base, "kind": "merge", "needs": "series",
+                             "tag_rules": None})
+
+
+def test_preview_includes_contents_and_estimated_length(client, took_library):  # noqa: F811
+    body = {"title": "Took", "movies": _keys(client)}
+    r = client.post("/api/templates/trilogy-merge/preview", json=body).json()
+    assert set(r["files"]) == {"README.md", "fanscut.json", "outline.md"}
+    prev = r["preview"]
+    assert prev["title"] == "Took"
+    assert prev["kind"] == "merge"
+    assert prev["segment_count"] == 3 and prev["part_count"] == 1 and prev["source_count"] == 3
+    assert prev["runtime_seconds"] > 0 and prev["runtime_label"]
+    assert len(prev["parts"][0]["items"]) == 3
+
+
+def test_exported_fanscut_json_validates_against_community_recipe(
+        client, took_library):  # noqa: F811
+    """A template export (and a timeline's fanscut.json) is a schema-2 community recipe."""
+    from fanscut.timeline import recipe as tl_recipe
+    from tests.test_community import TOOK
+
+    body = {"title": "Took", "movies": _keys(client)}
+    created = client.post("/api/templates/trilogy-merge/create", json=body).json()
+    files = client.post("/api/templates/trilogy-merge/preview", json=body).json()["files"]
+    doc = json.loads(files["fanscut.json"])
+    clean = tl_recipe.validate(doc)
+    assert clean["schema"] == 2 and clean["kind"] == "timeline"
+    assert clean["title"] == "Took" and clean["parts"]
+    # The live timeline exposes the same recipe the repo would publish.
+    live = client.get(f"/api/timelines/{created['id']}").json()["doc"]
+    assert tl_recipe.validate(live)["title"] == "Took"
+    # A published community cut (the Took fixture) also validates.
+    assert tl_recipe.validate(TOOK)["id"] == "jhd3197/took"
+
+
+def test_runtime_label_wording():
+    assert templates.runtime_label(26) == "26s"
+    assert templates.runtime_label(60) == "1 min"
+    assert templates.runtime_label(90) == "1 min 30s"
+    assert templates.runtime_label(3661) == "1 hr 1 min"

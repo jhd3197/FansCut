@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Built-in cut templates are data-driven schema-1 JSON under
+`fanscut/templates/builtins/v1/`, including a themed supercut type with
+`tag_rules` (Winter edition is one). New cut (`/new`) previews what the cut
+will contain and an estimated length. Discover has a Community cuts gallery
+for fanscut-community index entries, with kind badges, sources, repo info,
+and an empty state when the catalogue has no cuts yet. An exported
+`fanscut.json` from a timeline cut validates as a schema-2 community recipe.
+
 Scenes and Library Tags can filter and sort by `found_by` and status, so a
 leftover false Christmas tag (for example one found by look) is easy to
 reject. Rejected moments stay hidden unless you ask for them.

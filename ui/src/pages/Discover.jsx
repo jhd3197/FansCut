@@ -14,12 +14,19 @@ import './Discover.css';
 
 export const KIND_LABEL = {
   recipe: 'Community cut',
+  community: 'Community cut',
   collection_merge: 'Merge',
   watch_order: 'Watch order',
   canon_cut: 'Canon cut',
+  merge: 'Merge',
+  supercut: 'Supercut',
+  order: 'Watch order',
+  canon: 'Canon cut',
+  chronological: 'Chronological',
+  character: 'Character cut',
 };
 
-export const POSTER_KIND = { recipe: 'supercut', collection_merge: 'merge', watch_order: 'order', canon_cut: 'canon' };
+export const POSTER_KIND = { recipe: 'supercut', community: 'supercut', collection_merge: 'merge', watch_order: 'order', canon_cut: 'canon' };
 
 function films(s) {
   return s.detail?.movies?.length || 0;
@@ -30,7 +37,11 @@ export function suggestionTag(s) {
   if (s.kind === 'collection_merge') return films(s) === 3 ? 'TRILOGY MERGE' : `MERGE · ${films(s)} FILMS`;
   if (s.kind === 'watch_order') return 'PLAYLIST · NO RENDER';
   if (s.kind === 'canon_cut') return 'CANON CUT';
-  if (s.kind === 'recipe') return s.category && s.category !== 'Community cuts' ? `CUT · ${s.category.toUpperCase()}` : 'COMMUNITY CUT';
+  if (s.kind === 'recipe' || s.kind === 'community') {
+    const kind = (s.poster_kind && s.poster_kind !== 'cut') ? s.poster_kind.replace(/_/g, ' ').toUpperCase() : 'COMMUNITY CUT';
+    if (s.category && s.category !== 'Community cuts') return `${kind} · ${s.category.toUpperCase()}`;
+    return kind;
+  }
   return String(s.kind || 'cut').replace(/_/g, ' ').toUpperCase();
 }
 
@@ -50,6 +61,10 @@ export function suggestionMeta(s) {
     case 'canon_cut':
       return [d.episodes != null && `${d.episodes} episodes`, d.filler_episodes && `${d.filler_episodes} filler skipped`]
         .filter(Boolean).join(' · ');
+    case 'community':
+    case 'recipe':
+      return communitySources(s) || [d.parts && `${d.parts} part${d.parts === 1 ? '' : 's'}`,
+        d.segments && `${d.segments} scenes`].filter(Boolean).join(' · ') || null;
     default:
       return [d.parts && `${d.parts} part${d.parts === 1 ? '' : 's'}`, d.segments && `${d.segments} scenes`]
         .filter(Boolean).join(' · ') || null;
@@ -81,6 +96,7 @@ export const SUGGESTION_ART = {
   watch_order: ['stack', 'order', () => 'WATCH ORDER'],
   canon_cut: ['single', 'canon', () => 'CANON CUT'],
   recipe: ['split', 'cut', () => 'COMMUNITY CUT'],
+  community: ['split', 'cut', (s) => (s.poster_kind || 'community').replace(/_/g, ' ').toUpperCase()],
 };
 
 export function SuggestionTile({ s }) {
@@ -119,11 +135,76 @@ export function suggestionWhat(s) {
 // A suggestion's own page (Discover / <name>).
 export const suggestionTo = (s) => `/discover/${enc(s.id)}`;
 
+
+// -- community catalogue (fanscut-community index entries) ---------------------
+
+export function communityKindLabel(s) {
+  const k = s.poster_kind || s.kind;
+  return KIND_LABEL[k] || 'Community cut';
+}
+
+export function communitySources(s) {
+  const list = s.sources;
+  if (!Array.isArray(list) || !list.length) return '';
+  return list.map((x) => {
+    const title = typeof x === 'string' ? x : x?.title;
+    if (!title) return '';
+    const extra = [];
+    if (x && x.edition) extra.push(x.edition);
+    if (x && x.optional) extra.push('optional');
+    return extra.length ? `${title} (${extra.join(', ')})` : title;
+  }).filter(Boolean).join(' · ');
+}
+
+export function communitySourceInfo(s) {
+  if (s.source) return s.source;
+  if (s.detail?.slug) return s.detail.slug;
+  const repo = s.repo || s.url || '';
+  return String(repo).replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
+}
+
+export function communityRules(s) {
+  const r = s.tag_rules;
+  if (!r) return '';
+  const tags = (r.tags_any && r.tags_any.length) ? r.tags_any.join(' or ')
+    : (r.tags_all && r.tags_all.length) ? r.tags_all.join(' and ') : '';
+  return tags ? `Tags: ${tags}` : '';
+}
+
+function CommunityArt({ s }) {
+  const [failed, setFailed] = useState(false);
+  const kind = s.poster_kind || POSTER_KIND[s.kind] || 'supercut';
+  const drawn = <Poster title={s.name || s.title} sub={s.tagline} kind={kind} bare />;
+  if (s.poster && !failed) {
+    return <img className="disc-comm-img" src={s.poster} alt="" onError={() => setFailed(true)} />;
+  }
+  return drawn;
+}
+
+export function CommunityCard({ s }) {
+  const from = useFrom();
+  const sources = communitySources(s);
+  const repo = communitySourceInfo(s);
+  const rules = communityRules(s);
+  return (
+    <Link className="disc-comm" to={suggestionTo(s)} state={from} data-testid="community-card">
+      <span className="disc-art"><CommunityArt s={s} /></span>
+      <span className="lab disc-kind">{communityKindLabel(s)}</span>
+      <span className="hd disc-title">{s.name || s.title}</span>
+      {s.tagline ? <span className="disc-tagline">{s.tagline}</span> : null}
+      {sources ? <span className="mono disc-meta disc-sources">{sources}</span> : null}
+      {rules ? <span className="mono disc-meta">{rules}</span> : null}
+      {repo ? <span className="mono disc-meta disc-source">From {repo}</span> : null}
+      <ReadyState ready={s.status === 'ready'}>{cardStatus(s)}</ReadyState>
+    </Link>
+  );
+}
+
 // -- the page --------------------------------------------------------------------------------
 
 // The kind tabs: one per kind present, in this order.
-const KIND_TABS = [['collection_merge', 'Merged movies'], ['watch_order', 'Story order'], ['recipe', 'Community cuts'], ['canon_cut', 'Canon cuts']];
-const CARD_KIND = { collection_merge: 'Merged movie', watch_order: 'Story order', recipe: 'Community cut', canon_cut: 'Canon cut' };
+const KIND_TABS = [['collection_merge', 'Merged movies'], ['watch_order', 'Story order'], ['recipe', 'Community cuts'], ['community', 'Community cuts'], ['canon_cut', 'Canon cuts']];
+const CARD_KIND = { collection_merge: 'Merged movie', watch_order: 'Story order', recipe: 'Community cut', community: 'Community cut', canon_cut: 'Canon cut' };
 
 // Short status under a card: "Ready" or "Missing 2 films".
 export function cardStatus(s) {
@@ -151,7 +232,7 @@ function Card({ s }) {
   return (
     <Link className="disc-card" to={suggestionTo(s)} state={from}>
       <span className="disc-art"><Art s={s} /></span>
-      <span className="lab disc-kind">{CARD_KIND[s.kind] || KIND_LABEL[s.kind] || 'Cut'}</span>
+      <span className="lab disc-kind">{s.kind === 'community' ? communityKindLabel(s) : (CARD_KIND[s.kind] || KIND_LABEL[s.kind] || 'Cut')}</span>
       <span className="hd disc-title">{s.name || s.title}</span>
       <span className="mono disc-meta">{suggestionMeta(s) || ''}</span>
       <ReadyState ready={s.status === 'ready'}>{cardStatus(s)}</ReadyState>
@@ -177,7 +258,7 @@ function Featured({ s }) {
     <div className="disc-feat">
       <Link to={suggestionTo(s)} className="disc-feat-art" tabIndex={-1} aria-hidden="true"><Art s={s} /></Link>
       <div className="disc-feat-body">
-        <div className="lab">{CARD_KIND[s.kind] || KIND_LABEL[s.kind]}</div>
+        <div className="lab">{s.kind === 'community' ? communityKindLabel(s) : (CARD_KIND[s.kind] || KIND_LABEL[s.kind])}</div>
         <Link to={suggestionTo(s)} className="hd disc-feat-title">{s.name || s.title}</Link>
         <div className="mono disc-meta">{suggestionMeta(s)}</div>
         <button type="button" className="btn btn-sm btn-primary" disabled={busy || s.status !== 'ready'} onClick={install}>Install</button>
@@ -221,10 +302,14 @@ async function loadAll() {
   for (const s of sugg.suggestions || []) {
     if (!seen.has(s.id)) { seen.add(s.id); out.push(s); }
   }
+  const catalogueCuts = [];
   for (const c of cat?.cuts || []) {
-    if (c?.id && !seen.has(c.id)) { seen.add(c.id); out.push({ ...c, from_catalogue: true }); }
+    if (!c?.id) continue;
+    const row = { ...c, from_catalogue: true };
+    catalogueCuts.push(row);
+    if (!seen.has(c.id)) { seen.add(c.id); out.push(row); }
   }
-  return out;
+  return { items: out, catalogue: cat ? { ...cat, cuts: catalogueCuts } : null };
 }
 
 const PAGE = 60;
@@ -240,7 +325,9 @@ export function Discover() {
   const [more, setMore] = useState(1);
   const { sets } = useSets();
 
-  const all = data || [];
+  const all = data?.items || [];
+  const catalogue = data?.catalogue || null;
+  const communityCuts = catalogue?.cuts || [];
   const needle = dq.trim().toLowerCase();
   const hit = (s) => !needle || [s.name, s.title, s.tagline, s.category, ...(s.genres || []), ...(s.detail?.movies || [])]
     .some((x) => x && String(x).toLowerCase().includes(needle));
@@ -284,6 +371,29 @@ export function Discover() {
           <div className="disc-feats">{shelf.items.slice(0, 4).map((s) => <Featured key={s.id} s={s} />)}</div>
         </section>
       ))}
+
+      {data && catalogue && !needle && (
+        <section className="box disc-community" aria-labelledby="disc-community">
+          <div className="disc-sec-head">
+            <h2 id="disc-community">Community cuts</h2>
+            <span className="mono disc-meta">
+              {communityCuts.length
+                ? `${communityCuts.filter((s) => s.status === 'ready').length} ready · from fanscut-community`
+                : 'from fanscut-community'}
+            </span>
+          </div>
+          {communityCuts.length === 0 ? (
+            <div className="disc-comm-empty" data-testid="community-empty">
+              <p>The community catalogue has no cuts yet. When someone publishes one, it will show up here with its kind, the films or show it needs, and the repo it comes from.</p>
+              <p className="muted">You can still <button type="button" className="linkish" onClick={() => setAdding(true)}>add a cut by repo URL</button> or start one from a <Link to="/new">template</Link>.</p>
+            </div>
+          ) : (
+            <div className="disc-comm-grid">
+              {communityCuts.map((s) => <CommunityCard key={s.id} s={s} />)}
+            </div>
+          )}
+        </section>
+      )}
 
       {plainSets.length > 0 && (
         <section aria-labelledby="disc-sets">

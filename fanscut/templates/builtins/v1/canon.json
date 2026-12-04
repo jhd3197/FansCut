@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "canon",
+  "label": "Canon cut",
+  "kind": "canon",
+  "needs": "series",
+  "version": "1.0.0",
+  "order": 40,
+  "description": "A show without filler: canon and mixed episodes, whole.",
+  "min_items": 1,
+  "category": "Shows",
+  "tagline": "no filler"
+}

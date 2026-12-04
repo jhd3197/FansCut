@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "watch-order",
+  "label": "Watch order",
+  "kind": "order",
+  "needs": "movies",
+  "version": "1.0.0",
+  "order": 20,
+  "description": "Films in the order you choose, one part each. Install as a Plex playlist or render as a show.",
+  "min_items": 1,
+  "category": "Watch in story order",
+  "tagline": "in story order"
+}

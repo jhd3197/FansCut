@@ -122,14 +122,42 @@ def _entry(raw: Any) -> dict[str, Any]:
             clean["episodes"] = s["episodes"]
         sources.append(clean)
     kind = raw.get("kind", "cut")
-    return {"name": _text(raw.get("name"), 120), "repo": repo.url, "slug": repo.slug,
-            "kind": kind if kind in KINDS else "cut",
-            "category": _text(raw.get("category", "Community cuts"), 40),
-            "tagline": _text(raw.get("tagline", ""), 80),
-            "sources": sources,
-            "variants": [_text(v, 60) for v in raw.get("variants", [])[:20]],
-            "poster": _https(raw["poster"]) if raw.get("poster") else "",
-            "season": raw["season"] if raw.get("season") in ("christmas", "halloween") else None}
+    entry = {"name": _text(raw.get("name"), 120), "repo": repo.url, "slug": repo.slug,
+             "kind": kind if kind in KINDS else "cut",
+             "category": _text(raw.get("category", "Community cuts"), 40),
+             "tagline": _text(raw.get("tagline", ""), 80),
+             "sources": sources,
+             "variants": [_text(v, 60) for v in raw.get("variants", [])[:20]],
+             "poster": _https(raw["poster"]) if raw.get("poster") else "",
+             "season": raw["season"] if raw.get("season") in ("christmas", "halloween") else None}
+    rules = _optional_tag_rules(raw.get("tag_rules"))
+    if rules:
+        entry["tag_rules"] = rules
+    return entry
+
+
+def _optional_tag_rules(raw: Any) -> dict[str, Any] | None:
+    """Optional tag_rules on an index entry (a themed supercut). A typo is ignored."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key in ("tags_any", "tags_all"):
+        tags = raw.get(key)
+        if isinstance(tags, list) and tags and all(isinstance(x, str) and x.strip() and len(x) <= 40
+                                                   for x in tags):
+            out[key] = [x.strip() for x in tags[:20]]
+    if not out:
+        return None
+    status = raw.get("status", "accepted")
+    if status in ("accepted", "proposed", "rejected", "any"):
+        out["status"] = status
+    if isinstance(raw.get("found_by"), str) and raw["found_by"].strip():
+        out["found_by"] = raw["found_by"].strip()[:40]
+    for key in ("min_segment", "max_segment"):
+        n = raw.get(key)
+        if isinstance(n, int | float) and not isinstance(n, bool) and n >= 0:
+            out[key] = float(n)
+    return out
 
 
 class GitHub:
