@@ -179,3 +179,27 @@ def test_index_season_field_is_kept_or_dropped():
     good = community.validate_index({"schema": 1, "cuts": [{**ENTRY, "season": "christmas"}]})[0]
     bad = community.validate_index({"schema": 1, "cuts": [{**ENTRY, "season": "easter"}]})[0]
     assert good["season"] == "christmas" and bad["season"] is None
+
+
+def test_catalogue_includes_sources_and_kind(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY]})
+    cut = client.get("/api/catalogue").json()["cuts"][0]
+    assert cut["name"] == "Took" and cut["source"] == "jhd3197/took"
+    assert cut["poster_kind"] == "merge"
+    assert [s["title"] for s in cut["sources"]] == [
+        "Tide Pool", "The Fellowship of the Ring"]
+    assert cut["sources"][1]["optional"] is True
+
+
+def test_index_keeps_optional_tag_rules():
+    raw = {**ENTRY, "kind": "supercut",
+           "tag_rules": {"tags_any": ["christmas", "snow"], "status": "accepted",
+                         "min_segment": 2}}
+    e = community.validate_index({"schema": 1, "cuts": [raw]})[0]
+    assert e["kind"] == "supercut"
+    assert e["tag_rules"]["tags_any"] == ["christmas", "snow"]
+    assert e["tag_rules"]["min_segment"] == 2.0
+    # a typo in tag_rules must not hide the rest of the entry
+    bad = community.validate_index({"schema": 1, "cuts": [
+        {**ENTRY, "tag_rules": "nope"}]})[0]
+    assert bad["name"] == "Took" and "tag_rules" not in bad

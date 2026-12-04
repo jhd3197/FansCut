@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "winter-edition",
+  "label": "Winter edition",
+  "kind": "supercut",
+  "needs": "movies",
+  "version": "1.0.0",
+  "order": 50,
+  "description": "A winter cut of the films you pick: every accepted Christmas or snow scene, in source order. Overlapping moments become one segment.",
+  "min_items": 1,
+  "category": "Supercuts",
+  "tagline": "Christmas or snow, in source order",
+  "title_one": "Winter edition of {title}",
+  "tag_rules": {
+    "tags_any": ["christmas", "snow"],
+    "status": "accepted",
+    "min_segment": 2.0
+  }
+}

@@ -436,7 +436,11 @@ class Core:
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
         h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters)
-        out = self.cfg.output_dir / f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
+        filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
+        if self.cfg.render.series_layout == "folder":
+            out = self.cfg.output_dir / stem / filename
+        else:
+            out = self.cfg.output_dir / filename
         tmp = out.with_name(f"{out.stem}.part{out.suffix}")
         rp.output, rp.output_tmp, rp.cache_key = str(out), str(tmp), h
         rp.command[-1] = str(tmp)
@@ -473,16 +477,20 @@ class Core:
             if not payload.get("refresh"):
                 hit = self.renders.hit(rp.cache_key)
                 if hit:
+                    extras = self._series_finalize_existing(hit["path"])
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
                             "cache_key": rp.cache_key, "keep": hit["keep"],
-                            "message": f"cached: {hit['path']}"}
+                            "message": f"cached: {hit['path']}", **extras}
             ctx.progress(0, f"rendering ({rp.mode}): {rp.reason}")
+            Path(rp.output).parent.mkdir(parents=True, exist_ok=True)
             out = run.execute(rp, Path(tmp), ctx.progress, ctx.cancel)
+        extras = self._finalize_series_render(out)
         row = self.renders.add(rp.cache_key, payload["series_key"], payload.get("title", ""),
                                out, rp.mode, bool(keep), job_id=ctx.job_id)
         swept = self.sweep_renders()
         return {"output": out, "mode": rp.mode, "cached": False, "cache_key": rp.cache_key,
-                "keep": row["keep"], "swept": swept["removed"], "message": f"wrote {out}"}
+                "keep": row["keep"], "swept": swept["removed"], "message": f"wrote {out}",
+                **extras}
 
     # -- rendered output (cache, keep/evict) ------------------------------------
     def list_renders(self, series_key: str | None = None) -> list[dict[str, Any]]:
@@ -1119,6 +1127,44 @@ class Core:
                 tmp.unlink()
             return None
 
+    def _series_cut_name(self, output: str) -> str:
+        """The Plex / folder title of a series fan cut, from its output path."""
+        p = Path(output)
+        if self.cfg.render.series_layout == "folder":
+            return p.parent.name
+        stem = p.stem  # "Title - fan cut.<hash>"
+        return stem.rsplit(".", 1)[0] if "." in stem else stem
+
+    def _series_finalize_existing(self, output: str) -> dict[str, Any]:
+        """Poster and .nfo already next to a cached series render, if any."""
+        folder = Path(output).parent
+        show = self._series_cut_name(output)
+        poster = folder / "poster.jpg"
+        nfo = folder / f"{show}.nfo"
+        return {
+            "poster": str(poster) if poster.is_file() else None,
+            "nfo": str(nfo) if nfo.is_file() else None,
+            "plex": "cached",
+        }
+
+    def _finalize_series_render(self, output: str) -> dict[str, Any]:
+        """Plex-style extras for a series fan cut: .nfo, poster, optional Plex collection."""
+        from .timeline import render as tl_render
+
+        show = self._series_cut_name(output)
+        folder = Path(output).parent
+        nfo_path = folder / f"{show}.nfo"
+        try:
+            nfo_path.write_text(tl_render.nfo_movie(show), encoding="utf-8")
+            nfo = str(nfo_path)
+        except OSError:
+            nfo = None
+        poster = None
+        if self.cfg.render.poster:
+            poster = self._write_poster(folder, output)
+        plex = self._plex_finalize(show, [output], collection=True)
+        return {"poster": poster, "nfo": nfo, "plex": plex}
+
     def _plex_finalize(self, show: str, outputs: list[str], collection: bool = True,
                        tid: str | None = None) -> str:
         """Settings → Add to Plex: rescan, then add the result to the FansCut collection.
@@ -1651,9 +1697,13 @@ class Core:
         for e in self._index():
             status, missing = community.availability(e, tmdb, tvdb)
             out.append({"id": f"repo:{e['slug']}", "kind": "community", "poster_kind": e["kind"],
-                        "title": e["name"], "category": e["category"], "tagline": e["tagline"],
+                        "name": e["name"], "title": e["name"], "category": e["category"],
+                        "tagline": e["tagline"],
                         "status": status, "missing": missing, "repo": e["repo"],
-                        "poster": e["poster"], "installed": installed.get(e["slug"]),
+                        "source": e["slug"], "poster": e["poster"],
+                        "installed": installed.get(e["slug"]),
+                        "sources": e["sources"],
+                        "tag_rules": e.get("tag_rules") or None,
                         "tmdb_ids": [x["tmdb"] for x in e["sources"] if x.get("tmdb")],
                         "genres": suggest.rank_genres(
                             [genres_of.get(x.get("tmdb"), []) for x in e["sources"]]
@@ -1661,7 +1711,8 @@ class Core:
                         "season": suggest.season_for(
                             e["name"], [x["title"] for x in e["sources"]], e.get("season")),
                         "tvdb_ids": [x["tvdb"] for x in e["sources"] if x.get("tvdb")],
-                        "detail": {"sources": len(e["sources"]), "variants": e["variants"]}})
+                        "detail": {"sources": len(e["sources"]), "variants": e["variants"],
+                                   "repo": e["repo"], "slug": e["slug"], "kind": e["kind"]}})
         return {"index": self.cfg.community.index_url, "cuts": out}
 
     def install_cut(self, url: str, ref: str | None = None) -> dict[str, Any]:
@@ -1808,10 +1859,14 @@ class Core:
             if t.get("tags_any") or t.get("tags_all"):
                 if not films:
                     raise AppError("pick at least one film")
-                if not title and t["id"] == "winter-edition" and len(films) == 1:
-                    name = f"Winter edition of {films[0]['title']}"
+                if title:
+                    name = title
+                elif len(films) == 1 and t.get("title_one"):
+                    name = str(t["title_one"]).format(title=films[0]["title"])
+                elif t.get("title_many"):
+                    name = str(t["title_many"])
                 else:
-                    name = title or t["label"]
+                    name = t["label"]
                 try:
                     doc = self.scenes.themed_doc(
                         name,
@@ -1833,7 +1888,7 @@ class Core:
                 doc["credits"].setdefault("based_on", f"FansCut template: {t['label']}")
                 doc["credits"].setdefault("license", "CC-BY-4.0")
                 doc.setdefault("category", "Supercuts")
-                doc.setdefault("tagline", t["description"][:80])
+                doc.setdefault("tagline", t.get("tagline") or t["description"][:80])
             else:
                 name = title or " + ".join(str(f["title"]) for f in films)[:200]
                 doc = templates.movie_doc(t, name, films, author)
@@ -1855,8 +1910,9 @@ class Core:
     def template_preview(self, tid: str, params: dict[str, Any]) -> dict[str, Any]:
         from . import templates
 
+        t = templates.get(tid)
         doc, _key = self.template_doc(tid, params)
-        return {"files": templates.files(templates.get(tid), doc)}
+        return {"files": templates.files(t, doc), "preview": templates.summarize(t, doc)}
 
     def template_create(self, tid: str, params: dict[str, Any]) -> dict[str, Any]:
         """Write the repo files locally, add the timeline, optionally push a private repo."""

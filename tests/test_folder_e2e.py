@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,10 +49,25 @@ def test_render_job_end_to_end(media_client, cfg):
     done = media_client.get(f"/api/jobs/{job['id']}").json()
     assert done["status"] == "done", done["message"]
     out = done["result"]["output"]
-    stem = str(cfg.output_dir / "Tide Pool - fan cut.")
-    assert out.startswith(stem) and out.endswith(".mkv") and done["result"]["cached"] is False
-    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                            "-of", "json", out], capture_output=True, text=True, check=True)
+    dest = Path(out)
+    assert dest.name.startswith("Tide Pool - fan cut.") and dest.suffix == ".mkv"
+    assert dest.parent == cfg.output_dir / "Tide Pool - fan cut"
+    assert done["result"]["cached"] is False
+    assert dest.is_file()
+    nfo = dest.parent / "Tide Pool - fan cut.nfo"
+    assert nfo.is_file() and "Tide Pool - fan cut" in nfo.read_text()
+    assert done["result"]["nfo"] == str(nfo)
+    if cfg.render.poster:
+        assert (dest.parent / "poster.jpg").is_file() or done["result"]["poster"] in (
+            None,
+            str(dest.parent / "poster.jpg"),
+        )
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", out],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     assert float(json.loads(probe.stdout)["format"]["duration"]) == pytest.approx(10, abs=0.4)
     # a second render of the same cut is a cache hit, not a new file
     job2 = media_client.post(f"/api/series/{KEY}/render", json=body).json()
@@ -67,10 +83,26 @@ def test_render_job_end_to_end(media_client, cfg):
     assert done3["cached"] is False and done3["output"] == out
 
 
+def test_flat_layout_keeps_the_legacy_path(media_client, cfg):
+    cfg.render.series_layout = "flat"
+    media_client.put(f"/api/series/{KEY}/settings", json={"pad": 0, "min_segment": 1})
+    job = media_client.post(f"/api/series/{KEY}/render", json={"mode": "encode"}).json()
+    media_client.core.worker.run_pending()
+    done = media_client.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "done", done["message"]
+    dest = Path(done["result"]["output"])
+    assert dest.parent == cfg.output_dir
+    assert dest.name.startswith("Tide Pool - fan cut.") and dest.suffix == ".mkv"
+    assert dest.is_file()
+    assert Path(done["result"]["nfo"]).name == "Tide Pool - fan cut.nfo"
+
+
 def test_cli_doctor_scan_and_help(cfg, tmp_path, capsys):
     path = tmp_path / "c.yaml"
-    path.write_text(f"paths:\n  data_dir: {cfg.paths.data_dir}\n  output_dir: {cfg.paths.output_dir}\n"
-                    f"library:\n  folder:\n    path: {tmp_path / 'nothing'}\n")
+    path.write_text(
+        f"paths:\n  data_dir: {cfg.paths.data_dir}\n  output_dir: {cfg.paths.output_dir}\n"
+        f"library:\n  folder:\n    path: {tmp_path / 'nothing'}\n"
+    )
     assert cli.main(["--config", str(path), "doctor"]) == 1  # the media folder does not exist
     assert "ok   ffmpeg" in capsys.readouterr().out
     assert cli.main(["--config", str(path), "scan"]) == 0
@@ -79,7 +111,9 @@ def test_cli_doctor_scan_and_help(cfg, tmp_path, capsys):
 
 
 def test_module_entrypoint_prints_help():
-    out = subprocess.run([sys.executable, "-m", "fanscut", "--help"], capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, "-m", "fanscut", "--help"], capture_output=True, text=True
+    )
     assert out.returncode == 0 and "serve" in out.stdout
 
 
