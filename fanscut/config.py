@@ -173,6 +173,9 @@ class RenderCfg(BaseModel):
     plex_refresh: bool = True  # rescan the Plex sections the output lands in
     plex_collection: str = "FansCut"  # add the result to this collection; "" = don't
     poster: bool = True  # write poster.jpg next to the output (the cut's, else a frame)
+    # Series fan cuts: "folder" is a Plex movie folder (poster, .nfo); "flat" is the
+    # legacy single file `Title - fan cut.<hash>.mkv` in the output directory.
+    series_layout: Literal["folder", "flat"] = "folder"
 
 
 class AutomationCfg(BaseModel):

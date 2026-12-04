@@ -170,7 +170,15 @@ render:                  # output cache: an unchanged cut replays the existing f
   keep: true             # default keep flag for new renders
   ephemeral_days: 7      # auto-delete non-kept renders older than this; 0 = never
   language: ""           # preferred audio language tag (jpn, eng…); "" = first track
+  poster: true           # write poster.jpg next to a build
+  series_layout: folder  # folder = Plex movie folder (poster, .nfo); flat = legacy single file
 ```
+
+A series fan cut is still named `Title - fan cut.<hash>.mkv`. With
+`series_layout: folder` (the default) it lands in
+`output/Title - fan cut/` with `poster.jpg` and `Title - fan cut.nfo`, and
+is added to the Plex collection when Plex is set up. `flat` keeps the file
+directly in the output folder, which is the older layout.
 
 `ffmpeg.binary` and `render.effectcraft_cli` can only be set in the file, never
 through the settings API (see [Security](security.md)). With

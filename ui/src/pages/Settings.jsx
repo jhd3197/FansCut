@@ -371,6 +371,10 @@ export function Settings() {
             {num('render.ephemeral_days', 'Remove after', 'Days, for renders without “keep”. 0 keeps everything until you delete it.', { min: 0 })}
             {toggle('render.keep', 'Keep renders', 'Keep renders by default. Off plus a day count = watch and clean up.')}
             {text('render.language', 'Audio language', 'Preferred audio track, e.g. jpn or eng. Empty uses the first track.', { placeholder: 'jpn' })}
+            {select('render.series_layout', 'Series fan cut layout', [
+              { value: 'folder', label: 'Plex folder (poster and .nfo)' },
+              { value: 'flat', label: 'Single file (legacy name)' },
+            ], 'A Plex-style folder with poster.jpg and a .nfo, still named “Title - fan cut.<hash>”. Flat keeps the file directly in the output folder.')}
           </SettingsSection>
         )}
 
