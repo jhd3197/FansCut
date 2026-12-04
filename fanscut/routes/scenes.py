@@ -236,15 +236,44 @@ def collection(
 
 class TimelineBody(BaseModel):
     collection: str  # names the cut; picks the films unless `films` is given
-    tag: str
+    tag: str | None = None  # older single-tag form; also accepted as tags_any of one
+    tags_any: list[str] = Field(default_factory=list)
+    tags_all: list[str] = Field(default_factory=list)
+    found_by: list[str] | str | None = None
+    min_segment: float | None = Field(default=None, ge=0)
+    max_segment: float | None = Field(default=None, ge=0)
+    status: str = "accepted"
     title: str = ""
     films: list[str] | None = None  # film keys, for a franchise Plex doesn't group
 
 
 @router.post("/to-timeline", status_code=201)
 def to_timeline(core: CoreDep, body: TimelineBody) -> dict[str, Any]:
-    """Accepted scenes with a tag across a collection, as a timeline cut."""
-    return core.scenes.to_timeline(body.collection, body.tag, body.title, body.films)
+    """Tagged scenes across a collection (or the listed films), as a timeline cut.
+
+    ``tag`` still picks accepted scenes with that one tag. ``tags_any`` /
+    ``tags_all`` pick any or all of a list (overlapping moments on the same
+    film are merged). Default status is accepted. Segments are ordered by
+    source time.
+    """
+    if body.status not in ("accepted", "proposed", "rejected", "all"):
+        from marcarr.common.errors import AppError
+
+        raise AppError("status must be accepted, proposed, rejected, or all")
+    if (body.min_segment is not None and body.max_segment is not None
+            and body.min_segment > body.max_segment):
+        from marcarr.common.errors import AppError
+
+        raise AppError("min_segment must be at most max_segment")
+    return core.scenes.to_timeline(
+        body.collection, body.tag, body.title, body.films,
+        tags_any=body.tags_any or None,
+        tags_all=body.tags_all or None,
+        found_by=body.found_by,
+        min_segment=body.min_segment,
+        max_segment=body.max_segment,
+        status=body.status,
+    )
 
 
 @router.get("/analysis")

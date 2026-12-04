@@ -166,8 +166,24 @@ such as `ollama/qwen3-vl:8b` is a good, free `vision_model`.
 
 **Tagged scenes** on a collection page lists every tagged scene of its films,
 with a filter per tag. Pick a tag and **Make the cut**: the accepted scenes
-become a [timeline](timelines.md) with one segment per scene, in film order,
-ready to sync and render. Proposals don't count until you accept them.
+become a [timeline](timelines.md) with one segment per scene, in film (source)
+order, ready to sync and render. Proposals don't count until you accept them.
+
+`POST /api/scenes/to-timeline` still accepts a single `tag`. It also takes
+`tags_any` or `tags_all` for a themed cut (for example Christmas or snow),
+an optional `found_by` filter, and `min_segment` / `max_segment` in seconds.
+Accepted scenes only, unless you set `status`. Overlapping or touching moments
+on the same film become one segment. Find uses the same idea: an Any/All
+toggle next to Tags, so `christmas` OR `snow` is one search (`?match=any`).
+
+A tag read back from Marcarr can carry `found_by` (dialogue, look, a heard
+cue, or a close search). On a film's Scenes page and on a Library Tags
+detail page you can filter and sort by that and by status, so a leftover
+false Christmas tag is easy to find and reject.
+
+The built-in **Winter edition** template (`winter-edition`) is that cut of the
+films you pick: accepted `christmas` or `snow` scenes, at least two seconds,
+in source order. Preview and create it from New cut, like the other templates.
 
 ## Cast
 

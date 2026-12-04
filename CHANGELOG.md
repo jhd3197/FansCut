@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Scenes and Library Tags can filter and sort by `found_by` and status, so a
+leftover false Christmas tag (for example one found by look) is easy to
+reject. Rejected moments stay hidden unless you ask for them.
+
+`POST /api/scenes/to-timeline` can build a themed cut from several tags
+(`tags_any` or `tags_all`), with optional `found_by`, `min_segment` /
+`max_segment`, and accepted-only scenes by default, ordered by source time.
+The single `tag` parameter still works. Find has an Any/All toggle so a
+search can be Christmas or snow. The built-in Winter edition template
+(`winter-edition`) is that cut of the films you pick.
+
 FansCut now depends on Marcarr `>=0.3.6,<0.4` (the lock pins
 `marcarr==0.3.6`) and `@marcarr/settings-kit` 0.1.5. The release workflow is
 pinned to `release-reusable.yml@v0.3.6`. Marcarr 0.3.6 includes the

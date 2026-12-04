@@ -388,22 +388,47 @@ def collection_tags(name: str, tag: str = "") -> str:
 
 
 def make_timeline(
-    collection: str, tag: str, title: str = "", films: list[str] | None = None
+    collection: str,
+    tag: str = "",
+    title: str = "",
+    films: list[str] | None = None,
+    tags_any: list[str] | None = None,
+    tags_all: list[str] | None = None,
+    found_by: list[str] | None = None,
+    min_segment: float | None = None,
+    max_segment: float | None = None,
+    status: str = "accepted",
 ) -> str:
-    """Turn the accepted scenes with a tag across a collection into a FansCut timeline cut.
+    """Turn tagged scenes across a collection into a FansCut timeline cut.
 
     Args:
         collection: Collection name (also names the cut).
-        tag: The tag, e.g. "christmas".
-        title: Title of the cut (default "<collection>: <tag>").
+        tag: A single tag, e.g. "christmas". Prefer tags_any / tags_all for several.
+        title: Title of the cut (default "<collection>: <tags>").
         films: Film keys to use instead of the collection's films, for a franchise
             whose films aren't all in one Plex collection.
+        tags_any: Scenes that have any of these tags (christmas or snow).
+        tags_all: Scenes whose overlapping stretch has all of these tags.
+        found_by: Only scenes Marcarr found this way (dialogue, look-add, ...).
+        min_segment: Drop merged segments shorter than this many seconds.
+        max_segment: Drop merged segments longer than this many seconds.
+        status: accepted (default), proposed, rejected, or all.
     """
-    t = _call(
-        "POST",
-        "/api/scenes/to-timeline",
-        json={"collection": collection, "tag": tag, "title": title, "films": films},
-    )
+    body: dict[str, object] = {"collection": collection, "title": title, "films": films,
+                               "status": status}
+    if tag:
+        body["tag"] = tag
+    if tags_any:
+        body["tags_any"] = tags_any
+    if tags_all:
+        body["tags_all"] = tags_all
+    if found_by:
+        body["found_by"] = found_by
+    if min_segment is not None:
+        body["min_segment"] = min_segment
+    if max_segment is not None:
+        body["max_segment"] = max_segment
+    t = _call("POST", "/api/scenes/to-timeline", json=body)
     return f'Created timeline {t["id"]} "{t["title"]}". Open it in FansCut to sync and render.'
 
 

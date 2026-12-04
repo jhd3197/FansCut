@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildScenes, dedupeMoments, edgeNote, hasPerson, isAI, midLine, nextCut, personKeys, prevCut, segWindow,
-  snapEdge, speechLines, tagGroups, trimSegment,
+  buildScenes, dedupeMoments, edgeNote, filterScenes, hasPerson, isAI, midLine, nextCut, personKeys, prevCut, segWindow,
+  snapEdge, sortScenes, speechLines, tagGroups, trimSegment,
 } from './Scenes.jsx';
 
 describe('scenes from tag rows', () => {
@@ -105,5 +105,26 @@ describe('scenes editor helpers', () => {
     expect(doc.parts[1].segments[0].start).toBe(50);
     expect(() => trimSegment(doc, 2, 60, 60.2)).toThrow();
     expect(() => trimSegment(doc, 3, 0, 1)).toThrow();
+  });
+});
+
+describe('filter and sort scenes for occasion review', () => {
+  const rows = [
+    { id: 'a', start: 100, end: 200, tags: ['christmas'], status: 'accepted', summary: 'Presents', found_by: 'dialogue' },
+    { id: 'b', start: 300, end: 400, tags: ['christmas'], status: 'proposed', summary: 'Snow, not Christmas', found_by: 'look-add' },
+    { id: 'c', start: 500, end: 600, tags: ['christmas'], status: 'rejected', found_by: 'look-add' },
+  ];
+  it('hides rejected by default and can list only rejected rows', () => {
+    expect(buildScenes(rows).map((s) => s.id)).toEqual(['a', 'b']);
+    expect(buildScenes(rows, { rejected: true }).map((s) => s.id)).toEqual(['c']);
+    expect(buildScenes(rows, { rejected: true })[0].tags).toEqual(['christmas']);
+  });
+  it('filters by found_by and status, and sorts proposed first', () => {
+    const scenes = buildScenes(rows);
+    expect(filterScenes(scenes, { foundBy: 'look-add' }).map((s) => s.id)).toEqual(['b']);
+    expect(filterScenes(scenes, { status: 'accepted' }).map((s) => s.id)).toEqual(['a']);
+    expect(filterScenes(scenes, { status: 'proposed' }).map((s) => s.id)).toEqual(['b']);
+    expect(sortScenes(scenes, 'status').map((s) => s.id)).toEqual(['b', 'a']);
+    expect(sortScenes(scenes, 'found_by').map((s) => s.id)).toEqual(['a', 'b']);
   });
 });

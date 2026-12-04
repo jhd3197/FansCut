@@ -65,6 +65,21 @@ describe('scene rows', () => {
     expect(matchRows(rows, { person: 'Ron' }).map((r) => r.id)).toEqual(['3']);
     expect(matchRows(rows, { off: new Set(['a']), tags: ['snow'] }).map((r) => r.id)).toEqual(['3']);
   });
+
+  it('matches any tag when match is any, and every tag by default', () => {
+    expect(matchRows(rows, { tags: ['snow', 'fire'], match: 'any' }).map((r) => r.id)).toEqual(['1', '2', '3', '4']);
+    expect(matchRows(rows, { tags: ['snow', 'fire'], match: 'all' }).map((r) => r.id)).toEqual(['3']);
+  });
+
+  it('merges tags of overlapping rows so any/all can see both', () => {
+    const out = dedupeRows([
+      { id: 'c', film_key: 'a', start: 0, end: 10, tags: ['christmas'], status: 'accepted' },
+      { id: 's', film_key: 'a', start: 0.5, end: 9.5, tags: ['snow'], status: 'accepted' },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].id).toBe('c');
+    expect([...out[0].tags].sort()).toEqual(['christmas', 'snow']);
+  });
 });
 
 describe('ticking scenes in and out', () => {

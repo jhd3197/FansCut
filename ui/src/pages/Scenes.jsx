@@ -67,11 +67,14 @@ export function dedupeMoments(rows) {
   return out.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
-// Scenes from a film's tag rows: rejected rows left out, rows over (mostly) the same range
-// grouped. The best row (accepted first) is the anchor: it gives the range and the name.
-// `tags` come from accepted rows, `ai` from proposed ones; `ids` are every row behind it.
-export function buildScenes(rows) {
-  const live = dedupeMoments(visibleRows(rows)).filter((x) => x.status !== 'rejected');
+// Scenes from a film's tag rows: rejected rows left out (unless `rejected` is set),
+// rows over (mostly) the same range grouped. The best row (accepted first) is the
+// anchor: it gives the range and the name. `tags` come from accepted rows, `ai`
+// from proposed ones; `ids` are every row behind it.
+export function buildScenes(rows, { rejected = false } = {}) {
+  const live = dedupeMoments(visibleRows(rows)).filter((x) => rejected
+    ? x.status === 'rejected'
+    : x.status !== 'rejected');
   const groups = [];
   for (const r of [...live].sort((a, b) => rank(b) - rank(a) || a.start - b.start)) {
     const g = groups.find((x) => iou(x.anchor, r) >= 0.5);
@@ -81,7 +84,7 @@ export function buildScenes(rows) {
   return groups.map(({ anchor, rows: rs }) => {
     const kept = rs.filter((x) => x.status === 'accepted');
     const proposed = rs.filter((x) => x.status === 'proposed');
-    const tags = uniq(kept.flatMap(shownTags));
+    const tags = uniq((rejected ? rs : kept).flatMap(shownTags));
     const people = [];
     for (const p of rs.flatMap((x) => x.people || [])) {
       const who = typeof p === 'string' ? { character: p } : p;
@@ -97,6 +100,36 @@ export function buildScenes(rows) {
       ids: rs.flatMap((x) => [x.id, ...(x.dups || [])]),
     };
   }).sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+// Scenes that pass the tag, person, status and found_by filters.
+export function filterScenes(scenes, { tag = '', personKeys: keys = null, status = '', foundBy = '' } = {}) {
+  return (scenes || []).filter((s) => {
+    if (tag && !s.tags.includes(tag) && !s.ai.includes(tag)) return false;
+    if (keys && !hasPerson(s, keys)) return false;
+    if (status === 'accepted' && !s.kept.length) return false;
+    if (status === 'proposed' && !s.proposed.length) return false;
+    if (foundBy && !(s.foundBy || []).includes(foundBy)) return false;
+    return true;
+  });
+}
+
+// time (default), found_by, or status (proposed first, so leftovers are easy to reject).
+export function sortScenes(scenes, sort = 'time') {
+  const out = [...(scenes || [])];
+  if (sort === 'found_by') {
+    out.sort((a, b) => {
+      const la = (a.foundBy || []).map(foundByLabel).join(', ') || 'zzz';
+      const lb = (b.foundBy || []).map(foundByLabel).join(', ') || 'zzz';
+      return la.localeCompare(lb) || a.start - b.start;
+    });
+  } else if (sort === 'status') {
+    const score = (s) => (s.proposed?.length ? 0 : s.kept?.length ? 1 : 2);
+    out.sort((a, b) => score(a) - score(b) || a.start - b.start);
+  } else {
+    out.sort((a, b) => a.start - b.start || a.end - b.end);
+  }
+  return out;
 }
 
 // The names a person goes by in tags: the actor's name and, from the cast, the character.
@@ -401,6 +434,9 @@ export function ScenesPage() {
   const sel = params.get('scene') || null;
   const person = params.get('person') || '';
   const tagF = params.get('tag') || '';
+  const statusF = params.get('status') || '';
+  const foundF = params.get('found_by') || '';
+  const sortF = params.get('sort') || 'time';
   const cut = params.get('cut') || '';
   const segN = Number(params.get('seg')) || 0;
   const from = Number(params.get('from'));
@@ -449,7 +485,7 @@ export function ScenesPage() {
   const duration = doc?.duration || data?.film?.duration || 0;
   const cast = useMemo(() => data?.cast || [], [data]);
   const keys = useMemo(() => personKeys(person, cast), [person, cast]);
-  const scenes = useMemo(() => buildScenes(data?.tags), [data]);
+  const scenes = useMemo(() => buildScenes(data?.tags, { rejected: statusF === 'rejected' }), [data, statusF]);
   const lines = useMemo(() => speechLines(doc?.lines), [doc]);
   const cuts = useMemo(() => cutsOf(doc?.shots), [doc]);
   const silence = useMemo(() => signals.data?.signals?.silence || [], [signals.data]);
@@ -706,9 +742,13 @@ export function ScenesPage() {
   for (const s of scenes) for (const g of uniq([...s.tags, ...s.ai])) counts.set(g, (counts.get(g) || 0) + 1);
   const topTags = [...counts].sort((a, b) => b[1] - a[1] || tagLabel(names, a[0]).localeCompare(tagLabel(names, b[0]))).slice(0, 8);
   if (tagF && !counts.has(tagF)) topTags.push([tagF, 0]);
-  const matches = (s) => (!tagF || s.tags.includes(tagF) || s.ai.includes(tagF)) && (!keys || hasPerson(s, keys));
-  const filtering = !!tagF || !!keys;
-  const lit = scenes.filter(matches);
+  const foundCounts = new Map();
+  for (const s of scenes) for (const v of s.foundBy || []) foundCounts.set(v, (foundCounts.get(v) || 0) + 1);
+  const foundOpts = [...foundCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (foundF && !foundCounts.has(foundF)) foundOpts.push([foundF, 0]);
+  const matches = (s) => filterScenes([s], { tag: tagF, personKeys: keys, status: statusF === 'rejected' ? '' : statusF, foundBy: foundF }).length > 0;
+  const filtering = !!tagF || !!keys || !!statusF || !!foundF;
+  const lit = sortScenes(scenes.filter(matches), sortF);
   const D = duration || 1;
   const hours = [];
   for (let h = 0; h <= D; h += 1800) hours.push(h);
@@ -720,7 +760,7 @@ export function ScenesPage() {
     stop();
   };
 
-  const inWin = scenes.filter((s) => s.end > win[0] && s.start < win[1]);
+  const inWin = (filtering ? lit : scenes).filter((s) => s.end > win[0] && s.start < win[1]);
   const status = (s) => (s.kept.length === 0
     ? 'AI scene, not confirmed'
     : `${s.tags.length} ${s.tags.length === 1 ? 'tag' : 'tags'}${s.ai.length ? ` · ${s.ai.length} from AI to review` : ''}`);
@@ -939,7 +979,20 @@ export function ScenesPage() {
               {topTags.map(([g, n]) => (
                 <FilterChip key={g} on={tagF === g} count={n} onClick={() => patch({ tag: tagF === g ? null : g })}>{tagLabel(names, g)}</FilterChip>
               ))}
+              {foundOpts.length > 0 && <Label as="span" className="lab sx-showlab">Found by</Label>}
+              {foundOpts.map(([v, n]) => (
+                <FilterChip key={v} on={foundF === v} count={n} onClick={() => patch({ found_by: foundF === v ? null : v })}>{foundByLabel(v)}</FilterChip>
+              ))}
+              <Label as="span" className="lab sx-showlab">Status</Label>
+              {[['accepted', 'Accepted'], ['proposed', 'Proposed'], ['rejected', 'Rejected']].map(([id, lab]) => (
+                <FilterChip key={id} on={statusF === id} onClick={() => patch({ status: statusF === id ? null : id })}>{lab}</FilterChip>
+              ))}
               <span className="sx-grow" />
+              <div className="sx-sort" role="group" aria-label="Sort scenes">
+                {[['time', 'Time'], ['found_by', 'Found by'], ['status', 'Status']].map(([id, lab]) => (
+                  <FilterChip key={id} on={sortF === id} onClick={() => patch({ sort: id === 'time' ? null : id })}>{lab}</FilterChip>
+                ))}
+              </div>
               <span className="mono sx-of">{filtering ? `${lit.length} of ${scenes.length} scenes` : `${scenes.length} scenes`}</span>
             </div>
 
