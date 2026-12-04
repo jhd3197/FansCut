@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+A series fan cut now gets the same finish as a timeline render: a Plex-style
+folder (`output/Title - fan cut/`), `poster.jpg`, a `.nfo`, and a Plex
+collection add when Plex is set up. The file is still named
+`Title - fan cut.<hash>.mkv`. Settings → Output has a layout option;
+`render.series_layout: flat` keeps the older single-file path.
+
 Built-in cut templates are data-driven schema-1 JSON under
 `fanscut/templates/builtins/v1/`, including a themed supercut type with
 `tag_rules` (Winter edition is one). New cut (`/new`) previews what the cut

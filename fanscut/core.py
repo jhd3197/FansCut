@@ -436,7 +436,11 @@ class Core:
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
         h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters)
-        out = self.cfg.output_dir / f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
+        filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
+        if self.cfg.render.series_layout == "folder":
+            out = self.cfg.output_dir / stem / filename
+        else:
+            out = self.cfg.output_dir / filename
         tmp = out.with_name(f"{out.stem}.part{out.suffix}")
         rp.output, rp.output_tmp, rp.cache_key = str(out), str(tmp), h
         rp.command[-1] = str(tmp)
@@ -473,16 +477,20 @@ class Core:
             if not payload.get("refresh"):
                 hit = self.renders.hit(rp.cache_key)
                 if hit:
+                    extras = self._series_finalize_existing(hit["path"])
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
                             "cache_key": rp.cache_key, "keep": hit["keep"],
-                            "message": f"cached: {hit['path']}"}
+                            "message": f"cached: {hit['path']}", **extras}
             ctx.progress(0, f"rendering ({rp.mode}): {rp.reason}")
+            Path(rp.output).parent.mkdir(parents=True, exist_ok=True)
             out = run.execute(rp, Path(tmp), ctx.progress, ctx.cancel)
+        extras = self._finalize_series_render(out)
         row = self.renders.add(rp.cache_key, payload["series_key"], payload.get("title", ""),
                                out, rp.mode, bool(keep), job_id=ctx.job_id)
         swept = self.sweep_renders()
         return {"output": out, "mode": rp.mode, "cached": False, "cache_key": rp.cache_key,
-                "keep": row["keep"], "swept": swept["removed"], "message": f"wrote {out}"}
+                "keep": row["keep"], "swept": swept["removed"], "message": f"wrote {out}",
+                **extras}
 
     # -- rendered output (cache, keep/evict) ------------------------------------
     def list_renders(self, series_key: str | None = None) -> list[dict[str, Any]]:
@@ -1118,6 +1126,44 @@ class Core:
             with contextlib.suppress(OSError):
                 tmp.unlink()
             return None
+
+    def _series_cut_name(self, output: str) -> str:
+        """The Plex / folder title of a series fan cut, from its output path."""
+        p = Path(output)
+        if self.cfg.render.series_layout == "folder":
+            return p.parent.name
+        stem = p.stem  # "Title - fan cut.<hash>"
+        return stem.rsplit(".", 1)[0] if "." in stem else stem
+
+    def _series_finalize_existing(self, output: str) -> dict[str, Any]:
+        """Poster and .nfo already next to a cached series render, if any."""
+        folder = Path(output).parent
+        show = self._series_cut_name(output)
+        poster = folder / "poster.jpg"
+        nfo = folder / f"{show}.nfo"
+        return {
+            "poster": str(poster) if poster.is_file() else None,
+            "nfo": str(nfo) if nfo.is_file() else None,
+            "plex": "cached",
+        }
+
+    def _finalize_series_render(self, output: str) -> dict[str, Any]:
+        """Plex-style extras for a series fan cut: .nfo, poster, optional Plex collection."""
+        from .timeline import render as tl_render
+
+        show = self._series_cut_name(output)
+        folder = Path(output).parent
+        nfo_path = folder / f"{show}.nfo"
+        try:
+            nfo_path.write_text(tl_render.nfo_movie(show), encoding="utf-8")
+            nfo = str(nfo_path)
+        except OSError:
+            nfo = None
+        poster = None
+        if self.cfg.render.poster:
+            poster = self._write_poster(folder, output)
+        plex = self._plex_finalize(show, [output], collection=True)
+        return {"poster": poster, "nfo": nfo, "plex": plex}
 
     def _plex_finalize(self, show: str, outputs: list[str], collection: bool = True,
                        tid: str | None = None) -> str:
