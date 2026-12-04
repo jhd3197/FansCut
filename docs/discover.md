@@ -16,17 +16,27 @@ from your own footage and join a "FansCut" collection in Plex.
 
 ## Templates
 
-"New cut from template" (trilogy merge, watch order, chronological, canon,
-winter edition) writes `README.md`, `fanscut.json` and `outline.md` for a new
-cut repo and can push it to a private GitHub repo (`community.github_token` or
-`FANSCUT_GITHUB_TOKEN`). Winter edition builds a supercut of accepted
-Christmas or snow scenes on the films you pick.
+Built-in templates live in `fanscut/templates/builtins/v1/` as schema-1 JSON
+(identity, who it is for, and for a themed supercut the `tag_rules` that pick
+scenes). FansCut validates them on load. "New cut from template" (trilogy
+merge, watch order, chronological, canon, winter edition) previews what the
+cut will contain and an estimated length, then writes `README.md`,
+`fanscut.json` and `outline.md` for a new cut repo and can push it to a
+private GitHub repo (`community.github_token` or `FANSCUT_GITHUB_TOKEN`).
+Winter edition is a supercut of accepted Christmas or snow scenes on the
+films you pick. The exported `fanscut.json` is a schema-2 timeline recipe,
+the same shape a community cut repo publishes.
 
 ## Community cuts
 
 Discover reads the community index (`community.index_url`, an `index.json`
 that only links to repos) and rates each cut ready / partly ready / not
-available against your library, naming what's missing. Cuts install by repo
-URL at a pinned commit SHA; My cuts checks for and pulls updates (the
-`cut_updates` schedule does the check daily). A cut's poster is downloaded
-once and used on render.
+available against your library, naming what's missing. The Community cuts
+gallery on Discover shows each index entry with its kind, the films or show
+it needs, and the repo it comes from. When the index has no cuts yet, the
+gallery says so and points you at adding a cut by repo URL or starting from
+a template. Cuts install by repo URL at a pinned commit SHA; My cuts checks
+for and pulls updates (the `cut_updates` schedule does the check daily). A
+cut's poster is downloaded once and used on render. An optional `tag_rules`
+object on an index entry (same shape as a built-in supercut template) is
+shown on the tile; the recipe in the cut repo remains the source of truth.

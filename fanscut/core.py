@@ -1651,9 +1651,13 @@ class Core:
         for e in self._index():
             status, missing = community.availability(e, tmdb, tvdb)
             out.append({"id": f"repo:{e['slug']}", "kind": "community", "poster_kind": e["kind"],
-                        "title": e["name"], "category": e["category"], "tagline": e["tagline"],
+                        "name": e["name"], "title": e["name"], "category": e["category"],
+                        "tagline": e["tagline"],
                         "status": status, "missing": missing, "repo": e["repo"],
-                        "poster": e["poster"], "installed": installed.get(e["slug"]),
+                        "source": e["slug"], "poster": e["poster"],
+                        "installed": installed.get(e["slug"]),
+                        "sources": e["sources"],
+                        "tag_rules": e.get("tag_rules") or None,
                         "tmdb_ids": [x["tmdb"] for x in e["sources"] if x.get("tmdb")],
                         "genres": suggest.rank_genres(
                             [genres_of.get(x.get("tmdb"), []) for x in e["sources"]]
@@ -1661,7 +1665,8 @@ class Core:
                         "season": suggest.season_for(
                             e["name"], [x["title"] for x in e["sources"]], e.get("season")),
                         "tvdb_ids": [x["tvdb"] for x in e["sources"] if x.get("tvdb")],
-                        "detail": {"sources": len(e["sources"]), "variants": e["variants"]}})
+                        "detail": {"sources": len(e["sources"]), "variants": e["variants"],
+                                   "repo": e["repo"], "slug": e["slug"], "kind": e["kind"]}})
         return {"index": self.cfg.community.index_url, "cuts": out}
 
     def install_cut(self, url: str, ref: str | None = None) -> dict[str, Any]:
@@ -1808,10 +1813,14 @@ class Core:
             if t.get("tags_any") or t.get("tags_all"):
                 if not films:
                     raise AppError("pick at least one film")
-                if not title and t["id"] == "winter-edition" and len(films) == 1:
-                    name = f"Winter edition of {films[0]['title']}"
+                if title:
+                    name = title
+                elif len(films) == 1 and t.get("title_one"):
+                    name = str(t["title_one"]).format(title=films[0]["title"])
+                elif t.get("title_many"):
+                    name = str(t["title_many"])
                 else:
-                    name = title or t["label"]
+                    name = t["label"]
                 try:
                     doc = self.scenes.themed_doc(
                         name,
@@ -1833,7 +1842,7 @@ class Core:
                 doc["credits"].setdefault("based_on", f"FansCut template: {t['label']}")
                 doc["credits"].setdefault("license", "CC-BY-4.0")
                 doc.setdefault("category", "Supercuts")
-                doc.setdefault("tagline", t["description"][:80])
+                doc.setdefault("tagline", t.get("tagline") or t["description"][:80])
             else:
                 name = title or " + ".join(str(f["title"]) for f in films)[:200]
                 doc = templates.movie_doc(t, name, films, author)
@@ -1855,8 +1864,9 @@ class Core:
     def template_preview(self, tid: str, params: dict[str, Any]) -> dict[str, Any]:
         from . import templates
 
+        t = templates.get(tid)
         doc, _key = self.template_doc(tid, params)
-        return {"files": templates.files(templates.get(tid), doc)}
+        return {"files": templates.files(t, doc), "preview": templates.summarize(t, doc)}
 
     def template_create(self, tid: str, params: dict[str, Any]) -> dict[str, Any]:
         """Write the repo files locally, add the timeline, optionally push a private repo."""
