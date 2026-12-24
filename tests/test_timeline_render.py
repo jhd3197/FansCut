@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,39 @@ def test_timeline_renders_plex_layout(tl_client, cfg):
     res2 = tl_client.get(f"/api/jobs/{job2['id']}").json()["result"]
     assert res2["cached"] == 2 and res2["outputs"] == res["outputs"]
     assert [r["keep"] for r in tl_client.core.list_renders()] == [True, True]
+
+
+def _optional_timeline(tl_client, *, all_optional=False):
+    doc = deepcopy(TL)
+    doc["toggles"] = [{"id": "extra", "label": "Extra", "default": False, "needs": []}]
+    doc["variants"] = [{"id": "long", "label": "Extended", "toggles": {"extra": True}}]
+    for part in doc["parts"][0 if all_optional else 1:]:
+        for segment in part["segments"]:
+            segment["when"] = "extra"
+    tid = tl_client.post(f"/api/series/{KEY}/timelines", json=doc).json()["id"]
+    tl_client.post(f"/api/timelines/{tid}/sync").raise_for_status()
+    tl_client.core.worker.run_pending()
+    return f"/api/timelines/{tid}/render"
+
+
+def test_variant_reusing_first_part_builds_in_its_own_folder(tl_client):
+    endpoint = _optional_timeline(tl_client)
+
+    def render(variant):
+        job = tl_client.post(endpoint, json={"mode": "encode", "variant": variant}).json()
+        tl_client.core.worker.run_pending()
+        done = tl_client.get(f"/api/jobs/{job['id']}").json()
+        assert done["status"] == "done", done["message"]
+        return done["result"]
+
+    original = render(None)
+    variant = render("long")
+    assert len(variant["outputs"]) == 2
+    for name in variant["outputs"]:
+        assert "Extended" in name and Path(name).is_file()
+        assert Path(name).with_suffix(".nfo").is_file()
+    assert render(None)["outputs"] == original["outputs"]
+    assert render("long")["cached"] == 2
 
 
 def test_timeline_render_requires_sync(tl_client):

@@ -25,6 +25,7 @@ def test_render_hash_is_stable_and_sensitive(tmp_path):
     assert h1 == render_hash("folder:X", cut, "copy", ff, [])
     assert h1 != render_hash("folder:X", cut, "encode", ff, [])
     assert h1 != render_hash("folder:Y", cut, "copy", ff, [])
+    assert h1 != render_hash("folder:X", cut, "copy", FFmpegCfg(container="mp4"), [])
     f.write_bytes(b"y" * 200)  # same path, new size -> source changed
     assert h1 != render_hash("folder:X", cut, "copy", ff, [])
 
@@ -36,6 +37,8 @@ def test_render_store_roundtrip(db, tmp_path):
     row = store.add("h1", SERIES, "Harbor Lights", str(out), "copy", keep=True, job_id="j1")
     assert row["keep"] is True and row["size_bytes"] == 4 and row["file_exists"] is True
     assert store.hit("h1")["path"] == str(out)
+    assert store.key_for("h1", str(out)) == "h1"
+    assert store.key_for("h1", str(tmp_path / "other.mkv")) != "h1"
     assert store.set_keep("h1", False)["keep"] is False
     out.unlink()
     assert store.hit("h1") is None  # file vanished: stale row dropped

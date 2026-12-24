@@ -444,7 +444,8 @@ class Core:
         else:
             out = self.cfg.output_dir / filename
         tmp = out.with_name(f"{out.stem}.part{out.suffix}")
-        rp.output, rp.output_tmp, rp.cache_key = str(out), str(tmp), h
+        rp.output, rp.output_tmp = str(out), str(tmp)
+        rp.cache_key = self.renders.key_for(h, rp.output)
         rp.command[-1] = str(tmp)
         return rp
 
@@ -1062,6 +1063,7 @@ class Core:
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
                                 self.cfg.ffmpeg, rp.chapters)
+                h = self.renders.key_for(h, str(out))
                 n_parts = len(doc["parts"])
                 if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
                     ctx.phase(3, 5, "Cut and join",

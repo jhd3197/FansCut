@@ -102,6 +102,33 @@ def test_render_job_end_to_end(media_client, cfg):
     assert done3["cached"] is False and done3["output"] == out
 
 
+@pytest.mark.parametrize("setting", ["layout", "container", "output_folder"])
+def test_export_matches_preview_after_setting_change(media_client, cfg, setting, tmp_path):
+    endpoint = f"/api/series/{KEY}/render"
+
+    def render():
+        job = media_client.post(endpoint, json={"mode": "encode"}).json()
+        media_client.core.worker.run_pending()
+        done = media_client.get(f"/api/jobs/{job['id']}").json()
+        assert done["status"] == "done", done["message"]
+        return done["result"]
+
+    first = render()
+    if setting == "layout":
+        cfg.render.series_layout = "flat"
+    elif setting == "container":
+        cfg.ffmpeg.container = "mp4"
+    else:
+        cfg.paths.output_dir = str(tmp_path / "new-output")
+    dry = media_client.post(endpoint, json={"dry_run": True, "mode": "encode"}).json()
+    assert not dry["cached"]
+    second = render()
+    assert second["output"] == dry["render"]["output"] != first["output"]
+    assert Path(second["output"]).is_file() and Path(first["output"]).is_file()
+    assert len(media_client.core.list_renders()) == 2
+    assert render()["cached"]
+
+
 def test_flat_layout_keeps_the_legacy_path(media_client, cfg):
     cfg.render.series_layout = "flat"
     media_client.put(f"/api/series/{KEY}/settings", json={"pad": 0, "min_segment": 1})

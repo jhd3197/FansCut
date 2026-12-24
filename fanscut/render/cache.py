@@ -3,8 +3,8 @@
 The cache key is a hash of everything that determines the output bytes: the
 ordered segments (with each source file's mtime and size, so a replaced episode
 invalidates the entry), the resolved render mode, the chapters and the ffmpeg
-encoding settings. The output file is named after the hash, so a repeat render
-of an unchanged cut is a lookup, not an ffmpeg run.
+encoding settings. Series filenames include the content hash. Each destination
+gets its own database key so variants and alternate layouts coexist.
 
 Rows whose files disappear are dropped on sight; rows with keep=0 are deleted
 by the sweep once they are older than `render.ephemeral_days`.
@@ -50,6 +50,9 @@ def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
         "chapters": chapters,
         "options": {**cut.options.__dict__, "trim_kinds": list(cut.options.trim_kinds)},
     }
+    # MKV is the original format. Preserve existing MKV filenames on upgrade.
+    if ff.container != "mkv":
+        payload["container"] = ff.container
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -73,6 +76,13 @@ class RenderStore:
     def get(self, h: str) -> dict[str, Any] | None:
         row = self.db.one("SELECT * FROM renders WHERE hash = ?", (h,))
         return self._row(row) if row else None
+
+    def key_for(self, content: str, path: str) -> str:
+        """Use a legacy content-only row only at its original destination."""
+        legacy = self.db.one("SELECT path FROM renders WHERE hash = ?", (content,))
+        if legacy and legacy["path"] == path:
+            return content
+        return hashlib.sha256(f"{content}\0{path}".encode()).hexdigest()
 
     def hit(self, h: str, *, keep: bool = False) -> dict[str, Any] | None:
         """Reuse can pin a file. Only an explicit change in Jobs can unpin it."""
