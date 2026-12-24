@@ -30,9 +30,11 @@ Secrets are never logged.
 output folders, and the media folder. The Settings page can test the
 connection to each source.
 
-![Setup check listing ffmpeg, the data and output folders and the media folder](screenshots/07-status.png)
+Open **Settings → Sources** and use **Test** next to the relevant service
+or folder. If Plex connects but episodes are missing, check the
+[path mappings](docker.md#sonarr-radarr-and-plex-paths) below the folder settings.
 
-*The setup check (from an older build of the UI).*
+![Sources settings showing a successful Plex connection and folder tests with fictional data](screenshots/07-status.png)
 
 ## Common problems
 
