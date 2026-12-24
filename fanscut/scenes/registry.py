@@ -130,8 +130,10 @@ class Registry:
         wait = 0.0
         while not stop.wait(wait):
             try:
+                # This loop owns backoff. Cancel old registrations on settings changes.
                 handle = register_app(NAME, needs(cfg), url=m.url, client=client,
-                                      version=__version__, base_url=m.app_url, heartbeat=True)
+                                      version=__version__, base_url=m.app_url, heartbeat=True,
+                                      retries=0, stop=stop)
             except Exception as exc:  # noqa: BLE001 - FansCut runs without the registry
                 msg = refusal(exc)
                 with self._lock:
@@ -184,7 +186,7 @@ class Registry:
             out["error"], out["refused"] = error, no
             return out
         waiting = any(not m.enabled for m in h.reply.modules.values())
-        if refresh and waiting and time.monotonic() - self._beaten > REFRESH:
+        if refresh and waiting and time.monotonic() - self._beaten >= REFRESH:
             self._refresh(h)
         err = h.last_error
         out["state"] = "failed" if err is not None else "registered"

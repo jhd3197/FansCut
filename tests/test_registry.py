@@ -166,7 +166,8 @@ def test_a_waiting_module_is_asked_about_again_soon(reg, monkeypatch):
     assert len(responses.calls) == 1  # asked a moment ago: reused
     responses.replace(responses.POST, REGISTER,
                       json=_reply(tags={"status": "available", "enabled": True, "state": "on", "detail": ""}))
-    monkeypatch.setattr(registry, "REFRESH", 0.0)
+    # Cross the actual refresh interval even on a coarse monotonic clock.
+    monkeypatch.setattr(reg, "_beaten", reg._beaten - registry.REFRESH)
     assert reg.status()["modules"]["tags"]["enabled"] is True
     assert len(responses.calls) == 2
 
@@ -177,7 +178,7 @@ def test_a_heartbeat_that_fails_keeps_the_last_answer(reg, monkeypatch):
     reg.start()
     _wait(reg, "registered")
     responses.replace(responses.POST, REGISTER, status=403, json={"detail": "revoked"})
-    monkeypatch.setattr(registry, "REFRESH", 0.0)
+    monkeypatch.setattr(reg, "_beaten", reg._beaten - registry.REFRESH)
     st = reg.status()
     assert st["state"] == "failed" and st["refused"] and st["modules"]["scenes"]["enabled"]
 

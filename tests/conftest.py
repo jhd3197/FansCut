@@ -123,7 +123,14 @@ def test_host(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_retry_sleep(monkeypatch):
-    monkeypatch.setattr("marcarr.common.clients.base.time.sleep", lambda _s: None)
+    # Replacing time.sleep on the module itself also disables thread waits in other tests.
+    from unittest.mock import Mock
+
+    from marcarr.common.clients import base
+
+    clock = Mock(wraps=base.time)
+    clock.sleep.return_value = None
+    monkeypatch.setattr(base, "time", clock)
 
 
 class FakeLLM:
