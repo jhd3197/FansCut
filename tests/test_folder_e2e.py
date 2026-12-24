@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from shutil import copyfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,6 +36,24 @@ def test_folder_series_and_probed_durations(media_client):
     eps = media_client.get(f"/api/series/{KEY}/episodes").json()["episodes"]
     assert [e["id"] for e in eps] == ["S01E01", "S01E02", "S01E03"]
     assert all(e["duration"] == pytest.approx(6, abs=0.3) for e in eps)
+
+
+def test_season_selection_matches_episode_table(media_client, tmp_path):
+    media = tmp_path / "media" / "Tide Pool"
+    for n in (1, 2, 3):
+        copyfile(media / f"Tide Pool - S01E0{n}.mkv", media / f"Tide Pool - S02E0{n}.mkv")
+    base = f"/api/series/{KEY}"
+    media_client.put(f"{base}/match", json={"mal_id": 900001}).raise_for_status()
+    episodes = media_client.get(f"{base}/episodes").json()["episodes"]
+    expected = [e["id"] for e in episodes if e["season"] == 2 and e["include"]]
+    assert expected == ["S02E01", "S02E03"]
+    cut = media_client.post(f"{base}/cut", json={"seasons": [2]}).json()
+    assert cut["kept_episodes"] == expected
+
+    # An explicit season match still starts at catalogue episode one.
+    media_client.put(f"{base}/match", json={"mal_id": 900001, "season": 2}).raise_for_status()
+    cut = media_client.post(f"{base}/cut", json={"seasons": [2]}).json()
+    assert cut["kept_episodes"] == ["S02E01"]
 
 
 def test_render_job_end_to_end(media_client, cfg):

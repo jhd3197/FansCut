@@ -413,10 +413,12 @@ class Core:
 
     def build_cut(self, key: str, seasons: list[int] | None = None,
                   options: dict[str, Any] | None = None) -> tuple[CutPlan, list[Episode]]:
-        episodes = self._in_seasons(self.library.episodes(key), seasons)
+        all_episodes = self.library.episodes(key)
+        episodes = self._in_seasons(all_episodes, seasons)
         if not episodes:
             raise NotFoundError("no episodes in that selection")
-        labels, _ = self.labels_for(key, episodes)
+        # Whole-show matches count earlier seasons even in a single-season cut.
+        labels, _ = self.labels_for(key, all_episodes)
         opts = _opts_from(self.settings(key), options)
         plan_eps = self._plan_episodes(episodes, labels, self.overrides(key), self.trims(key),
                                        self.custom_segments(key))
