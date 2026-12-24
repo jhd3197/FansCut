@@ -1110,11 +1110,11 @@ class Core:
                       or (self._write_poster(show_dir, outputs[0]) if outputs else None))
         ctx.phase(5, 5, "Add to Plex", "rescan and collection" if self.cfg.library.plex.url
                   else "no Plex set up: the files are in the output folder")
-        plex_note = self._plex_finalize(show, outputs,
-                                        collection=payload.get("collection", True), tid=tid)
+        plex = self._plex_finalize(show, outputs,
+                                   collection=payload.get("collection", True), tid=tid)
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
                 "poster": poster, "subtitles": sidecars, "stats": stats,
-                "warnings": warnings, "plex": plex_note,
+                "warnings": warnings, **plex,
                 "message": f"wrote {len(outputs)} part(s) to {show_dir} ({cached} cached)"}
 
     def _installed_poster(self, tid: str, show_dir: Path) -> str | None:
@@ -1163,6 +1163,7 @@ class Core:
             "poster": str(poster) if poster.is_file() else None,
             "nfo": str(nfo) if nfo.is_file() else None,
             "plex": "cached",
+            "plex_added": False,
         }
 
     def _finalize_series_render(self, output: str) -> dict[str, Any]:
@@ -1181,10 +1182,10 @@ class Core:
         if self.cfg.render.poster:
             poster = self._write_poster(folder, output)
         plex = self._plex_finalize(show, [output], collection=True)
-        return {"poster": poster, "nfo": nfo, "plex": plex}
+        return {"poster": poster, "nfo": nfo, **plex}
 
     def _plex_finalize(self, show: str, outputs: list[str], collection: bool = True,
-                       tid: str | None = None) -> str:
+                       tid: str | None = None) -> dict[str, Any]:
         """Settings → Add to Plex: rescan, then add the result to the FansCut collection.
 
         Plex scans in the background, so the new item is often not there yet; the
@@ -1194,11 +1195,11 @@ class Core:
         name = rcfg.plex_collection.strip()
         if not (collection and name and self.cfg.library.plex.url
                 and self.cfg.library.plex.token and outputs):
-            return note
+            return {"plex": note, "plex_added": False}
         try:
             item, section = self._plex_find(show)
             if not item:
-                return f"{note}; “{show}” not found in Plex yet (rescan picks it up)"
+                return {"plex": f"{note}. “{show}” not found in Plex yet", "plex_added": False}
             rk = str(item["ratingKey"])
             plex = self.library.plex()
             assert plex is not None
@@ -1206,9 +1207,10 @@ class Core:
             plex.add_to_collection(cid, rk)  # Plex dedups
             if tid:
                 self._remember_plex("cut", tid, rk, show)
-            return f"{note}; added “{show}” to the {name} collection"
+            return {"plex": f"{note}. Added “{show}” to the {name} collection",
+                    "plex_added": True}
         except Exception as exc:  # noqa: BLE001 - collection add is a courtesy
-            return f"{note}; collection step failed: {exc}"
+            return {"plex": f"{note}. Collection step failed: {exc}", "plex_added": False}
 
     def _plex_sections(self) -> list[dict[str, Any]]:
         """The show and movie sections FansCut works with (all of them when none are set)."""
