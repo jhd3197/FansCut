@@ -129,6 +129,28 @@ def test_export_matches_preview_after_setting_change(media_client, cfg, setting,
     assert render()["cached"]
 
 
+def test_series_uses_preferred_audio(media_client, tmp_path, cfg):
+    # Give the fixture two tagged tracks so FFprobe and the planner see real indices.
+    for source in (tmp_path / "media" / "Tide Pool").glob("*.mkv"):
+        temp = tmp_path / "tagged.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), "-map", "0:v:0",
+                        "-map", "0:a:0", "-map", "0:a:0", "-c", "copy",
+                        "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=jpn",
+                        str(temp)], check=True)
+        temp.replace(source)
+    core = media_client.core
+    first = core.dry_run(KEY, None, None, "encode")["render"]
+    cfg.render.language = "jpn"
+    second = core.dry_run(KEY, None, None, "encode")["render"]
+    assert second["files"]["filter.txt"].count(":a:1]") == 3
+    assert first["cache_key"] != second["cache_key"]
+    assert core.dry_run(KEY, None, None, "auto")["render"]["mode"] == "encode"
+    cfg.render.language = "spa"
+    fallback = core.dry_run(KEY, None, None, "encode")["render"]
+    assert fallback["cache_key"] == first["cache_key"]
+    assert any("no 'spa' audio" in w for w in fallback["warnings"])
+
+
 def test_flat_layout_keeps_the_legacy_path(media_client, cfg):
     cfg.render.series_layout = "flat"
     media_client.put(f"/api/series/{KEY}/settings", json={"pad": 0, "min_segment": 1})

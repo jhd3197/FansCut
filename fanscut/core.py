@@ -433,11 +433,13 @@ class Core:
         stem = plan.safe_name(f"{series.title}{suffix} - fan cut")
         titles = {e.id: f"{e.id} {e.title}".strip() for e in episodes}
         provisional = self.cfg.output_dir / f"{stem}.{self.cfg.ffmpeg.container}"
+        amap, warnings = self._audio_map(cut)
         rp = plan.build_plan(cut, self.cfg.ffmpeg, provisional, workdir, self.prober, titles, mode,
-                             hdr_params=self._hdr_params)
+                             audio_map=amap, hdr_params=self._hdr_params)
+        rp.warnings.extend(warnings)
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
-        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters)
+        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap)
         filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
         if self.cfg.render.series_layout == "folder":
             out = self.cfg.output_dir / stem / filename
@@ -871,13 +873,14 @@ class Core:
         report = self.timeline_sync_report(tid)
         return json.loads(row["doc"]), row["series_key"], report or {}
 
-    def _audio_map(self, files: list[str]) -> tuple[dict[str, int], list[str]]:
+    def _audio_map(self, cut: CutPlan) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
         lang = self.cfg.render.language
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
             return amap, warnings
+        files = dict.fromkeys(s.audio_file or s.file for s in cut.segments)
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
@@ -958,7 +961,7 @@ class Core:
                 parts.append({"part": pi + 1, "title": part["title"], "skipped": True,
                               "warnings": warns})
                 continue
-            amap, awarn = self._audio_map(list({s.file for s in cut.segments}))
+            amap, awarn = self._audio_map(cut)
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality)
@@ -1049,7 +1052,7 @@ class Core:
                 if not cut.segments:
                     warnings.append(f"part {pi + 1} ({part['title']}): nothing to render")
                     continue
-                amap, awarn = self._audio_map(list({s.file for s in cut.segments}))
+                amap, awarn = self._audio_map(cut)
                 warnings += awarn
                 out = self._timeline_part_path(show, doc, pi, part["title"])
                 workdir = Path(tmp) / f"part{pi + 1}"
@@ -1062,7 +1065,7 @@ class Core:
                 # a fast build never stands in for a best one, nor the other way round
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
-                                self.cfg.ffmpeg, rp.chapters)
+                                self.cfg.ffmpeg, rp.chapters, amap)
                 h = self.renders.key_for(h, str(out))
                 n_parts = len(doc["parts"])
                 if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):

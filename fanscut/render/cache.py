@@ -25,16 +25,15 @@ from ..planner import CutPlan
 
 
 def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
-                chapters: list[dict[str, Any]]) -> str:
+                chapters: list[dict[str, Any]], audio_map: dict[str, int] | None = None) -> str:
     files: dict[str, list[Any] | None] = {}
-    for s in cut.segments:
-        if s.file in files:
-            continue
+    sources = {s.file for s in cut.segments} | {s.audio_file for s in cut.segments if s.audio_file}
+    for path in sources:
         try:
-            st = os.stat(s.file)
-            files[s.file] = [st.st_mtime, st.st_size]
+            st = os.stat(path)
+            files[path] = [st.st_mtime, st.st_size]
         except OSError:
-            files[s.file] = None
+            files[path] = None
     payload = {
         "v": 1,
         "series": series_key,
@@ -50,6 +49,8 @@ def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
         "chapters": chapters,
         "options": {**cut.options.__dict__, "trim_kinds": list(cut.options.trim_kinds)},
     }
+    if audio_map:
+        payload["audio_map"] = audio_map
     # MKV is the original format. Preserve existing MKV filenames on upgrade.
     if ff.container != "mkv":
         payload["container"] = ff.container
