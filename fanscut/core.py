@@ -477,7 +477,7 @@ class Core:
             rp = self.render_plan(payload["series_key"], payload.get("seasons"),
                                   payload.get("options"), payload.get("mode", "auto"), Path(tmp))
             if not payload.get("refresh"):
-                hit = self.renders.hit(rp.cache_key)
+                hit = self.renders.hit(rp.cache_key, keep=keep)
                 if hit:
                     extras = self._series_finalize_existing(hit["path"])
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
@@ -517,11 +517,18 @@ class Core:
         days = self.cfg.render.ephemeral_days
         if days > 0:
             cutoff = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(timespec="seconds")
-            for r in self.renders.due(cutoff):
-                with contextlib.suppress(OSError):
-                    Path(r["path"]).unlink()
-                self.renders.remove(r["hash"])
-                removed.append(r["path"])
+            for candidate in self.renders.due(cutoff):
+                # The file may have been kept or refreshed since the sweep began.
+                with self.db.transaction():
+                    r = self.renders.get(candidate["hash"])
+                    if not r or r["keep"] or r["created_at"] >= cutoff:
+                        continue
+                    try:
+                        Path(r["path"]).unlink(missing_ok=True)
+                    except OSError:
+                        continue  # leave the row for a later sweep
+                    self.renders.remove(r["hash"])
+                    removed.append(r["path"])
         return {"removed": removed}
 
     # -- Sonarr webhook (auto-render on new episodes) ---------------------------
@@ -1056,7 +1063,7 @@ class Core:
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
                                 self.cfg.ffmpeg, rp.chapters)
                 n_parts = len(doc["parts"])
-                if not payload.get("refresh") and (hit := self.renders.hit(h)):
+                if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
                     ctx.phase(3, 5, "Cut and join",
                               f"part {pi + 1} of {n_parts} · {part['title']} · reused, unchanged")
                     cached += 1

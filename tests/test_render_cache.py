@@ -88,6 +88,26 @@ def test_render_job_caches_and_reuses(matched, fake_probe, monkeypatch):  # noqa
     assert len(calls) == 2
 
 
+def test_keep_on_cached_export_survives_cleanup(matched, fake_probe, monkeypatch):  # noqa: F811
+    core = core_of(matched)
+    calls = _fake_execute(monkeypatch)
+
+    def render(keep):
+        job = matched.post(f"{E}/render", json={"keep": keep}).json()
+        core.worker.run_pending()
+        return matched.get(f"/api/jobs/{job['id']}").json()["result"]
+
+    first = render(False)
+    assert not first["keep"]
+    second = render(True)
+    assert second["cached"] and second["keep"] and second["output"] == first["output"]
+    # A later automatic request for temporary storage cannot unpin an existing file.
+    assert render(False)["keep"] and len(calls) == 1
+    core.db.execute("UPDATE renders SET created_at='2001-01-01T00:00:00'")
+    assert core.sweep_renders()["removed"] == []
+    assert Path(second["output"]).is_file()
+
+
 def test_render_keep_flag_and_api(matched, fake_probe, monkeypatch):  # noqa: F811
     core = core_of(matched)
     _fake_execute(monkeypatch)

@@ -74,15 +74,18 @@ class RenderStore:
         row = self.db.one("SELECT * FROM renders WHERE hash = ?", (h,))
         return self._row(row) if row else None
 
-    def hit(self, h: str) -> dict[str, Any] | None:
-        """The row only if its file is still on disk; stale rows are dropped."""
-        r = self.get(h)
-        if r is None:
-            return None
-        if not r["file_exists"]:
-            self.remove(h)
-            return None
-        return r
+    def hit(self, h: str, *, keep: bool = False) -> dict[str, Any] | None:
+        """Reuse can pin a file. Only an explicit change in Jobs can unpin it."""
+        with self.db.transaction():
+            r = self.get(h)
+            if r is None:
+                return None
+            if not r["file_exists"]:
+                self.remove(h)
+                return None
+            if keep and not r["keep"]:
+                return self.set_keep(h, True)
+            return r
 
     def add(self, h: str, series_key: str, title: str, path: str, mode: str,
             keep: bool, job_id: str = "") -> dict[str, Any]:

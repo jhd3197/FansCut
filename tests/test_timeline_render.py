@@ -71,11 +71,15 @@ def test_timeline_renders_plex_layout(tl_client, cfg):
     assert (out_dir.parent / "tvshow.nfo").is_file()
     assert "Chronological" in (out_dir.parent / "tvshow.nfo").read_text()
 
-    # second render is fully cached; refresh overwrites in place
-    job2 = tl_client.post(f"/api/timelines/{tid}/render", json={"mode": "encode"}).json()
+    # A cache hit must retain every part when Keep is requested.
+    for row in tl_client.core.list_renders():
+        tl_client.core.set_render_keep(row["hash"], False)
+    job2 = tl_client.post(f"/api/timelines/{tid}/render",
+                          json={"mode": "encode", "keep": True}).json()
     tl_client.core.worker.run_pending()
     res2 = tl_client.get(f"/api/jobs/{job2['id']}").json()["result"]
     assert res2["cached"] == 2 and res2["outputs"] == res["outputs"]
+    assert [r["keep"] for r in tl_client.core.list_renders()] == [True, True]
 
 
 def test_timeline_render_requires_sync(tl_client):
