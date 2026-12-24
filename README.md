@@ -1,11 +1,22 @@
-# FansCut
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/fanscut-hero.png" />
+    <img src="docs/screenshots/fanscut-hero.gif" width="100%" alt="FansCut — Filler-free copies for your Plex library. Your originals stay untouched." />
+  </picture>
+</p>
+
+<h1 align="center">FansCut</h1>
 
 [![backend ci](https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml)
 
-FansCut makes "fan cuts" of shows you already own: skip the filler, keep the
-canon, trim recaps, openings and endings, and render what's left as one file
-with a chapter per episode. It's a small self-hosted web app that sits next to
-Sonarr and Plex (or just a folder of files). No accounts, no cloud, one user.
+FansCut makes filler-free copies of shows you already have in Plex.
+**Your original episodes stay untouched.** Choose which episodes to keep,
+trim recaps, intros and credits, and export a new file with a chapter per
+episode. [Point Plex at the output folder](docs/docker.md#plex-and-the-output-folder)
+to watch the fan cut alongside the original series.
+
+FansCut is a self-hosted web app that also works with Sonarr or a folder
+of files. No accounts, no cloud, one user.
 
 It's a side project I built for myself, so expect rough edges. It works on my
 library; yours may find things I didn't think of.
