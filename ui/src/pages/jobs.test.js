@@ -36,7 +36,10 @@ describe('build phases', () => {
     const s = stages(job);
     expect(s.map((x) => x[1])).toEqual(['Done', 'Done', 'Running', 'Waiting', 'Waiting']);
     expect(s[2][2]).toBe('part 2 of 3 · re-encoded');
-    expect(stages({ ...job, status: 'done' }).every((x) => x[1] === 'Done')).toBe(true);
+    const done = { ...job, status: 'done', result: { plex_added: true } };
+    expect(stages(done).every((x) => x[1] === 'Done')).toBe(true);
+    const pending = { plex_added: false, plex: 'Not found in Plex yet' };
+    expect(stages({ ...done, result: pending })[4]).toEqual(['Add to Plex', 'Unconfirmed', pending.plex]);
   });
 
   it('words an estimate', async () => {

@@ -35,7 +35,7 @@ class RenderPlan:
     total_seconds: float
     chapters: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    cache_key: str = ""  # content hash; set by Core when the output name is fixed
+    cache_key: str = ""  # content and destination; set by Core once the path is known
 
     def to_dict(self) -> dict[str, Any]:
         return {

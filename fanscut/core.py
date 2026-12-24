@@ -413,10 +413,12 @@ class Core:
 
     def build_cut(self, key: str, seasons: list[int] | None = None,
                   options: dict[str, Any] | None = None) -> tuple[CutPlan, list[Episode]]:
-        episodes = self._in_seasons(self.library.episodes(key), seasons)
+        all_episodes = self.library.episodes(key)
+        episodes = self._in_seasons(all_episodes, seasons)
         if not episodes:
             raise NotFoundError("no episodes in that selection")
-        labels, _ = self.labels_for(key, episodes)
+        # Whole-show matches count earlier seasons even in a single-season cut.
+        labels, _ = self.labels_for(key, all_episodes)
         opts = _opts_from(self.settings(key), options)
         plan_eps = self._plan_episodes(episodes, labels, self.overrides(key), self.trims(key),
                                        self.custom_segments(key))
@@ -431,18 +433,21 @@ class Core:
         stem = plan.safe_name(f"{series.title}{suffix} - fan cut")
         titles = {e.id: f"{e.id} {e.title}".strip() for e in episodes}
         provisional = self.cfg.output_dir / f"{stem}.{self.cfg.ffmpeg.container}"
+        amap, warnings = self._audio_map(cut)
         rp = plan.build_plan(cut, self.cfg.ffmpeg, provisional, workdir, self.prober, titles, mode,
-                             hdr_params=self._hdr_params)
+                             audio_map=amap, hdr_params=self._hdr_params)
+        rp.warnings.extend(warnings)
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
-        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters)
+        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap)
         filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
         if self.cfg.render.series_layout == "folder":
             out = self.cfg.output_dir / stem / filename
         else:
             out = self.cfg.output_dir / filename
         tmp = out.with_name(f"{out.stem}.part{out.suffix}")
-        rp.output, rp.output_tmp, rp.cache_key = str(out), str(tmp), h
+        rp.output, rp.output_tmp = str(out), str(tmp)
+        rp.cache_key = self.renders.key_for(h, rp.output)
         rp.command[-1] = str(tmp)
         return rp
 
@@ -475,7 +480,7 @@ class Core:
             rp = self.render_plan(payload["series_key"], payload.get("seasons"),
                                   payload.get("options"), payload.get("mode", "auto"), Path(tmp))
             if not payload.get("refresh"):
-                hit = self.renders.hit(rp.cache_key)
+                hit = self.renders.hit(rp.cache_key, keep=keep)
                 if hit:
                     extras = self._series_finalize_existing(hit["path"])
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
@@ -515,11 +520,18 @@ class Core:
         days = self.cfg.render.ephemeral_days
         if days > 0:
             cutoff = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(timespec="seconds")
-            for r in self.renders.due(cutoff):
-                with contextlib.suppress(OSError):
-                    Path(r["path"]).unlink()
-                self.renders.remove(r["hash"])
-                removed.append(r["path"])
+            for candidate in self.renders.due(cutoff):
+                # The file may have been kept or refreshed since the sweep began.
+                with self.db.transaction():
+                    r = self.renders.get(candidate["hash"])
+                    if not r or r["keep"] or r["created_at"] >= cutoff:
+                        continue
+                    try:
+                        Path(r["path"]).unlink(missing_ok=True)
+                    except OSError:
+                        continue  # leave the row for a later sweep
+                    self.renders.remove(r["hash"])
+                    removed.append(r["path"])
         return {"removed": removed}
 
     # -- Sonarr webhook (auto-render on new episodes) ---------------------------
@@ -861,13 +873,14 @@ class Core:
         report = self.timeline_sync_report(tid)
         return json.loads(row["doc"]), row["series_key"], report or {}
 
-    def _audio_map(self, files: list[str]) -> tuple[dict[str, int], list[str]]:
+    def _audio_map(self, cut: CutPlan) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
         lang = self.cfg.render.language
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
             return amap, warnings
+        files = dict.fromkeys(s.audio_file or s.file for s in cut.segments)
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
@@ -948,7 +961,7 @@ class Core:
                 parts.append({"part": pi + 1, "title": part["title"], "skipped": True,
                               "warnings": warns})
                 continue
-            amap, awarn = self._audio_map(list({s.file for s in cut.segments}))
+            amap, awarn = self._audio_map(cut)
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality)
@@ -1018,6 +1031,10 @@ class Core:
         skip = self._skip_set(report)
         off, _tview, vlabel = self._toggle_state(doc, episodes_files, payload.get("variant"),
                                                  payload.get("toggles"))
+        cuts = [tl_render.part_cut(doc, pi, episodes_files, corr, skip, off)
+                for pi in range(len(doc["parts"]))]
+        if not any(cut.segments for cut, _ in cuts):
+            raise AppError("Nothing to render. Check the selected variant and skipped scenes.")
         show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
@@ -1034,12 +1051,12 @@ class Core:
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="tl-render-", dir=self.cfg.data_dir) as tmp:
             for pi, part in enumerate(doc["parts"]):
-                cut, warns = tl_render.part_cut(doc, pi, episodes_files, corr, skip, off)
+                cut, warns = cuts[pi]
                 warnings += warns
                 if not cut.segments:
                     warnings.append(f"part {pi + 1} ({part['title']}): nothing to render")
                     continue
-                amap, awarn = self._audio_map(list({s.file for s in cut.segments}))
+                amap, awarn = self._audio_map(cut)
                 warnings += awarn
                 out = self._timeline_part_path(show, doc, pi, part["title"])
                 workdir = Path(tmp) / f"part{pi + 1}"
@@ -1052,9 +1069,10 @@ class Core:
                 # a fast build never stands in for a best one, nor the other way round
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
-                                self.cfg.ffmpeg, rp.chapters)
+                                self.cfg.ffmpeg, rp.chapters, amap)
+                h = self.renders.key_for(h, str(out))
                 n_parts = len(doc["parts"])
-                if not payload.get("refresh") and (hit := self.renders.hit(h)):
+                if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
                     ctx.phase(3, 5, "Cut and join",
                               f"part {pi + 1} of {n_parts} · {part['title']} · reused, unchanged")
                     cached += 1
@@ -1092,11 +1110,11 @@ class Core:
                       or (self._write_poster(show_dir, outputs[0]) if outputs else None))
         ctx.phase(5, 5, "Add to Plex", "rescan and collection" if self.cfg.library.plex.url
                   else "no Plex set up: the files are in the output folder")
-        plex_note = self._plex_finalize(show, outputs,
-                                        collection=payload.get("collection", True), tid=tid)
+        plex = self._plex_finalize(show, outputs,
+                                   collection=payload.get("collection", True), tid=tid)
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
                 "poster": poster, "subtitles": sidecars, "stats": stats,
-                "warnings": warnings, "plex": plex_note,
+                "warnings": warnings, **plex,
                 "message": f"wrote {len(outputs)} part(s) to {show_dir} ({cached} cached)"}
 
     def _installed_poster(self, tid: str, show_dir: Path) -> str | None:
@@ -1145,6 +1163,7 @@ class Core:
             "poster": str(poster) if poster.is_file() else None,
             "nfo": str(nfo) if nfo.is_file() else None,
             "plex": "cached",
+            "plex_added": False,
         }
 
     def _finalize_series_render(self, output: str) -> dict[str, Any]:
@@ -1163,10 +1182,10 @@ class Core:
         if self.cfg.render.poster:
             poster = self._write_poster(folder, output)
         plex = self._plex_finalize(show, [output], collection=True)
-        return {"poster": poster, "nfo": nfo, "plex": plex}
+        return {"poster": poster, "nfo": nfo, **plex}
 
     def _plex_finalize(self, show: str, outputs: list[str], collection: bool = True,
-                       tid: str | None = None) -> str:
+                       tid: str | None = None) -> dict[str, Any]:
         """Settings → Add to Plex: rescan, then add the result to the FansCut collection.
 
         Plex scans in the background, so the new item is often not there yet; the
@@ -1176,11 +1195,11 @@ class Core:
         name = rcfg.plex_collection.strip()
         if not (collection and name and self.cfg.library.plex.url
                 and self.cfg.library.plex.token and outputs):
-            return note
+            return {"plex": note, "plex_added": False}
         try:
             item, section = self._plex_find(show)
             if not item:
-                return f"{note}; “{show}” not found in Plex yet (rescan picks it up)"
+                return {"plex": f"{note}. “{show}” not found in Plex yet", "plex_added": False}
             rk = str(item["ratingKey"])
             plex = self.library.plex()
             assert plex is not None
@@ -1188,9 +1207,10 @@ class Core:
             plex.add_to_collection(cid, rk)  # Plex dedups
             if tid:
                 self._remember_plex("cut", tid, rk, show)
-            return f"{note}; added “{show}” to the {name} collection"
+            return {"plex": f"{note}. Added “{show}” to the {name} collection",
+                    "plex_added": True}
         except Exception as exc:  # noqa: BLE001 - collection add is a courtesy
-            return f"{note}; collection step failed: {exc}"
+            return {"plex": f"{note}. Collection step failed: {exc}", "plex_added": False}
 
     def _plex_sections(self) -> list[dict[str, Any]]:
         """The show and movie sections FansCut works with (all of them when none are set)."""

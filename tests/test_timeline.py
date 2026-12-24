@@ -196,7 +196,8 @@ def test_render_can_skip_the_fanscut_collection(client, monkeypatch):
     monkeypatch.setattr(core, "_plex_refresh", lambda: "refreshed")
     touched = []
     monkeypatch.setattr(core.library, "plex", lambda: touched.append(1))
-    assert core._plex_finalize("Took", ["/out/Took.mkv"], collection=False) == "refreshed"
+    result = core._plex_finalize("Took", ["/out/Took.mkv"], collection=False)
+    assert result == {"plex": "refreshed", "plex_added": False}
     assert touched == []
 
     tid = client.post(f"{E}/timelines", json=TWO_PART).json()["id"]
@@ -214,9 +215,25 @@ def test_add_to_plex_settings_are_honoured(client, monkeypatch):
 
     core.cfg.render.plex_refresh = False
     core.cfg.render.plex_collection = ""
-    assert core._plex_finalize("Took", ["/out/Took.mkv"]) == "Plex refresh is off"
+    assert core._plex_finalize("Took", ["/out/Took.mkv"])["plex"] == "Plex refresh is off"
     assert calls == []  # neither a rescan nor a collection lookup
 
     core.cfg.render.plex_refresh, core.cfg.render.plex_collection = True, "Fan edits"
-    note = core._plex_finalize("Took", ["/out/Took.mkv"])
-    assert calls == ["refresh", "find"] and "not found in Plex yet" in note
+    result = core._plex_finalize("Took", ["/out/Took.mkv"])
+    assert calls == ["refresh", "find"] and "not found in Plex yet" in result["plex"]
+    assert not result["plex_added"]
+
+
+def test_plex_completion_requires_successful_collection_add(client, monkeypatch):
+    from unittest.mock import Mock
+
+    core = client.app_ref.state.core
+    core.cfg.library.plex.url, core.cfg.library.plex.token = "http://plex", "t"
+    core.cfg.render.plex_refresh = False
+    plex = Mock()
+    monkeypatch.setattr(core.library, "plex", lambda: plex)
+    monkeypatch.setattr(core, "_plex_find", lambda title: ({"ratingKey": "123"}, "2"))
+    plex.add_to_collection.side_effect = RuntimeError("offline")
+    assert not core._plex_finalize("Took", ["cut.mkv"])["plex_added"]
+    plex.add_to_collection.side_effect = None
+    assert core._plex_finalize("Took", ["cut.mkv"])["plex_added"]

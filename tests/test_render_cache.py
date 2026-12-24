@@ -25,6 +25,7 @@ def test_render_hash_is_stable_and_sensitive(tmp_path):
     assert h1 == render_hash("folder:X", cut, "copy", ff, [])
     assert h1 != render_hash("folder:X", cut, "encode", ff, [])
     assert h1 != render_hash("folder:Y", cut, "copy", ff, [])
+    assert h1 != render_hash("folder:X", cut, "copy", FFmpegCfg(container="mp4"), [])
     f.write_bytes(b"y" * 200)  # same path, new size -> source changed
     assert h1 != render_hash("folder:X", cut, "copy", ff, [])
 
@@ -36,6 +37,8 @@ def test_render_store_roundtrip(db, tmp_path):
     row = store.add("h1", SERIES, "Harbor Lights", str(out), "copy", keep=True, job_id="j1")
     assert row["keep"] is True and row["size_bytes"] == 4 and row["file_exists"] is True
     assert store.hit("h1")["path"] == str(out)
+    assert store.key_for("h1", str(out)) == "h1"
+    assert store.key_for("h1", str(tmp_path / "other.mkv")) != "h1"
     assert store.set_keep("h1", False)["keep"] is False
     out.unlink()
     assert store.hit("h1") is None  # file vanished: stale row dropped
@@ -86,6 +89,26 @@ def test_render_job_caches_and_reuses(matched, fake_probe, monkeypatch):  # noqa
     core.worker.run_pending()
     assert matched.get(f"/api/jobs/{refreshed['id']}").json()["result"]["cached"] is False
     assert len(calls) == 2
+
+
+def test_keep_on_cached_export_survives_cleanup(matched, fake_probe, monkeypatch):  # noqa: F811
+    core = core_of(matched)
+    calls = _fake_execute(monkeypatch)
+
+    def render(keep):
+        job = matched.post(f"{E}/render", json={"keep": keep}).json()
+        core.worker.run_pending()
+        return matched.get(f"/api/jobs/{job['id']}").json()["result"]
+
+    first = render(False)
+    assert not first["keep"]
+    second = render(True)
+    assert second["cached"] and second["keep"] and second["output"] == first["output"]
+    # A later automatic request for temporary storage cannot unpin an existing file.
+    assert render(False)["keep"] and len(calls) == 1
+    core.db.execute("UPDATE renders SET created_at='2001-01-01T00:00:00'")
+    assert core.sweep_renders()["removed"] == []
+    assert Path(second["output"]).is_file()
 
 
 def test_render_keep_flag_and_api(matched, fake_probe, monkeypatch):  # noqa: F811

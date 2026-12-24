@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from shutil import copyfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,6 +36,24 @@ def test_folder_series_and_probed_durations(media_client):
     eps = media_client.get(f"/api/series/{KEY}/episodes").json()["episodes"]
     assert [e["id"] for e in eps] == ["S01E01", "S01E02", "S01E03"]
     assert all(e["duration"] == pytest.approx(6, abs=0.3) for e in eps)
+
+
+def test_season_selection_matches_episode_table(media_client, tmp_path):
+    media = tmp_path / "media" / "Tide Pool"
+    for n in (1, 2, 3):
+        copyfile(media / f"Tide Pool - S01E0{n}.mkv", media / f"Tide Pool - S02E0{n}.mkv")
+    base = f"/api/series/{KEY}"
+    media_client.put(f"{base}/match", json={"mal_id": 900001}).raise_for_status()
+    episodes = media_client.get(f"{base}/episodes").json()["episodes"]
+    expected = [e["id"] for e in episodes if e["season"] == 2 and e["include"]]
+    assert expected == ["S02E01", "S02E03"]
+    cut = media_client.post(f"{base}/cut", json={"seasons": [2]}).json()
+    assert cut["kept_episodes"] == expected
+
+    # An explicit season match still starts at catalogue episode one.
+    media_client.put(f"{base}/match", json={"mal_id": 900001, "season": 2}).raise_for_status()
+    cut = media_client.post(f"{base}/cut", json={"seasons": [2]}).json()
+    assert cut["kept_episodes"] == ["S02E01"]
 
 
 def test_render_job_end_to_end(media_client, cfg):
@@ -81,6 +100,55 @@ def test_render_job_end_to_end(media_client, cfg):
     media_client.core.worker.run_pending()
     done3 = media_client.get(f"/api/jobs/{job3['id']}").json()["result"]
     assert done3["cached"] is False and done3["output"] == out
+
+
+@pytest.mark.parametrize("setting", ["layout", "container", "output_folder"])
+def test_export_matches_preview_after_setting_change(media_client, cfg, setting, tmp_path):
+    endpoint = f"/api/series/{KEY}/render"
+
+    def render():
+        job = media_client.post(endpoint, json={"mode": "encode"}).json()
+        media_client.core.worker.run_pending()
+        done = media_client.get(f"/api/jobs/{job['id']}").json()
+        assert done["status"] == "done", done["message"]
+        return done["result"]
+
+    first = render()
+    if setting == "layout":
+        cfg.render.series_layout = "flat"
+    elif setting == "container":
+        cfg.ffmpeg.container = "mp4"
+    else:
+        cfg.paths.output_dir = str(tmp_path / "new-output")
+    dry = media_client.post(endpoint, json={"dry_run": True, "mode": "encode"}).json()
+    assert not dry["cached"]
+    second = render()
+    assert second["output"] == dry["render"]["output"] != first["output"]
+    assert Path(second["output"]).is_file() and Path(first["output"]).is_file()
+    assert len(media_client.core.list_renders()) == 2
+    assert render()["cached"]
+
+
+def test_series_uses_preferred_audio(media_client, tmp_path, cfg):
+    # Give the fixture two tagged tracks so FFprobe and the planner see real indices.
+    for source in (tmp_path / "media" / "Tide Pool").glob("*.mkv"):
+        temp = tmp_path / "tagged.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), "-map", "0:v:0",
+                        "-map", "0:a:0", "-map", "0:a:0", "-c", "copy",
+                        "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=jpn",
+                        str(temp)], check=True)
+        temp.replace(source)
+    core = media_client.core
+    first = core.dry_run(KEY, None, None, "encode")["render"]
+    cfg.render.language = "jpn"
+    second = core.dry_run(KEY, None, None, "encode")["render"]
+    assert second["files"]["filter.txt"].count(":a:1]") == 3
+    assert first["cache_key"] != second["cache_key"]
+    assert core.dry_run(KEY, None, None, "auto")["render"]["mode"] == "encode"
+    cfg.render.language = "spa"
+    fallback = core.dry_run(KEY, None, None, "encode")["render"]
+    assert fallback["cache_key"] == first["cache_key"]
+    assert any("no 'spa' audio" in w for w in fallback["warnings"])
 
 
 def test_flat_layout_keeps_the_legacy_path(media_client, cfg):

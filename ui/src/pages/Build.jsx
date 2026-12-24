@@ -297,7 +297,8 @@ export function Build() {
   const syncing = job && job.kind === 'timeline_sync' && ACTIVE.includes(job.status);
   const lastRender = (jobs.data?.jobs || []).find((j) => j.kind === 'timeline_render' && j.payload?.timeline_id === id);
   const rendering = lastRender && ACTIVE.includes(lastRender.status);
-  const built = lastRender?.status === 'done';
+  const built = lastRender?.status === 'done' && Boolean(lastRender.result?.outputs?.length)
+    && (lastRender.payload.variant || '') === variant && (lastRender.payload.quality || 'best') === quality;
   const keepValue = keep ?? settings.data?.render?.keep ?? true;
   const plex = Boolean(settings.data?.library?.plex?.url);
   const plexCollection = (settings.data?.render?.plex_collection ?? 'FansCut').trim();
@@ -312,7 +313,7 @@ export function Build() {
     ['Find cut points', report ? 'done' : syncing ? 'running' : required.length ? 'todo' : 'now'],
     ['Review', !report ? 'todo' : open.length ? 'now' : 'done'],
     ['Build', rendering ? 'running' : built ? 'done' : report && !open.length ? 'now' : 'todo'],
-    ['Add to Plex', built && plex ? 'done' : 'todo'],
+    ...(plex ? [['Add to Plex', built && lastRender.result.plex_added ? 'done' : 'todo']] : []),
   ];
 
   const runSync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Matching cut points against your files');
@@ -329,6 +330,7 @@ export function Build() {
   let blocker = '';
   if (required.length) blocker = `Missing ${required.map((m) => m.note || m.src).join(', ')}`;
   else if (!report) blocker = 'Find the cut points first';
+  else if (dry.data?.parts?.every((p) => p.skipped)) blocker = 'Nothing to render. Check the selected variant and skipped scenes.';
   else if (open.length) blocker = `Confirm the cut point${open.length === 1 ? '' : 's'} to continue`;
   else if (rendering) blocker = 'A build of this cut is already running';
 
@@ -336,6 +338,7 @@ export function Build() {
     <div className="page" style={{ maxWidth: 980 }}>
       <Crumbs items={[crumb.root, [doc.title, `/cuts/${enc(id)}`, crumb.state], ['Build']]} />
       <Stepper steps={steps} />
+      {built && plex && lastRender.result.plex && <p className="muted">{lastRender.result.plex}</p>}
       <Notice msg={msg} onClose={clear} />
 
       {required.length > 0 && (

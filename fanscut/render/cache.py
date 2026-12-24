@@ -3,8 +3,8 @@
 The cache key is a hash of everything that determines the output bytes: the
 ordered segments (with each source file's mtime and size, so a replaced episode
 invalidates the entry), the resolved render mode, the chapters and the ffmpeg
-encoding settings. The output file is named after the hash, so a repeat render
-of an unchanged cut is a lookup, not an ffmpeg run.
+encoding settings. Series filenames include the content hash. Each destination
+gets its own database key so variants and alternate layouts coexist.
 
 Rows whose files disappear are dropped on sight; rows with keep=0 are deleted
 by the sweep once they are older than `render.ephemeral_days`.
@@ -25,16 +25,15 @@ from ..planner import CutPlan
 
 
 def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
-                chapters: list[dict[str, Any]]) -> str:
+                chapters: list[dict[str, Any]], audio_map: dict[str, int] | None = None) -> str:
     files: dict[str, list[Any] | None] = {}
-    for s in cut.segments:
-        if s.file in files:
-            continue
+    sources = {s.file for s in cut.segments} | {s.audio_file for s in cut.segments if s.audio_file}
+    for path in sources:
         try:
-            st = os.stat(s.file)
-            files[s.file] = [st.st_mtime, st.st_size]
+            st = os.stat(path)
+            files[path] = [st.st_mtime, st.st_size]
         except OSError:
-            files[s.file] = None
+            files[path] = None
     payload = {
         "v": 1,
         "series": series_key,
@@ -50,6 +49,11 @@ def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
         "chapters": chapters,
         "options": {**cut.options.__dict__, "trim_kinds": list(cut.options.trim_kinds)},
     }
+    if audio_map:
+        payload["audio_map"] = audio_map
+    # MKV is the original format. Preserve existing MKV filenames on upgrade.
+    if ff.container != "mkv":
+        payload["container"] = ff.container
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -74,15 +78,25 @@ class RenderStore:
         row = self.db.one("SELECT * FROM renders WHERE hash = ?", (h,))
         return self._row(row) if row else None
 
-    def hit(self, h: str) -> dict[str, Any] | None:
-        """The row only if its file is still on disk; stale rows are dropped."""
-        r = self.get(h)
-        if r is None:
-            return None
-        if not r["file_exists"]:
-            self.remove(h)
-            return None
-        return r
+    def key_for(self, content: str, path: str) -> str:
+        """Use a legacy content-only row only at its original destination."""
+        legacy = self.db.one("SELECT path FROM renders WHERE hash = ?", (content,))
+        if legacy and legacy["path"] == path:
+            return content
+        return hashlib.sha256(f"{content}\0{path}".encode()).hexdigest()
+
+    def hit(self, h: str, *, keep: bool = False) -> dict[str, Any] | None:
+        """Reuse can pin a file. Only an explicit change in Jobs can unpin it."""
+        with self.db.transaction():
+            r = self.get(h)
+            if r is None:
+                return None
+            if not r["file_exists"]:
+                self.remove(h)
+                return None
+            if keep and not r["keep"]:
+                return self.set_keep(h, True)
+            return r
 
     def add(self, h: str, series_key: str, title: str, path: str, mode: str,
             keep: bool, job_id: str = "") -> dict[str, Any]:

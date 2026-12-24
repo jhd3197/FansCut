@@ -41,6 +41,9 @@ export function stages(job) {
       // builds report their phase (1–5); a build with no effects skips phase 2
       if (job.phase?.i) {
         return BUILD_PHASES.map((n, k) => {
+          if (k === 4 && job.status === 'done' && !job.result?.plex_added) {
+            return [n, 'Unconfirmed', job.result?.plex || ''];
+          }
           const st = job.status === 'done' || k < job.phase.i - 1 ? 'Done' : k === job.phase.i - 1 && running ? 'Running' : 'Waiting';
           return [n, st, st === 'Running' ? job.phase.detail : ''];
         });
@@ -311,6 +314,7 @@ export function Jobs() {
                   <div className="job-title">{jobTitle(j)}</div>
                   <div className="mono job-sub">
                     {[jobKind(j), j.status === 'cancelled' ? 'cancelled' : j.result?.message || j.message, when(j.updated_at || j.created_at)].filter(Boolean).join(' · ')}
+                    {j.result?.plex && j.result.plex !== 'cached' && <div>{j.result.plex}</div>}
                   </div>
                 </div>
                 <div className="job-acts">
