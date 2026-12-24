@@ -31,16 +31,20 @@ getting cuts into Plex, reverse proxies, upgrades and backups.
 
 ## From source
 
-You need Python 3.11+, Node 20+ and ffmpeg on your `PATH`.
+Use Python 3.11+, FFmpeg and FFprobe on your `PATH`. For the UI and tests,
+use Node.js 22.22.2+ on the 22.x line or 24.15.0+ on the 24.x line.
 
 ```bash
 ./dev.sh setup      # pip install -e .[dev] and npm ci in ui/
-./dev.sh serve      # the API (and ui/dist if you've built it) on :6464
-./dev.sh ui         # Vite dev server on :5464, proxies /api to :6464
-./dev.sh validate   # everything CI runs
+npm --prefix ui run build
+./dev.sh serve      # the API and built UI on :6464
 ```
 
-On Windows use `.\dev.ps1` with the same commands. Without `dev.sh`:
+For live UI edits, run `./dev.sh ui` in another terminal. Vite serves the UI
+on port 5464 and forwards API calls to port 6464. Run `./dev.sh validate`
+for lint, type checks, unit tests and the UI build.
+
+On Windows use `.\dev.ps1` with the same commands. Without `dev.sh`,
 `pip install -e ".[dev]"`, then `python -m fanscut serve`. To get the UI from
 the Python server, run `npm run build` in `ui/` first.
 
