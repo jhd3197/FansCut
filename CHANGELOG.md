@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.6
+
+Season cuts now use the same episode numbering as the episode table. Series
+exports honor the preferred audio language. Choosing Keep on a cached export
+protects it from automatic cleanup, including every part of a timeline.
+
+Changing the container, layout, output directory, variant or selected audio
+track now produces the requested export. Empty timelines stop before writing
+metadata. FansCut marks a Plex collection update complete only after Plex
+accepts it. Changing Marcarr settings cancels obsolete registration retries.
 
 A series fan cut now gets the same finish as a timeline render: a Plex-style
 folder (`output/Title - fan cut/`), `poster.jpg`, a `.nfo`, and a Plex
@@ -53,9 +62,8 @@ docker-only path from a branch (image built, not pushed). `FANSCUT_DATA_DIR`
 overrides `paths.data_dir` so the v0.3.4 standalone smoke test (and the
 packaged launchers) can point the data folder at a throwaway directory. A `vX.Y.Z` tag on
 `main` still publishes the GitHub release, standalone assets, and GHCR tags
-`latest` / `<version>` / `sha-<full SHA>`. The version in `fanscut/__init__.py`
-is the source of truth (currently `0.1.6.dev0`; the next published release will
-be 0.1.6).
+`latest` / `<version>` / `sha-<full SHA>`. Backend, frontend and Chromium
+checks run before publication.
 
 0.1.3 of the kit (Clear on secrets, Test on URL fields, the unsaved-changes
 guard, separate Backup and About, and generic connection-test errors) and the
