@@ -116,6 +116,19 @@ def test_variant_reusing_first_part_builds_in_its_own_folder(tl_client):
     assert render("long")["cached"] == 2
 
 
+def test_empty_timeline_does_not_report_success(tl_client, cfg, monkeypatch):
+    endpoint = _optional_timeline(tl_client, all_optional=True)
+    monkeypatch.setattr(tl_client.core, "_plex_refresh", lambda: pytest.fail("unexpected scan"))
+    dry = tl_client.post(endpoint, json={"dry_run": True}).json()
+    assert all(part["skipped"] for part in dry["parts"])
+    job = tl_client.post(endpoint, json={}).json()
+    tl_client.core.worker.run_pending()
+    done = tl_client.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "failed" and "Nothing to render" in done["message"]
+    assert not list(cfg.output_dir.rglob("*.nfo"))
+    assert not tl_client.core.list_renders()
+
+
 def test_timeline_render_requires_sync(tl_client):
     tid = tl_client.post(f"/api/series/{KEY}/timelines", json=TL).json()["id"]
     r = tl_client.post(f"/api/timelines/{tid}/render", json={})

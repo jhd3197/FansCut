@@ -329,6 +329,7 @@ export function Build() {
   let blocker = '';
   if (required.length) blocker = `Missing ${required.map((m) => m.note || m.src).join(', ')}`;
   else if (!report) blocker = 'Find the cut points first';
+  else if (dry.data?.parts?.every((p) => p.skipped)) blocker = 'Nothing to render. Check the selected variant and skipped scenes.';
   else if (open.length) blocker = `Confirm the cut point${open.length === 1 ? '' : 's'} to continue`;
   else if (rendering) blocker = 'A build of this cut is already running';
 

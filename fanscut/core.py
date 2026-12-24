@@ -1031,6 +1031,10 @@ class Core:
         skip = self._skip_set(report)
         off, _tview, vlabel = self._toggle_state(doc, episodes_files, payload.get("variant"),
                                                  payload.get("toggles"))
+        cuts = [tl_render.part_cut(doc, pi, episodes_files, corr, skip, off)
+                for pi in range(len(doc["parts"]))]
+        if not any(cut.segments for cut, _ in cuts):
+            raise AppError("Nothing to render. Check the selected variant and skipped scenes.")
         show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
@@ -1047,7 +1051,7 @@ class Core:
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="tl-render-", dir=self.cfg.data_dir) as tmp:
             for pi, part in enumerate(doc["parts"]):
-                cut, warns = tl_render.part_cut(doc, pi, episodes_files, corr, skip, off)
+                cut, warns = cuts[pi]
                 warnings += warns
                 if not cut.segments:
                     warnings.append(f"part {pi + 1} ({part['title']}): nothing to render")
