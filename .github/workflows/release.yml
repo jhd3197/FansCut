@@ -37,7 +37,20 @@ permissions:
   packages: write
 
 jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+    permissions:
+      contents: read
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+    permissions:
+      contents: read
+  browser:
+    uses: ./.github/workflows/e2e.yml
+    permissions:
+      contents: read
   release:
+    needs: [backend, frontend, browser]
     uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6
     permissions:
       contents: write
