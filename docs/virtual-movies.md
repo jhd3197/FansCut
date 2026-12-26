@@ -207,8 +207,8 @@ Linux and macOS it takes rclone and FUSE. FansCut turns the drive on when it
 starts and off when it stops, so the movie plays while FansCut is running.
 **Turn the drive off** is on the movie's page.
 
-- The new library has video previews and credits detection turned off, since each
-  reads every film from start to end. If you already have a library for that
+- The new library has video previews, credits detection and loudness analysis turned
+  off, since each reads every film from start to end. If you already have a library for that
   drive, FansCut uses it, leaves its settings alone and tells you when one of
   those is on.
 - After you change a movie, FansCut shows Plex the new version by itself. After
