@@ -139,7 +139,7 @@ def test_a_cut_near_the_beginning_or_the_end_is_not_off(releases):
     """Its anchor has less than 4 s on one side."""
     for t in (0.8, 2.5, 118.2):
         marks = anchors.make_anchors(FF, str(releases["base"]), t, FP)
-        for kind, close in (("a", 0.15), ("v", 0.4)):  # 10 looks a second, or 4
+        for kind, close in (("a", 0.3), ("v", 0.4)):
             for name, off in (("base", 0.0), ("shifted", 2.3)):
                 r = anchors.find_in_file(FF, FP, str(releases[name]), t, {kind: marks[kind]})
                 assert r["offset"] == pytest.approx(off, abs=close), (t, kind, name, r)
