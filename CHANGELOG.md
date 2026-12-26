@@ -14,6 +14,18 @@ now. Fifty drawn intermissions name the film that comes next, and a poster
 editor with seven designs makes the cover, or upload your own. See
 `docs/virtual-movies.md`.
 
+A show can be a virtual movie too, with its seasons played as one file. FansCut
+suggests where each episode's story starts and ends, and leaves out the openings
+and credits once you accept them. Where two episodes meet it makes a short clip,
+so the story goes on without the fade to white or black: a blend or a cut, with
+the music ringing out over the next scene. The Joins page plays them all and lets
+you change each one. An episode in another size or format no longer stops a show:
+FansCut makes a copy of it that fits, and the original stays. A virtual movie can
+be saved as a cut file and made again from someone else's files.
+
+A cut in the first or last 4 seconds of a file is now found where it is when a
+timeline is synced; it used to be up to 4 seconds off.
+
 Categories are FansCut's own film lists, 56 of them, from Magic to Studio
 Ghibli, made from Wikidata. Switch one on and it is kept as a collection in Plex
 and a box set in Jellyfin, with a poster, and updated every night. Make your own

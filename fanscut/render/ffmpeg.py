@@ -27,8 +27,13 @@ def _tail(text: str) -> str:
 
 
 def run_capture(cmd: list[str], timeout: float | None = 300) -> bytes:
+    return run_piped(cmd, None, timeout)
+
+
+def run_piped(cmd: list[str], data: bytes | None, timeout: float | None = 300) -> bytes:
+    """What it writes, when it is given `data` to read (None = our own input, untouched)."""
     try:
-        proc = procs.run(cmd, timeout)
+        proc = procs.run(cmd, timeout, data)
     except FileNotFoundError as exc:
         raise FFmpegError(f"{cmd[0]} not found") from exc
     except subprocess.TimeoutExpired as exc:

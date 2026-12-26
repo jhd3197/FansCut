@@ -21,6 +21,7 @@ from .mkv import (
     BLOCK,
     BLOCK_GROUP,
     CLUSTER,
+    GAP_MS,
     HEVC,
     SIMPLE_BLOCK,
     VIDEO,
@@ -174,6 +175,20 @@ def _trim_sps(codec: str, nal: bytes, trim: Trim) -> bytes:
     return nal[:lead] + _escaped(int(s, 2).to_bytes(len(s) // 8, "big"))
 
 
+def hidden(t: Track) -> Trim | None:
+    """What an H.264 film's own header already hides of the picture as it is stored: whole
+    blocks of 16 pixels. None = it can't be read."""
+    if t.codec != AVC:
+        return None
+    try:
+        b = _Bits(_plain(t.private[9:8 + num(t.private[6:8])]))
+        across, down = _to_window_avc(b)
+        left, right, top, bottom = [b.ue() for _ in range(4)] if b.u(1) else [0] * 4
+    except (IndexError, MkvError):
+        return None
+    return left * across, right * across, top * down, bottom * down
+
+
 def trim_private(codec: str, private: bytes, trim: Trim) -> bytes:
     """The film's video header (avcC or hvcC), saying to show less of the picture."""
     out = bytearray()
@@ -204,6 +219,64 @@ def trim_private(codec: str, private: bytes, trim: Trim) -> bytes:
     return bytes(out) + private[p:]
 
 
+def _square_sps(nal: bytes) -> bytes:
+    """An H.264 SPS that says "1:1" where it said nothing about the shape of its pixels."""
+    b = _Bits(_plain(nal[1:]))
+    _to_window_avc(b)
+    if b.u(1):
+        for _ in range(4):
+            b.ue()
+    start, square = b.p, "1" + f"{1:08b}"
+    if not b.u(1):  # says nothing about how to show it: now that, and no to the other eight
+        said = "1" + square + "0" * 8
+    elif not b.u(1):
+        said = "1" + square
+    else:
+        shape = b.u(8)
+        sides = (b.u(16), b.u(16)) if shape == 255 else (1, 1)
+        if shape and (shape != 255 or (all(sides) and sides[0] != sides[1])):
+            return nal
+        said = "1" + square
+    s = b.s[:start] + said + b.s[b.p:].rstrip("0")
+    s += "0" * (-len(s) % 8)
+    return nal[:1] + _escaped(int(s, 2).to_bytes(len(s) // 8, "big"))
+
+
+def _square(t: Track) -> Track:
+    private = t.private
+    try:
+        out, p = bytearray(private[:6]), 6
+        for _ in range(private[5] & 31):
+            n = num(private[p:p + 2])
+            nal = _square_sps(private[p + 2:p + 2 + n])
+            out += len(nal).to_bytes(2, "big") + nal
+            p += 2 + n
+    except (IndexError, MkvError):  # it plays as it is, as before
+        return t
+    new = bytes(out) + private[p:]
+    return t if new == private else replace(t, private=new, raw=master(0xAE, b"".join(
+        master(i, new) if i == 0x63A2 else whole
+        for i, _, whole in children(next(d for _, d, _ in children(t.raw))))))
+
+
+def alike(parts: list[Part]) -> list[Part]:
+    """Parts that say "square pixels" in the same words, when their video headers differ.
+
+    Players take "1:1" and nothing at all for the same shape. A decoder does not: it starts
+    anew where one follows the other, and Plex's conversion on a graphics card ends there."""
+    if len({p.head.video.private for p in parts}) < 2:
+        return parts
+    out = []
+    for p in parts:
+        old = p.head.video
+        new = _square(old) if old.codec == AVC else old
+        if new is not old:
+            p = replace(p, trimmed=True, head=replace(p.head, tracks=[
+                new if t is old else t for t in p.head.tracks]))
+        out.append(p)
+    return out
+
+
 # -- the track list ----------------------------------------------------------------------------
 def _trimmed(t: Track, trim: Trim) -> Track:
     private = trim_private(t.codec, t.private, trim)
@@ -226,7 +299,7 @@ def _trimmed(t: Track, trim: Trim) -> Track:
     return replace(t, private=private, raw=master(0xAE, raw))
 
 
-def _renumbered(t: Track, number: int) -> Track:
+def renumbered(t: Track, number: int) -> Track:
     raw = b"".join(uint(i, number) if i == 0xD7 else whole for i, _, whole in children(
         next(d for _, d, _ in children(t.raw))))
     return replace(t, number=number, raw=master(0xAE, raw))
@@ -239,17 +312,19 @@ def fitted(head: Head, fit: Fit) -> Head:
         if t.kind == VIDEO and fit.trim and t is head.video:
             t = _trimmed(t, fit.trim)
         if t.number in fit.moves:
-            t = _renumbered(t, fit.moves[t.number])
+            t = renumbered(t, fit.moves[t.number])
         tracks.append(t)
     return replace(head, tracks=tracks)
 
 
 def part(head: Head, index: Index, fit: Fit, blocks: dict[int, Blocks],
-         stop: float | None = None, chapter: str = "") -> Part:
+         stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS,
+         mark: int = 0) -> Part:
     """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`."""
     return Part(fitted(head, fit), index, stop, chapter, fit.trim is not None,
                 {new: blocks[old].places for old, new in fit.moves.items()},
-                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()})
+                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap,
+                mark)
 
 
 # -- black bars ---------------------------------------------------------------------------------
@@ -315,11 +390,21 @@ def picture_area(ffmpeg: str, head: Head) -> tuple[int, int, int, int] | None:
             seen = _lit(ffmpeg, ["-f", "h264" if video.codec == AVC else "hevc"], "-",
                         b"".join(bytes(sets) + f for f in frames))
     if len(seen) < min(len(cues), SAMPLES) / 2 or not seen:
-        with ThreadPoolExecutor(4) as ex:
-            seen = [b for bs in ex.map(lambda i: _lit(ffmpeg, [
-                "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
-                f"{head.duration / 1000 * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], head.path),
-                range(SAMPLES)) for b in bs]
+        return lit_area(ffmpeg, head.path, head.duration / 1000)
+    return _around(seen)
+
+
+def lit_area(ffmpeg: str, path: str, seconds: float) -> tuple[int, int, int, int] | None:
+    """The same for a file of any kind: ffmpeg opens it for every moment."""
+    with ThreadPoolExecutor(4) as ex:
+        return _around([b for bs in ex.map(lambda i: _lit(ffmpeg, [
+            "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
+            f"{seconds * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], path), range(SAMPLES))
+            for b in bs])
+
+
+def _around(seen: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int] | None:
+    """The (x, y, width, height) that holds all of these."""
     seen = [b for b in seen if b[1] > b[0] and b[3] > b[2]]  # an all-black frame says nothing
     if not seen:
         return None

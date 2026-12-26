@@ -31,6 +31,7 @@ AUDIO_FPS = 10  # fingerprint/audio.py frame rate
 VIDEO_FPS = 4
 AUDIO_BER_MAX = 0.32  # accept an audio match under this bit error rate
 VIDEO_DIST_MAX = 5.0  # true dHash matches score <1; unrelated content ~9+ (tuned on fixtures)
+VIDEO_CLEAR = 1.0  # and it must fit that much better than any place a second or more away
 SEARCH = 90.0  # seconds either side of the recipe time to search first
 
 
@@ -103,13 +104,17 @@ def decode_hashes(s: str) -> np.ndarray:
 
 
 def match_video(anchor: np.ndarray, hay: np.ndarray) -> tuple[int, float]:
-    """Slide (m,) uint64 hashes over (n,) -> (best frame, mean bit distance)."""
+    """Slide (m,) uint64 hashes over (n,) -> (best frame, mean bit distance). -1 when other
+    places fit as well: a picture that hardly changes says nothing about the moment."""
     m = len(anchor)
     if len(hay) < m or m == 0:
         return -1, 64.0
     wins = sliding_window_view(hay, m)  # (n-m+1, m)
     dists = _popcount(np.bitwise_xor(wins, anchor[None, :])).mean(axis=1)
     best = int(np.argmin(dists))
+    others = dists[np.abs(np.arange(len(dists)) - best) > VIDEO_FPS]
+    if len(others) and others.min() < dists[best] + VIDEO_CLEAR:
+        return -1, float(dists[best])
     return best, float(dists[best])
 
 
@@ -188,22 +193,24 @@ def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
     """
     audio_bits = decode_bits(anchors["a"], 39) if "a" in anchors else None
     video_bits = decode_hashes(anchors["v"]) if "v" in anchors else None
+    # how far into the anchor the cut is: less than half for one near the file's beginning
+    lead = min(t, WINDOW)
 
     def try_window(start: float, duration: float) -> dict[str, Any] | None:
         if audio_bits is not None:
             pcm = ffmpeg.decode_audio(ff, path, start, duration, fp.sample_rate)
             pos, ber = match_audio(audio_bits, binarize(features(pcm, fp.sample_rate)))
             if pos >= 0 and ber <= AUDIO_BER_MAX:
-                # the anchor's centre row sits at the cut time; bit rows are 0.1 s
-                # (calibrated on fixtures: +2 rows lands the cut within one frame)
-                hit = start + (pos + len(audio_bits) / 2 + 2) / AUDIO_FPS
+                # bit rows are 0.1 s (calibrated on fixtures: one more lands the cut within
+                # one frame)
+                hit = start + lead + (pos + 1) / AUDIO_FPS
                 return {"time": round(hit, 2), "offset": round(hit - t, 2),
                         "method": "audio", "confidence": round(1 - ber / AUDIO_BER_MAX, 3)}
         if video_bits is not None:
             frames = _video_at(ff, path, start, duration)
             pos, dist = match_video(video_bits, video_hashes(frames))
             if pos >= 0 and dist <= VIDEO_DIST_MAX:
-                hit = start + (pos + len(video_bits) / 2 + 0.5) / VIDEO_FPS
+                hit = start + lead + (pos + 0.5) / VIDEO_FPS
                 return {"time": round(hit, 2), "offset": round(hit - t, 2),
                         "method": "video", "confidence": round(1 - dist / VIDEO_DIST_MAX, 3)}
         return None
