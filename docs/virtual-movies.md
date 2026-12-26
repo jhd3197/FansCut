@@ -173,6 +173,10 @@ starts and off when it stops, so the movie plays while FansCut is running.
   you only changed its cover, choose **Update in Plex**.
 - On Windows a drive is only there for the user who started it. Run FansCut and
   Plex as the same user, and neither as administrator.
+- Plex converts the video for some players and lower qualities. On a graphics card
+  that stops where a film with black bars meets one without them. Play it in
+  original quality, or turn off hardware acceleration in Plex. Episodes that
+  differ by a few pixels are fine.
 - On Linux Plex has a user of its own. Add the line `user_allow_other` to
   `/etc/fuse.conf` so it can open the drive.
 - If Plex refuses the library, add one yourself: type Other Videos, with the

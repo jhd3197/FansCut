@@ -720,7 +720,7 @@ class Part:
     index: Index
     stop: float | None = None  # ms: leave out what starts after this; None = the whole file
     chapter: str = ""  # "" = no chapter mark
-    trimmed: bool = False  # the head says a smaller picture than the film's own frames do
+    trimmed: bool = False  # the head says another picture size or shape than the film's frames
     # track numbers changed on the way out: new number -> where the old one is in the file
     moves: dict[int, array[int]] = field(default_factory=dict)
     # tracks this film lacks: number -> (the one of its own to play there, that one's bytes

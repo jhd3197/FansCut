@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .fit import Fit, Trim, fitted
+from .fit import Fit, Trim, fitted, hidden
 from .mkv import AUDIO, AVC, HEVC, SUBTITLE, Head, MkvError, Track
 
 TRIM_MAX = 0.02  # how much of the real picture may go to make sizes equal (800 or 804 lines)
@@ -137,6 +137,45 @@ def window(size: tuple[int, int], to: tuple[int, int], area: Area) -> Trim | Non
     return trim[0], trim[1], trim[2], trim[3]
 
 
+def _same_window(films: list[Film], trims: dict[int, Trim], area: Callable[[Film], Area | None]
+                 ) -> dict[int, Trim]:
+    """`trims`, or others that show the same part of the stored picture in every film.
+
+    Stored pictures are whole blocks: 960x720 shows 946x718 once 14 columns are hidden. A
+    decoder on a graphics card starts anew when they are not the same ones, and Plex's
+    conversion on it ends there. So where every film is stored alike, none is centred."""
+    own = [hidden(f.head.video) for f in films]
+    stored: set[tuple[int, int]] = set()
+    bars: list[Trim] = []
+    for f, o in zip(films, own, strict=True):
+        if o is None:
+            return trims
+        (w, h), i = _size(f), len(bars)
+        stored.add((w + o[0] + o[1], h + o[2] + o[3]))
+        x, y, lit_w, lit_h = (area(f) if i in trims else None) or (0, 0, w, h)
+        bars.append((x, w - x - lit_w, y, h - y - lit_h))
+    if len(stored) > 1:
+        return trims
+    most = [(max(o[k] + b[k] for o, b in zip(own, bars, strict=True) if o) + 1) // 2 * 2
+            for k in range(4)]
+    new: dict[int, Trim] = {}
+    for i, (f, o, b) in enumerate(zip(films, own, bars, strict=True)):
+        assert o is not None
+        t = most[0] - o[0], most[1] - o[1], most[2] - o[2], most[3] - o[3]
+        for whole, k in zip(_size(f), (0, 2), strict=True):
+            lit = whole - b[k] - b[k + 1]
+            if t[k] + t[k + 1] - b[k] - b[k + 1] > lit * TRIM_MAX:
+                return trims
+        if any(t):
+            new[i] = t
+    try:
+        for i, t in new.items():
+            fitted(films[i].head, Fit(t))
+    except MkvError:
+        return trims
+    return new
+
+
 def _picture(films: list[Film], out: Report, area: Callable[[Film], Area | None]) -> None:
     """One picture size for all: larger films lose their black bars, never their picture."""
     sizes = [_size(f) for f in films]
@@ -167,12 +206,15 @@ def _picture(films: list[Film], out: Report, area: Callable[[Film], Area | None]
             break
     assert best is not None
     trims, odd, to = best
+    if not odd:
+        trims = _same_window(films, trims, area)
+        to = next((sizes[i][0] - t[0] - t[1], sizes[i][1] - t[2] - t[3])
+                  for i, t in trims.items())
     for i in odd:
         out.problem(i, f"it has a {sizes[i][0]}x{sizes[i][1]} picture; "
                        f"the others have a {to[0]}x{to[1]} picture")
     for i, trim in trims.items():
-        lit = area(films[i])
-        assert lit is not None
+        lit = area(films[i]) or (0, 0, *sizes[i])
         try:
             fit = Fit(trim)
             fitted(films[i].head, fit)

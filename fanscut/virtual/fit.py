@@ -175,6 +175,20 @@ def _trim_sps(codec: str, nal: bytes, trim: Trim) -> bytes:
     return nal[:lead] + _escaped(int(s, 2).to_bytes(len(s) // 8, "big"))
 
 
+def hidden(t: Track) -> Trim | None:
+    """What an H.264 film's own header already hides of the picture as it is stored: whole
+    blocks of 16 pixels. None = it can't be read."""
+    if t.codec != AVC:
+        return None
+    try:
+        b = _Bits(_plain(t.private[9:8 + num(t.private[6:8])]))
+        across, down = _to_window_avc(b)
+        left, right, top, bottom = [b.ue() for _ in range(4)] if b.u(1) else [0] * 4
+    except (IndexError, MkvError):
+        return None
+    return left * across, right * across, top * down, bottom * down
+
+
 def trim_private(codec: str, private: bytes, trim: Trim) -> bytes:
     """The film's video header (avcC or hvcC), saying to show less of the picture."""
     out = bytearray()
@@ -203,6 +217,64 @@ def trim_private(codec: str, private: bytes, trim: Trim) -> bytes:
     except IndexError as exc:
         raise MkvError("its video header is not one FansCut can read") from exc
     return bytes(out) + private[p:]
+
+
+def _square_sps(nal: bytes) -> bytes:
+    """An H.264 SPS that says "1:1" where it said nothing about the shape of its pixels."""
+    b = _Bits(_plain(nal[1:]))
+    _to_window_avc(b)
+    if b.u(1):
+        for _ in range(4):
+            b.ue()
+    start, square = b.p, "1" + f"{1:08b}"
+    if not b.u(1):  # says nothing about how to show it: now that, and no to the other eight
+        said = "1" + square + "0" * 8
+    elif not b.u(1):
+        said = "1" + square
+    else:
+        shape = b.u(8)
+        sides = (b.u(16), b.u(16)) if shape == 255 else (1, 1)
+        if shape and (shape != 255 or (all(sides) and sides[0] != sides[1])):
+            return nal
+        said = "1" + square
+    s = b.s[:start] + said + b.s[b.p:].rstrip("0")
+    s += "0" * (-len(s) % 8)
+    return nal[:1] + _escaped(int(s, 2).to_bytes(len(s) // 8, "big"))
+
+
+def _square(t: Track) -> Track:
+    private = t.private
+    try:
+        out, p = bytearray(private[:6]), 6
+        for _ in range(private[5] & 31):
+            n = num(private[p:p + 2])
+            nal = _square_sps(private[p + 2:p + 2 + n])
+            out += len(nal).to_bytes(2, "big") + nal
+            p += 2 + n
+    except (IndexError, MkvError):  # it plays as it is, as before
+        return t
+    new = bytes(out) + private[p:]
+    return t if new == private else replace(t, private=new, raw=master(0xAE, b"".join(
+        master(i, new) if i == 0x63A2 else whole
+        for i, _, whole in children(next(d for _, d, _ in children(t.raw))))))
+
+
+def alike(parts: list[Part]) -> list[Part]:
+    """Parts that say "square pixels" in the same words, when their video headers differ.
+
+    Players take "1:1" and nothing at all for the same shape. A decoder does not: it starts
+    anew where one follows the other, and Plex's conversion on a graphics card ends there."""
+    if len({p.head.video.private for p in parts}) < 2:
+        return parts
+    out = []
+    for p in parts:
+        old = p.head.video
+        new = _square(old) if old.codec == AVC else old
+        if new is not old:
+            p = replace(p, trimmed=True, head=replace(p.head, tracks=[
+                new if t is old else t for t in p.head.tracks]))
+        out.append(p)
+    return out
 
 
 # -- the track list ----------------------------------------------------------------------------

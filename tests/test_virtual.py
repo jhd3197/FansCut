@@ -10,7 +10,7 @@ from fanscut.config import FFmpegCfg
 from fanscut.render.ffmpeg import probe
 from fanscut.virtual import cards, mkv
 from fanscut.virtual.check import Film, aac, check, language
-from fanscut.virtual.fit import Fit, picture_area
+from fanscut.virtual.fit import Fit, alike, hidden, picture_area
 from fanscut.virtual.fit import part as fitted_part
 from tests.conftest import needs_ffmpeg
 
@@ -329,6 +329,14 @@ def test_language_changes_and_missing_tracks_are_warnings(tmp_path):
 
 
 # -- making a film fit ------------------------------------------------------------------
+def cropped(path: Path, to: str) -> list[str]:
+    r = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-vf", f"crop={to}",
+         "-fps_mode", "passthrough", "-f", "framemd5", "-"], capture_output=True, text=True,
+        check=True).stdout
+    return [x.split(",")[-1].strip() for x in r.splitlines() if x[0] != "#"]
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("codec, pix, extra", [
     (X264, "yuv420p", ()),
@@ -350,12 +358,7 @@ def test_black_bars_are_hidden_without_touching_the_picture(tmp_path, codec, pix
     out = write(mkv.Layout([fit_part(boxed, r.fits[0]), part(wide)]), tmp_path / "joined.mkv")
     video = probe(CFG, str(out))["video"]
     assert (video["width"], video["height"]) == (160, 120)
-    cropped = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(boxed), "-map", "0:v", "-vf", "crop=160:120:0:32",
-         "-fps_mode", "passthrough", "-f", "framemd5", "-"], capture_output=True, text=True,
-        check=True).stdout
-    want = [x.split(",")[-1].strip() for x in cropped.splitlines() if x[0] != "#"]
-    assert frames(out) == want + frames(wide)
+    assert frames(out) == cropped(boxed, "160:120:0:32") + frames(wide)
 
 
 @needs_ffmpeg
@@ -368,6 +371,47 @@ def test_a_picture_is_never_cut_to_make_sizes_equal(tmp_path):
     near = film(tmp_path / "near.mkv", size="160x122", subs=False)
     r = check([as_film(near, "Near"), as_film(small), as_film(small)], False, area)
     assert r.problems == [] and "thin edge" in r.notes[0]["text"]
+
+
+def restarts(path: Path) -> int:
+    """How often the decoder had to start anew: Plex's conversion on a graphics card ends
+    where it does."""
+    said = subprocess.run(["ffmpeg", "-hide_banner", "-v", "verbose", "-threads", "1", "-i",
+                           str(path), "-map", "0:v", "-f", "null", "-"], capture_output=True,
+                          text=True, check=True).stderr
+    return said.count("Reinit context") - 2  # to look at the file, and to play it
+
+
+@needs_ffmpeg
+def test_a_decoder_goes_on_from_one_film_to_the_next(tmp_path):
+    # as they come from different encoders: a few columns more or less, square pixels or no word
+    sizes = "160x120", "158x120", "158x118"
+    paths = [film(tmp_path / f"{i}.mkv", size=s, tone=300 + 200 * i, subs=False,
+                  extra=("-vf", f"setsar={i % 2}")) for i, s in enumerate(sizes)]
+    paths.append(film(tmp_path / "3.mkv", size="160x120", subs=False, extra=(
+        "-vf", "setsar=0", "-bsf:v", "dump_extra=freq=keyframe")))  # says it in the stream too
+    r = check([as_film(p) for p in paths], False, area)
+    assert r.problems == [] and "(158x118)" in r.notes[0]["text"]
+    assert [f.trim for f in r.fits] == [(0, 2, 0, 2), (0, 0, 0, 2), None, (0, 2, 0, 2)]
+    parts = [fit_part(p, f) for p, f in zip(paths, r.fits, strict=True)]
+    assert len({hidden(p.head.video) for p in parts}) == 1
+    out = write(mkv.Layout(alike(parts)), tmp_path / "joined.mkv")
+    assert restarts(out) == 0 and restarts(write(mkv.Layout(parts), tmp_path / "before.mkv")) > 0
+    assert probe(CFG, str(out))["video"]["height"] == 118
+    assert frames(out) == [x for p in paths for x in cropped(p, "158:118:0:0")]
+    assert alike(parts[:1]) == parts[:1]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("said, square", [("0", True), ("1", True), ("16/15", False)])
+def test_only_square_pixels_are_said_in_other_words(tmp_path, said, square):
+    a = film(tmp_path / "a.mkv", subs=False, extra=("-vf", f"setsar={said}"))
+    b = film(tmp_path / "b.mkv", subs=False, extra=("-vf", "setsar=0", "-level", "4.2"))
+    first, second = alike([part(a), part(b)])
+    assert (first.head.video.private == mkv.read_head(str(a)).video.private) == (said != "0")
+    assert second.trimmed
+    out = write(mkv.Layout([first, second]), tmp_path / "out.mkv")
+    assert (restarts(out) == 0) == square
 
 
 @needs_ffmpeg
