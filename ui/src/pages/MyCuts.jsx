@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
 import { useAct, usePoll } from '../lib/hooks.js';
-import { ArtPoster, enc, hm, Poster } from '../components/kit.jsx';
+import { enc, hm, Poster } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';

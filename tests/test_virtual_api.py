@@ -200,7 +200,8 @@ def test_my_cuts_lists_it_and_delete_leaves_the_films(client, library, tmp_path)
     row = next(c for c in client.get("/api/cuts").json()["cuts"] if c["kind"] == "virtual")
     assert row["id"] == v["id"] and row["tmdb_ids"] == [901, 902, 903] and row["served"]
     assert list((tmp_path / "data" / "virtual" / v["id"]).glob("*.mkv"))
-    assert client.delete(f"/api/virtual/{v['id']}").json() == {"ok": True}
+    deleted = client.delete(f"/api/virtual/{v['id']}")
+    assert deleted.json() == {"ok": True}
     assert not (tmp_path / "data" / "virtual" / v["id"]).exists()
     assert client.core.db.query("SELECT * FROM mkv_facts") == []
     assert client.get("/api/virtual").json() == {"virtual": []}

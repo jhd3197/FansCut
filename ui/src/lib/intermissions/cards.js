@@ -3631,13 +3631,15 @@ export function createCards(svg) {
     type('UP NEXT IN   00:'+n,64,331,'500 16px Mono',peach,2);
   }
 
-  const styles = { slipstream, orbit, leader, spellbound, firefly, dragonfire, jumpgate, neon, helix, silhouette, brass, dossier, vespers, cutaway, threshold, halftone, nightwatch, ascendant, secondwind, ronin, skyrail, saddle, outlaw, paintedsky, landfall, blacksail, sunvault, nightrun, apex, fastback, velvet, admitone, vinyl, fold, splitflap, marquee, daybreak, popcorn, prism, tide, house, aperture, atrium, bluehour, afterglow, ribbons, hush, northlight, timepiece, windowseat };
+  const styles = new Map(Object.entries({ slipstream, orbit, leader, spellbound, firefly, dragonfire, jumpgate, neon, helix, silhouette, brass, dossier, vespers, cutaway, threshold, halftone, nightwatch, ascendant, secondwind, ronin, skyrail, saddle, outlaw, paintedsky, landfall, blacksail, sunvault, nightrun, apex, fastback, velvet, admitone, vinyl, fold, splitflap, marquee, daybreak, popcorn, prism, tide, house, aperture, atrium, bluehour, afterglow, ribbons, hush, northlight, timepiece, windowseat }));
   return (canvas, style, time, next) => {
+    const scene = styles.get(style);
+    if (typeof scene !== 'function') throw new Error(`there is no intermission called ${style}`);
     c = canvas.getContext('2d');
     c.save();
     c.scale(canvas.width/960, canvas.height/408);
     const t = clamp(time/12)*12;
-    styles[style](t, next.trim().replace(/\s+/g, ' ') || 'Coming up next',
+    scene(t, next.trim().replace(/\s+/g, ' ') || 'Coming up next',
       String(max(1, Math.ceil(12-t))).padStart(2, '0'));
     rect(0, 0, 960, 408, 'rgba(0,0,0,' + (1-ease(t/.5)*ease((12-t)/.65)) + ')');
     c.restore();

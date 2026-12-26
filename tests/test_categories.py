@@ -109,8 +109,8 @@ class FakePlex:
                 return {"Metadata": [{"ratingKey": m[1],
                                       "Label": [{"tag": t} for t in box["labels"]]}]}
             if method == "POST":
-                assert Image.open(io.BytesIO(body)).size[0] * 3 == Image.open(
-                    io.BytesIO(body)).size[1] * 2
+                width, height = Image.open(io.BytesIO(body)).size
+                assert width * 3 == height * 2
                 box["posters"].append({"ratingKey": f"upload://posters/{len(box['posters'])}"})
                 return ""
             if method == "PUT":
@@ -284,7 +284,8 @@ def test_a_category_shows_the_films_of_the_library(cfg, tmp_path):
     one = client.get("/api/categories/magic").json()
     assert {f["tmdb"] for f in one["films"]} == set(MAGIC)
     r = client.get("/api/categories/magic/cover")
-    assert Image.open(io.BytesIO(r.content)).size == (1000, 1500)
+    shown = Image.open(io.BytesIO(r.content))
+    assert shown.size == (1000, 1500)
     empty = next(c for c in all_["categories"] if not c["films"] and not c["made"])
     assert client.get(f"/api/categories/{empty['id']}/cover").status_code == 404
     assert client.get("/api/categories/nope").status_code == 404
@@ -317,8 +318,10 @@ def test_one_of_your_own(cfg, tmp_path):
     cid = r.json()["id"]
     assert client.post("/api/categories", json={"name": "rainy days"}).status_code == 400
     assert len(client.get(f"/api/categories/{cid}").json()["films"]) == 2
-    assert client.delete("/api/categories/magic").status_code == 400
-    assert client.delete(f"/api/categories/{cid}").json() == {"ok": True}
+    refused = client.delete("/api/categories/magic")
+    assert refused.status_code == 400
+    deleted = client.delete(f"/api/categories/{cid}")
+    assert deleted.json() == {"ok": True}
     assert client.get(f"/api/categories/{cid}").status_code == 404
 
 
@@ -342,7 +345,8 @@ def test_your_own_poster(cfg, tmp_path):
     assert shown.size == (600, 900) and shown.getpixel((300, 450))[0] > 240
     r = client.put("/api/categories/magic/cover", content=b"<svg/>")
     assert r.status_code == 400 and "picture" in r.json()["detail"]
-    assert client.delete("/api/categories/magic/cover").json()["cover_v"] == before
+    dropped = client.delete("/api/categories/magic/cover").json()
+    assert dropped["cover_v"] == before
 
 
 # -- in Plex ------------------------------------------------------------------------------
@@ -531,7 +535,8 @@ def test_jellyfin_gets_one_too(client, jellyfin):
     assert c["problems"] == {} and c["kept"] == {"jellyfin": 3}
     (box,) = jellyfin.boxes.values()
     assert box["Name"] == "Magic" and sorted(box["items"]) == ["i671", "i672", "i767"]
-    assert Image.open(io.BytesIO(box["image"])).size == (1000, 1500)
+    shown = Image.open(io.BytesIO(box["image"]))
+    assert shown.size == (1000, 1500)
     key = next(f["key"] for f in c["films"] if f["tmdb"] == 671)
     put(client, name="Wizards", drop=[key])
     assert box["Name"] == "Wizards" and sorted(box["items"]) == ["i672", "i767"]

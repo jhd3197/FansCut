@@ -9,7 +9,7 @@ from PIL import Image
 
 from fanscut.virtual import drawings
 from tests.conftest import needs_ffmpeg
-from tests.test_virtual_api import client, films, keys, library, make  # noqa: F401
+from tests.test_virtual_api import client, films, library, make  # noqa: F401
 
 pytestmark = needs_ffmpeg
 TITLES = ["Tide Pool Two", "Tide Pool Three"]

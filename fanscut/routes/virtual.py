@@ -127,10 +127,11 @@ def drive(core: CoreDep, request: Request, path: str) -> Response:
     if not folder:
         return _listing([f"{n}/" for n in core.virtual.folders()])
     if not name:
-        if folder not in core.virtual.folders():
+        known = next((n for n in core.virtual.folders() if n == folder), None)
+        if known is None:
             raise NotFoundError(f"no virtual movie called {folder!r}")
-        return _listing([f"{folder}.mkv", *(n for n in ("poster.jpg", "fanart.jpg")
-                                            if core.virtual.drive_file(folder, n))])
+        return _listing([f"{known}.mkv", *(n for n in ("poster.jpg", "fanart.jpg")
+                                           if core.virtual.drive_file(known, n))])
     if name == f"{folder}.mkv":
         layout, etag, modified = core.virtual.open(folder)
         return _send(request, layout.size, layout.read, "video/x-matroska",
