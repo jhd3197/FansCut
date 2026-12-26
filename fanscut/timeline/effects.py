@@ -14,6 +14,8 @@ its own filters from these numbers. No file paths, no raw filters.
                "grade": {"exposure": 0.1, "saturation": 0.95, "temperature": -3,
                          "contrast": 1.0}},
      "transition": {"type": "dissolve", "duration": 0.5},   # into this segment
+                   # or {"type": "join", "style": "best"}: how a virtual movie joins them;
+                   # a build plays it as a plain cut
      "j_cut": 0.4, "l_cut": 0,                 # audio leads / lags the picture cut
      "title": {"text": "Sixty years later", "duration": 3}}
 """
@@ -25,7 +27,8 @@ from typing import Any
 
 from marcarr.common.errors import AppError
 
-TRANSITIONS = ("cut", "dissolve", "dip", "fade")
+TRANSITIONS = ("cut", "dissolve", "dip", "fade", "join")
+JOIN_STYLES = ("best", "blend", "cut", "intermission")
 FX_KEYS = ("audio", "speed", "hold", "video", "transition", "j_cut", "l_cut", "title")
 MAX_TITLE_TEXT = 80
 
@@ -35,9 +38,10 @@ class EffectError(AppError):
 
 
 def _num(v: Any, what: str, lo: float, hi: float) -> float:
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+    if isinstance(v, bool) or not isinstance(v, int | float) \
+            or isinstance(v, float) and not math.isfinite(v):
         raise EffectError(f"{what}: expected a number")
-    if not lo <= float(v) <= hi:
+    if not lo <= v <= hi:
         raise EffectError(f"{what}: must be between {lo:g} and {hi:g}")
     return float(v)
 
@@ -119,10 +123,16 @@ def validate(seg: dict[str, Any], what: str, sources: dict[str, Any]) -> dict[st
         if cv:
             out["video"] = cv
     if seg.get("transition") is not None:
-        t = _obj(seg["transition"], f"{what}.transition", ("type", "duration"))
+        t = _obj(seg["transition"], f"{what}.transition", ("type", "duration", "style"))
         if t.get("type") not in TRANSITIONS:
             raise EffectError(f"{what}.transition.type: one of {', '.join(TRANSITIONS)}")
-        if t["type"] != "cut":
+        if t["type"] == "join":
+            if t.get("style", "best") not in JOIN_STYLES:
+                raise EffectError(f"{what}.transition.style: one of {', '.join(JOIN_STYLES)}")
+            out["transition"] = {"type": "join", "style": t.get("style", "best")}
+        elif t.get("style") is not None:
+            raise EffectError(f"{what}.transition.style: only for a join")
+        elif t["type"] != "cut":
             out["transition"] = {"type": t["type"],
                                  "duration": _num(t.get("duration", 0.5),
                                                   f"{what}.transition.duration", 0.04, 5)}

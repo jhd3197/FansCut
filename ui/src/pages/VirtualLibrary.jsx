@@ -1,13 +1,14 @@
 // Virtual movies (/virtual): the ones you made, and every film series in the library that
 // can be joined into one, found by FansCut itself.
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
 import { coverUrl, reasons, setGroups, virtualState } from '../lib/virtual.js';
 import { ArtPoster, Poster, Search, Section, enc, hm } from '../components/kit.jsx';
 import { ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
+import { toast } from '../lib/toast.js';
 import { useJoinFilms } from '../lib/useJoinFilms.js';
 import './Virtual.css';
 
@@ -22,7 +23,7 @@ function Mine({ v }) {
       <span className="pst"><img src={coverUrl(v)} alt="" loading="lazy" decoding="async" /></span>
       <span className="cap">
         <b className="cap-title">{v.title}</b>
-        <span className="meta">{[`${v.films.length} films`, v.duration && hm(v.duration / 60)].filter(Boolean).join(' · ')}</span>
+        <span className="meta">{[`${v.films.length} ${v.series ? 'episodes' : 'films'}`, v.duration && hm(v.duration / 60)].filter(Boolean).join(' · ')}</span>
         {text !== 'Ready to play' && <span className={cls}>{text}</span>}
       </span>
     </Link>
@@ -91,13 +92,37 @@ function useFinder() {
     asked.current = true;
     api('/virtual/sets/look', { method: 'POST' }).then(reload, () => {});
   }, [fresh, reload]);
-  return { q, job, active, look, msg, busy, clear };
+  return { q, job, active, look, act, msg, busy, clear };
+}
+
+// Make the movie a cut file describes, from the files in this library.
+function FromCut({ act, busy }) {
+  const nav = useNavigate();
+  const file = useRef(null);
+  const pick = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    await act(async () => {
+      let cut;
+      try { cut = JSON.parse(await f.text()); } catch { throw new Error('That file is not a cut file'); }
+      const v = await api('/virtual/from-cut', { method: 'POST', body: { cut } });
+      if (v.missing.length) toast(`Not in your library, so left out: ${v.missing.slice(0, 4).join(', ')}${v.missing.length > 4 ? ` and ${v.missing.length - 4} more` : ''}`, { ok: false, ms: 15000 });
+      nav(`/virtual/${enc(v.id)}`);
+    });
+  };
+  return (
+    <>
+      <button type="button" className="btn" disabled={busy} onClick={() => file.current.click()}>Open a cut file</button>
+      <input ref={file} type="file" accept="application/json,.json" hidden onChange={pick} data-testid="cut-file" />
+    </>
+  );
 }
 
 export function VirtualLibrary() {
   usePageTitle('Virtual movies');
   const mine = useApi('/virtual');
-  const { q, job, active, look, msg, busy, clear } = useFinder();
+  const { q, job, active, look, act, msg, busy, clear } = useFinder();
   const { join, msg: joinMsg, busy: joining, clear: clearJoin } = useJoinFilms();
   const toPlex = Boolean(useApi('/virtual/plex', { quiet: true }).data?.ready);
   const [find, setFind] = useState('');
@@ -109,8 +134,9 @@ export function VirtualLibrary() {
       <header className="virt-head">
         <div>
           <h1>Virtual movies</h1>
-          <span className="muted">A film series played as one long movie, straight from the films you have. Nothing is copied.</span>
+          <span className="muted">A film series or a show played as one long movie, straight from the files you have. Nothing is copied.</span>
         </div>
+        <FromCut act={act} busy={busy} />
         <button type="button" className="btn" disabled={busy || active || !q.data} onClick={look}>{active ? 'Checking' : 'Check my library again'}</button>
       </header>
       <Notice msg={msg || joinMsg} onClose={() => { clear(); clearJoin(); }} />
@@ -119,7 +145,7 @@ export function VirtualLibrary() {
       {mine.data && (
         <Section id="v-mine" title="Yours" count={own.length}>
           {own.length ? <div className="grid">{own.map((v) => <Mine key={v.id} v={v} />)}</div>
-            : <span className="muted">None yet. Join one of the series below, or any films from a collection’s page.</span>}
+            : <span className="muted">None yet. Join one of the series below, any films from a collection’s page, or a whole show from its own page.</span>}
         </Section>
       )}
 

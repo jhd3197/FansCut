@@ -79,25 +79,136 @@ export function byGroup(styles) {
 
 const tenth = (t) => Math.round(t * 10) / 10;
 
-// Times every COARSE seconds over the film's last `back` seconds, oldest first.
-export function coarseTimes(duration, back = LOOK) {
+// Times every `step` seconds over the film's last `back` seconds, oldest first.
+export function coarseTimes(duration, back = LOOK, step = COARSE) {
   const out = [];
-  for (let t = duration - COARSE; t >= Math.max(0, duration - back); t -= COARSE) out.unshift(tenth(t));
+  for (let t = duration - step; t >= Math.max(0, duration - back); t -= step) out.unshift(tenth(t));
   return out;
 }
 
-// Times every FINE seconds from the coarse frame before `near` up to just past it.
-export function fineTimes(near, duration) {
+// And over its first `reach` seconds.
+export function startTimes(duration, reach, step) {
   const out = [];
-  for (let t = Math.max(0, near - COARSE); t <= Math.min(near + FINE, duration - 1); t += FINE) out.push(tenth(t));
+  for (let t = 0; t < Math.min(reach, duration - 1); t += step) out.push(t);
+  return out;
+}
+
+// Times every `step` seconds from the coarse frame before `near` up to just past it.
+export function fineTimes(near, duration, before = COARSE, step = FINE) {
+  const out = [];
+  for (let t = Math.max(0, near - before); t <= Math.min(near + step, duration - 1); t += step) out.push(tenth(t));
   return out;
 }
 
 // "Plays until 2:31:58, 15 s into the credits"
 export function endLine(film, last, creditsSeconds) {
-  if (last) return 'Plays to its end';
-  if (film.credits == null) return 'Plays its full credits';
-  return `Stops at ${fmtTime(film.credits + creditsSeconds)}, ${creditsSeconds ? `${creditsSeconds} s into the credits` : 'as the credits start'}`;
+  const from = film.start ? `Starts at ${fmtTime(film.start)} · ` : '';
+  if (last) return `${from}Plays to its end`;
+  if (film.credits == null) return `${from}Plays its full credits`;
+  return `${from}Stops at ${fmtTime(film.credits + creditsSeconds)}, ${creditsSeconds ? `${creditsSeconds} s into the credits` : 'as the credits start'}`;
+}
+
+// "Starts at 1:24 · stops at 21:28": how an episode plays, from what is saved.
+export function episodeLine(f, first, last, creditsSeconds) {
+  const start = f.start ? `Starts at ${fmtTime(f.start)}` : first ? 'Plays from its beginning' : 'Plays its opening';
+  if (last) return `${start} · to its end`;
+  return `${start} · ${f.credits == null ? 'and its full credits' : `stops at ${fmtTime(f.credits + creditsSeconds)}`}`;
+}
+
+// What the server needs of an entry of a virtual movie, a film or an episode, to save it.
+export const choiceOf = ({ key, episode, start, credits, file, join }) => ({
+  key, credits: credits ?? null, file: file || '', ...(start ? { start } : {}),
+  ...(episode ? { episode, start: start || null } : {}), ...(join ? { join } : {}),
+});
+
+// The films a copy can be made of, so that they fit the others: [their ids, room at most].
+export function fixable(films) {
+  const can = films.filter((f) => f.fix?.size);
+  return [can.map((f) => f.id), can.reduce((n, f) => n + f.fix.size, 0)];
+}
+
+// How one film can lead into the next: [id, name, what it does].
+export const JOINS = [
+  ['best', 'Best', 'Blends when the ending fades to one colour, else cuts.'],
+  ['blend', 'Blend', 'The next scene comes in where the fade was. The music rings out over it.'],
+  ['cut', 'Cut', 'Straight to the next scene at the last clean picture, under the ringing music.'],
+  ['straight', 'As they are', 'One file after the other. Fades and plain pictures stay.'],
+  ['intermission', 'Intermission', 'A card or a drawn scene, for a pause.'],
+];
+
+// "Blends in at 22:14 of the movie": what a join does now.
+export function joinText(f) {
+  const j = f.joined;
+  if (!j) return 'Not made yet';
+  const does = { blend: 'Blends', cut: 'Cuts', intermission: 'An intermission starts', straight: 'Follows straight on' }[j.mode];
+  return `${does} at ${fmtTime(j.at)} of the movie`;
+}
+
+// "41 blends, 12 cuts.": all of them in a line.
+export function joinLine(films) {
+  const n = {};
+  for (const f of films.slice(1)) if (f.joined) n[f.joined.mode] = (n[f.joined.mode] || 0) + 1;
+  const names = { blend: ['blend', 'blends'], cut: ['cut', 'cuts'], intermission: ['intermission', 'intermissions'], straight: ['follows as it is', 'follow as they are'] };
+  const said = Object.entries(names).filter(([k]) => n[k]).map(([k, [one, more]]) => `${n[k]} ${n[k] === 1 ? one : more}`);
+  return said.length ? `${said.join(', ')}.` : 'They are made when the movie is prepared.';
+}
+
+// The films with one point of the join into film `i` moved by some seconds, from where the
+// scenes really change now: the end of the one before it, or its own start. While the join is
+// being made again that is not known, and it moves on from the saved point. `after`: the
+// seconds a film plays past its saved end.
+export function nudged(films, i, side, by, after = 0) {
+  const k = side === 'start' ? i : i - 1;
+  const j = films[i].joined?.old ? null : films[i].joined;
+  const seen = side === 'start' ? j?.begin : j?.end && j.end - after;
+  const was = seen ?? films[k][side];
+  const to = Math.min(Math.max(0.1, was + by), (films[k].duration || Infinity) - 0.1);
+  return films.map((f, x) => (x === k ? { ...f, [side]: Math.round(to * 1000) / 1000 } : f));
+}
+
+const near = (a, b) => (a == null || b == null ? (a ?? null) === (b ?? null) : Math.abs(a - b) < 0.05);
+
+// An episode's own points with the empty ones filled in from what FansCut suggests.
+export function withSuggested(f) {
+  const s = f.suggested;
+  return s ? { ...f, start: f.start || s.start, credits: f.credits ?? s.credits } : f;
+}
+
+// Would accepting the suggestions change it?
+export const isOpen = (f) => {
+  const to = withSuggested(f);
+  return !near(to.start || null, f.start || null) || !near(to.credits, f.credits);
+};
+
+// Whether the user should look at this one before the others: something is odd, and they
+// have not picked points of their own.
+export const toCheck = (f) => f.moved || Boolean(f.suggested?.look
+  && (!f.start || near(f.start, f.suggested.start)) && (f.credits == null || near(f.credits, f.suggested.credits)));
+
+// A show's episodes as [season, [[episode, its place in the movie]]], in playing order.
+export function bySeason(films) {
+  const out = [];
+  films.forEach((f, i) => {
+    if (out.at(-1)?.[0] !== f.season) out.push([f.season, []]);
+    out.at(-1)[1].push([f, i]);
+  });
+  return out;
+}
+
+// Notes that most episodes have, said once: [text, how many have it].
+export function sharedNotes(notes, episodes) {
+  const count = new Map();
+  for (const n of notes) count.set(n.text, (count.get(n.text) || 0) + 1);
+  return [...count].filter(([, n]) => n > 3 && n > episodes / 2);
+}
+
+export const seasonName = (n) => (n === 0 ? 'Specials' : `Season ${n}`);
+
+// Where an episode belongs among others: specials come last.
+export function placeOf(films, episode) {
+  const rank = (id) => (/^S0+E/.test(id) ? `T${id}` : id);
+  const at = films.findIndex((f) => f.episode && rank(f.episode) > rank(episode));
+  return at < 0 ? films.length : at;
 }
 
 export function fmtBytes(n) {

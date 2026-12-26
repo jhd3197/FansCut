@@ -313,15 +313,23 @@ def _v15() -> str:
     """
 
 
+def _v16() -> str:
+    # Shows as virtual movies: where each episode's story seems to start and end, by
+    # episode (virtual/points.py). What the user accepts is saved in `doc`.
+    return """
+        ALTER TABLE virtuals ADD COLUMN points TEXT NOT NULL DEFAULT '{}';
+    """
+
+
 MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11,
-                                       _v12, _v13, _v14, _v15]
+                                       _v12, _v13, _v14, _v15, _v16]
 
 
 
 # Three lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
 # (detection, syncs, lookups) and "look" (going over the whole library), one job at a time
 # in each.
-HEAVY = frozenset({"render", "timeline_render"})
+HEAVY = frozenset({"render", "timeline_render", "virtual_copies"})
 LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look"}
 
 

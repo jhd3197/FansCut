@@ -40,7 +40,9 @@ export function VirtualPoster() {
   const v = q.data;
   return (
     <PosterPage q={q} root={root} name={v?.title} to={`/virtual/${enc(id)}`} put={`/virtual/${enc(id)}/cover`}
-      of={v && { name: v.title, films: forPoster(v.films), style: 'midnight', ...marathonLines(v.films.length) }}
+      of={v && { name: v.title, style: 'midnight', ...marathonLines(v.films.length),
+        // a show has one poster, not one for each episode
+        ...(v.series ? { films: forPoster([{ ...v.films[0], title: v.title }]), span: `${v.films.length} EPISODES` } : { films: forPoster(v.films) }) }}
       note="Plex and Jellyfin show it once they scan the library again." />
   );
 }

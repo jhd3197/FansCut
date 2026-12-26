@@ -21,6 +21,7 @@ from .mkv import (
     BLOCK,
     BLOCK_GROUP,
     CLUSTER,
+    GAP_MS,
     HEVC,
     SIMPLE_BLOCK,
     VIDEO,
@@ -226,7 +227,7 @@ def _trimmed(t: Track, trim: Trim) -> Track:
     return replace(t, private=private, raw=master(0xAE, raw))
 
 
-def _renumbered(t: Track, number: int) -> Track:
+def renumbered(t: Track, number: int) -> Track:
     raw = b"".join(uint(i, number) if i == 0xD7 else whole for i, _, whole in children(
         next(d for _, d, _ in children(t.raw))))
     return replace(t, number=number, raw=master(0xAE, raw))
@@ -239,17 +240,19 @@ def fitted(head: Head, fit: Fit) -> Head:
         if t.kind == VIDEO and fit.trim and t is head.video:
             t = _trimmed(t, fit.trim)
         if t.number in fit.moves:
-            t = _renumbered(t, fit.moves[t.number])
+            t = renumbered(t, fit.moves[t.number])
         tracks.append(t)
     return replace(head, tracks=tracks)
 
 
 def part(head: Head, index: Index, fit: Fit, blocks: dict[int, Blocks],
-         stop: float | None = None, chapter: str = "") -> Part:
+         stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS,
+         mark: int = 0) -> Part:
     """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`."""
     return Part(fitted(head, fit), index, stop, chapter, fit.trim is not None,
                 {new: blocks[old].places for old, new in fit.moves.items()},
-                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()})
+                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap,
+                mark)
 
 
 # -- black bars ---------------------------------------------------------------------------------
@@ -315,11 +318,21 @@ def picture_area(ffmpeg: str, head: Head) -> tuple[int, int, int, int] | None:
             seen = _lit(ffmpeg, ["-f", "h264" if video.codec == AVC else "hevc"], "-",
                         b"".join(bytes(sets) + f for f in frames))
     if len(seen) < min(len(cues), SAMPLES) / 2 or not seen:
-        with ThreadPoolExecutor(4) as ex:
-            seen = [b for bs in ex.map(lambda i: _lit(ffmpeg, [
-                "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
-                f"{head.duration / 1000 * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], head.path),
-                range(SAMPLES)) for b in bs]
+        return lit_area(ffmpeg, head.path, head.duration / 1000)
+    return _around(seen)
+
+
+def lit_area(ffmpeg: str, path: str, seconds: float) -> tuple[int, int, int, int] | None:
+    """The same for a file of any kind: ffmpeg opens it for every moment."""
+    with ThreadPoolExecutor(4) as ex:
+        return _around([b for bs in ex.map(lambda i: _lit(ffmpeg, [
+            "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
+            f"{seconds * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], path), range(SAMPLES))
+            for b in bs])
+
+
+def _around(seen: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int] | None:
+    """The (x, y, width, height) that holds all of these."""
     seen = [b for b in seen if b[1] > b[0] and b[3] > b[2]]  # an all-black frame says nothing
     if not seen:
         return None

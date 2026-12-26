@@ -144,11 +144,11 @@ def _format(films: list[Film], out: Report) -> None:
                             f"It plays in {shown[id(f)]}, like the others.")
 
 
-def _window(film: Film, to: tuple[int, int], area: Area) -> Trim | None:
+def window(size: tuple[int, int], to: tuple[int, int], area: Area) -> Trim | None:
     """What to hide of a film to leave a picture of size `to`, or None when that would cut
     into the picture itself."""
     trim: list[int] = []
-    for whole, want, first, lit in zip(_size(film), to, area[:2], area[2:], strict=True):
+    for whole, want, first, lit in zip(size, to, area[:2], area[2:], strict=True):
         spare = whole - want
         if spare < 0 or lit - want > lit * TRIM_MAX or spare % 2:
             return None
@@ -176,7 +176,7 @@ def _picture(films: list[Film], out: Report, area: Callable[[Film], Area | None]
                 continue
             fits = sizes[i][0] >= to[0] and sizes[i][1] >= to[1]
             lit = area(f) if fits else None
-            trim = _window(f, to, lit) if lit else None
+            trim = window(sizes[i], to, lit) if lit else None
             if trim is None:
                 odd.append(i)
             else:
@@ -225,9 +225,16 @@ LANGUAGES = {"eng": "English", "spa": "Spanish", "fra": "French", "deu": "German
              "cat": "Catalan", "isl": "Icelandic", "slk": "Slovak"}
 
 
-def language(t: Track) -> str:
-    code = t.language.lower().split("-")[0]
+LANGUAGE_NONE = "und"
+
+
+def language_code(text: str) -> str:
+    code = text.lower().split("-")[0]
     return CODES.get(code, code)
+
+
+def language(t: Track) -> str:
+    return language_code(t.language)
 
 
 def _spoken(code: str) -> str:
@@ -332,24 +339,38 @@ def _tracks(films: list[Film], out: Report) -> None:
                                 "throughout.")
 
 
-def _intermission(films: list[Film], out: Report) -> None:
+def makeable(t: Track) -> bool:
+    """Can ffmpeg make audio that carries on where this track stops?"""
+    if t.codec == "A_AAC" and (aac(t.private)[0] != 2 or aac(t.private)[3]):
+        return False
+    return t.channels in SILENCE.get(t.codec, ("", {}))[1] and not t.encodings
+
+
+def unmade(films: list[Film], fits: list[Fit], extras: bool = True) -> str:
+    """What about these films new pictures and sound can't match, "" = nothing. A picture
+    between two films (an intermission, a join clip) is encoded to look like theirs.
+    `extras`: audio tracks after the first count too."""
     video = films[0].info.get("video") or {}
     if (video.get("hdr") or "SDR") != "SDR":
-        out.problem(None, "Intermissions can't be made for HDR films yet. "
-                          "Turn the intermission off to join these.")
-        return
+        return "HDR"
     if video.get("pix_fmt") not in ("yuv420p", "yuv420p10le"):
-        out.problem(None, f"Intermissions can't be made in {video.get('pix_fmt')} colour. "
-                          "Turn the intermission off to join these.")
-        return
-    for t in audio_tracks([fitted(f.head, out.fits[i]) for i, f in enumerate(films)]):
-        fine = t.channels in SILENCE.get(t.codec, ("", {}))[1] and not t.encodings
-        if t.codec == "A_AAC" and (aac(t.private)[0] != 2 or aac(t.private)[3]):
-            fine = False
-        if not fine:
-            out.problem(None, f"The intermission can't match {_name(t)} (track {t.number}). "
-                              "Turn the intermission off to join these.")
-            return
+        return f"{video.get('pix_fmt')} colour"
+    for t in audio_tracks([fitted(f.head, fit) for f, fit in zip(films, fits, strict=True)]):
+        if not makeable(t):
+            return f"{_name(t)} (track {t.number})"
+        if not extras:
+            break
+    return ""
+
+
+def _intermission(films: list[Film], out: Report) -> None:
+    what = unmade(films, out.fits)
+    if what == "HDR":
+        what = "Intermissions can't be made for HDR films yet."
+    elif what:
+        what = f"The intermission can't match {what}."
+    if what:
+        out.problem(None, f"{what} Turn the intermission off to join these.")
 
 
 def audio_tracks(heads: list[Head]) -> list[Track]:

@@ -1,7 +1,8 @@
 # Virtual movies
 
 A virtual movie plays several films as one: all of a series back to back, with a
-short intermission between them. Nothing is rendered and nothing is copied. A
+short intermission between them. A [whole show](#a-whole-show) can be one too.
+Nothing is rendered and nothing is copied. A
 player sees one long file, and FansCut fills it from your own films while it
 plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
 
@@ -19,12 +20,101 @@ plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
    15 seconds after that point and the intermission starts.
 
 A film without a picked point plays in full, and so does the last film. FansCut
-does not guess where credits start: a wrong guess would cut off an ending.
+does not guess where a film's credits start: a wrong guess would cut off an ending.
 Scenes after the credits are not shown once you pick a point.
 
 Order, films, the seconds of credits and the intermission can change at any
 time. FansCut prepares the movie again in a few seconds, and the last version
 keeps playing meanwhile.
+
+## A whole show
+
+On a show's page choose **Join into one movie** and pick the seasons. The
+episodes follow each other without an intermission, and each is a chapter. At
+first they play in full.
+
+FansCut then looks for where each episode's story starts and ends. It listens for
+the openings and credits that a season's episodes share, and looks at the picture
+around them for the fade most shows have there. This takes a few minutes for a
+long show, and runs in the background. The result is a suggestion:
+
+1. Choose **Leave out openings and credits**. You see the first and the last
+   picture that would play of every episode. The ones worth checking come first,
+   with the reason.
+2. Click a picture to choose another point, from one frame every 10 seconds and
+   then one every second.
+3. Choose **Use these points**. It fills in what is still empty; a point you
+   picked stays as it is.
+
+The first episode keeps its opening and the last its credits. An opening that
+comes after a first scene is left in, because leaving it out would skip the
+scene. Openings and credits you corrected on a season's page are used as they are.
+
+Once an episode's end is saved, the next one is
+[joined](#how-one-leads-into-the-next) to it without the fade between them. Everywhere
+else a player can only begin at certain pictures, so an episode can start a few
+seconds earlier than the point and stop a few seconds later. It never starts
+later or stops earlier. When a start has to be more than 6 seconds early, the
+episode's row says so.
+
+Episodes that don't fit the others are named. FansCut can [make a copy that
+fits](#a-copy-that-fits), or **Leave them out** makes the movie without them.
+When an episode's file is replaced, FansCut prepares the
+movie again by itself the next time you play it. If the new file has another
+length, that episode plays in full until you check its points again.
+
+## How one leads into the next
+
+Most episodes end on a fade to white or black, hold it, and the next one fades
+in from it. In one long movie that is a hole in the story, so FansCut makes a
+short clip for each join, 5 to 15 seconds long, and plays it instead of that part
+of both files. **Joins** on the movie's page shows them all in order, each with
+a preview. **Play them all** runs through them. For each one you can choose:
+
+- **Best**: a blend when the ending fades to one colour, else a cut. This is
+  what a show gets by itself.
+- **Blend**: the colour is taken out of both fades, and the next scene comes in
+  where the fade was.
+- **Cut**: straight to the next scene, at the last clean picture.
+- **As they are**: one file after the other, fades and all.
+- **Intermission**: a pause, like between films.
+
+In a blend and a cut the music of the ending rings out over the next scene, and
+you hear that scene just before you see it. **1 s earlier** and **1 s later**
+move the end of one episode or the start of the next. Only that join is made
+again.
+
+A clip is checked before it is used: the right number of pictures, the right
+colours, no hole in the sound. When a blend does not come out, FansCut makes a
+cut, and else leaves the two as they are; the join says why. Films can have joins
+too, once you picked where the credits start. HDR films can't.
+
+## A copy that fits
+
+One episode in another size, frame rate or format would stop the whole show.
+**Make a copy that fits** converts just that one to what the others have, and
+says first how much room it takes at most. What already matches is copied as it
+is: an MP4 with the right picture and sound is only packed another way. An
+episode of 25 minutes takes about two minutes on a fast processor, less with
+`ffmpeg.nvenc` on.
+
+Your own file stays as it is. The copies are in `virtual/copies` in FansCut's
+data folder, and every virtual movie can use them. A copy is deleted when no
+virtual movie has that film any more, or when its file is replaced. HDR pictures
+can't be converted.
+
+## Share it
+
+**Save as a cut file** writes down which episodes or films play, from where to
+where and how they are joined. It has no video or sound in it, and no names of
+your files. Someone else chooses **Open a cut file** on the Virtual movies page
+and gets the same movie from their own files. Their release can be another one:
+each place has a [fingerprint](timelines.md) that FansCut looks for in the file.
+Places it isn't sure of are marked under **Starts and ends**.
+
+What the other library doesn't have is left out and named. A cut file that
+reorders scenes or changes the picture is for [timelines](timelines.md), and is
+refused here. FansCut 0.1.6 and older can't read the joins in these files.
 
 ## Between the films
 
@@ -112,11 +202,11 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 
 ## What fits together
 
-- Every film must be an MKV with H.264 or HEVC video. MP4 and AVI are refused
-  for now; `mkvmerge` can put an MP4 into an MKV without re-encoding it.
+- Every film must be an MKV with H.264 or HEVC video. For an MP4 FansCut can
+  [make a copy](#a-copy-that-fits), without encoding it again when it matches.
 - Codec, bit depth, frame rate, HDR and picture size must match, and so must the
   audio format of each track. The page names the film that is different and why.
-  You can leave it out.
+  You can leave it out or make a copy that fits.
 - Black bars in the file are the exception: a film with them fits films without,
   because FansCut tells the player to hide them. It never cuts into the picture.
 - Dolby Vision is extra data on top of an HDR10 picture. When only some of the films
@@ -128,16 +218,17 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 - When you have several files of a film (another edition or release), FansCut
   plays the one that fits. The film's menu lets you choose.
 - HDR films, and audio that is not AC3, E-AC3, DTS, AAC or MP3, join only with
-  the intermission off.
+  the intermission off, and without blends and cuts.
 - When a film's file is replaced, the movie stops until you choose **Check
-  again**.
+  again**. A show does that by itself.
+- One movie has at most 500 films or episodes.
 
 ## API
 
 | Request | What it does |
 | --- | --- |
 | `GET /api/virtual` | List them |
-| `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}` |
+| `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}`, or a show with `{"series": "…", "seasons": [1, 2]}` |
 | `GET /api/virtual/{id}` | Films, settings, state and problems |
 | `PUT /api/virtual/{id}` | Change `title`, `films`, `credits_seconds`, `intermission`, `intermission_seconds`, `style` or `cover` |
 | `GET /api/virtual/{id}/cover` | The cover; `?style=` shows another one |
@@ -148,6 +239,11 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/sets` | Film series in your library and which can be joined |
 | `POST /api/virtual/sets/look` | Look again |
 | `POST /api/virtual/{id}/prepare` | Check the films again |
+| `GET /api/virtual/{id}/joins/{n}/preview` | The seconds around where film `n` follows the one before it, as an MP4 |
+| `POST /api/virtual/{id}/copies` | Make copies of the films that don't fit; `{"films": ["…"]}` for some of them. Each film's `fix` has the size |
+| `GET /api/virtual/{id}/cut` | It as a cut file |
+| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}` |
+| `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |
 | `POST /api/virtual/{id}/plex` | Add it to Plex, or show Plex the newest version; `{"folder": "…"}` when Plex runs elsewhere |

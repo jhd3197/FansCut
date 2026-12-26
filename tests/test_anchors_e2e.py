@@ -135,6 +135,16 @@ def test_letterbox_matches_via_crop(releases, author_anchors):
         assert abs(r["time"] - t) <= 0.3 and r["method"] == "video"
 
 
+def test_a_cut_near_the_beginning_or_the_end_is_not_off(releases):
+    """Its anchor has less than 4 s on one side."""
+    for t in (0.8, 2.5, 118.2):
+        marks = anchors.make_anchors(FF, str(releases["base"]), t, FP)
+        for kind, close in (("a", 0.3), ("v", 0.4)):
+            for name, off in (("base", 0.0), ("shifted", 2.3)):
+                r = anchors.find_in_file(FF, FP, str(releases[name]), t, {kind: marks[kind]})
+                assert r["offset"] == pytest.approx(off, abs=close), (t, kind, name, r)
+
+
 def test_dub_resolves_through_video(releases, author_anchors):
     for t, a in author_anchors.items():
         r = _corrected(releases["dub"], t, a)
