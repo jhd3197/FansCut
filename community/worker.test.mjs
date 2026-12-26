@@ -23,7 +23,7 @@ function service(vars = {}) {
     try { doc = JSON.parse(words); } catch { /* a page */ }
     return { status: r.status, doc, words, headers: r.headers };
   };
-  const share = (over = {}, opts = {}) => ask('POST', '/cuts', { key: KEY, body: { cut: HP, made: 'joined', by: 'Juan', note: 'All eight.', ...over }, ...opts });
+  const share = (over = {}, opts = {}) => ask('POST', '/cuts', { key: KEY, body: { cut: HP, made: 'joined', by: 'Mina', note: 'All eight.', ...over }, ...opts });
   return { ask, share, env };
 }
 
@@ -33,8 +33,8 @@ test('real cut files come out as they went in', () => {
 });
 
 test('the list says what a cut needs', () => {
-  const { entry } = read({ cut: HP, made: 'joined', by: ' Juan ', note: '' });
-  assert.equal(entry.by, 'Juan');
+  const { entry } = read({ cut: HP, made: 'joined', by: ' Mina ', note: '' });
+  assert.equal(entry.by, 'Mina');
   assert.equal(entry.count, 8);
   assert.equal(entry.sources.length, 8);
   assert.deepEqual(entry.sources[0], { tmdb: 671, title: "Harry Potter and the Sorcerer's Stone" });
@@ -86,11 +86,11 @@ test('share, see it, change it, take it down', async () => {
 
   const list = (await ask('GET', '/index.json')).doc;
   assert.equal(list.schema, 1);
-  assert.deepEqual(list.cuts.map((c) => [c.id, c.by, c.note]), [['harry-potter', 'Juan', 'All eight.']]);
+  assert.deepEqual(list.cuts.map((c) => [c.id, c.by, c.note]), [['harry-potter', 'Mina', 'All eight.']]);
   assert.deepEqual((await ask('GET', '/cuts/harry-potter.json')).doc, HP);
 
-  const again = await share({ note: 'Better now.', cut: { ...HP, title: 'Harry Potter, in one' } }); // the address stays
-  assert.deepEqual([again.status, again.doc.id, again.doc.name], [200, 'harry-potter', 'Harry Potter, in one']);
+  const again = await share({ note: 'Better now.', cut: { ...HP, title: 'A better name' } }); // the address stays
+  assert.deepEqual([again.status, again.doc.id, again.doc.name], [200, 'harry-potter', 'A better name']);
   assert.equal((await ask('GET', '/index.json')).doc.cuts.length, 1);
 
   assert.equal((await ask('DELETE', '/cuts/harry-potter')).status, 401);

@@ -120,6 +120,10 @@ schedule:                # cron (minute hour day month weekday, local time); "" 
   library_check: "0 3 * * 0"
   categories: "30 5 * * *"          # collections in Plex and Jellyfin
 
+community:               # cuts people share
+  share_url: https://community.fanscut.com   # "" = no sharing
+  ask: true              # ask to share a cut when it is done
+
 notify:                  # tell something when a job is done or failed
   targets: []
   # - url: https://ntfy.sh/my-fanscut
