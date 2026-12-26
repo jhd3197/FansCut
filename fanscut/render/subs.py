@@ -14,11 +14,11 @@ VobSub) can't be re-timed as text; they are reported, not dropped silently.
 from __future__ import annotations
 
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import procs
 from ..config import FFmpegCfg
 from ..models import Segment
 
@@ -93,8 +93,8 @@ def sidecar_name(stem: str, key: tuple[str, bool, bool]) -> str:
 
 
 def extract(ff: FFmpegCfg, path: str, index: int) -> list[Cue]:
-    proc = subprocess.run([ff.binary, "-v", "error", "-i", path, "-map", f"0:{index}",
-                           "-f", "srt", "-"], capture_output=True, timeout=600, check=False)
+    proc = procs.run([ff.binary, "-v", "error", "-i", path, "-map", f"0:{index}",
+                      "-f", "srt", "-"], timeout=600)
     if proc.returncode != 0:
         return []
     return parse_srt(proc.stdout.decode("utf-8", "replace"))

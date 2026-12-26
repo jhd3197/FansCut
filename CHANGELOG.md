@@ -24,6 +24,11 @@ FansCut now needs Marcarr 0.3.7, which finds camera cuts in dark scenes, no
 longer tags light through a window as snow, and tags the rest of a scene when an
 older tag covers only part of it.
 
+On Windows, cancelling a render now stops ffmpeg and removes its part file when
+ffmpeg was installed with Chocolatey. That puts a small launcher on the PATH, and
+only the launcher was stopped while the real ffmpeg went on working. Time limits
+on ffmpeg work there now too, and ffmpeg ends when FansCut does.
+
 ## 0.1.6
 
 Season cuts now use the same episode numbering as the episode table. Series
