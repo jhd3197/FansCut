@@ -4,6 +4,9 @@ A silent black clip alternates with a white one that plays a tone, so each join 
 a jump in brightness and one in loudness, and the two can be timed on their own. The
 segment edges fall between frames on purpose: each one used to move picture and sound
 apart by a fraction of a frame, and the fractions added up.
+
+The sound is lossless on the way in and out. An AAC encoder adds peaks of its own, how
+loud depends on the ffmpeg version, and a fade is timed by how loud it is.
 """
 
 from __future__ import annotations
@@ -46,7 +49,7 @@ def clips(tmp_path_factory) -> tuple[str, str]:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                         f"color={colour}:size=64x48:rate=24000/1001", "-f", "lavfi", "-i", sound,
                         "-t", "60", "-c:v", "libx264", "-preset", "ultrafast", "-g", "24",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", out[-1]], check=True)
+                        "-pix_fmt", "yuv420p", "-c:a", "flac", out[-1]], check=True)
     return out[0], out[1]
 
 
@@ -74,7 +77,9 @@ def measured_joins(out: Path) -> tuple[np.ndarray, np.ndarray]:
     assert len(bright) == len(times)
     pcm = np.abs(ffmpeg.decode_audio(FF, str(out), 0, 600, 48000))
     peaks = pcm[:len(pcm) // 48 * 48].reshape(-1, 48).max(axis=1)  # per ms: one tone period
-    loud = peaks > peaks.max() / 2
+    tone = np.median(peaks[peaks > peaks.max() / 2])
+    assert peaks.max() <= tone * 1.02  # no join is louder than what it joins
+    loud = peaks > tone / 2
     return times[1:][bright[1:] != bright[:-1]], (np.flatnonzero(loud[1:] != loud[:-1]) + 1) / 1000
 
 
@@ -83,6 +88,7 @@ def check(tmp_path: Path, segs: list[Segment], kinds: list[str]) -> None:
     out = tmp_path / "out.mkv"
     rp = plan.build_plan(CutPlan(segs, [], [], 0, total, CutOptions()), FF, out, tmp_path,
                          lambda f: ffmpeg.probe(FF, f), mode="encode")
+    rp.command[rp.command.index("aac")] = "flac"
     run.execute(rp, tmp_path, lambda _p: None)
     picture, sound = measured_joins(out)
     planned = np.cumsum([s.duration for s in segs])[:-1]

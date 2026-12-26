@@ -99,8 +99,8 @@ def join_sounds(samples: list[int], overlap: list[int]) -> list[str]:
 
     Sound k is samples[k] long, and its first overlap[k] samples fade in over the last
     ones of the sound before it. The overlap is cut out, faded and mixed on its own.
-    ffmpeg's acrossfade is not used: where it puts the overlap depends on the ffmpeg
-    version, and it can drop both sounds when the second one sits earlier in the file.
+    ffmpeg's acrossfade is not used: it can drop both sounds when the second one sits
+    earlier in the file, and a fade longer than its scene changes the cut's length.
     """
     lines: list[str] = []
     order: list[str] = []
