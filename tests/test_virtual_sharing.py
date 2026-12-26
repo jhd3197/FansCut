@@ -162,6 +162,18 @@ def test_what_a_virtual_movie_cannot_play_is_refused(cfg, files, tmp_path):
         assert a.get("/api/virtual").json()["virtual"] == []
 
 
+def test_a_place_found_in_the_same_release_is_exact(monkeypatch):
+    """Fingerprints are a fifth of a second coarse: the cut file's own time is better."""
+    cut = sharing.read(cut_of())
+    seg = cut["parts"][0]["segments"][1] | {"anchors": {"start": {"a": "a1:"}, "end": {"a": "a1:"}}}
+    offs = iter((-0.2, 0.1, -0.2, 0.1, -3.0, -3.1))
+    monkeypatch.setattr(sharing.anchors, "find_in_file", lambda _c, _f, _p, t, _a: {
+        "offset": next(offs), "confidence": 0.9})
+    assert sharing.find(None, None, cut, seg, "x", 40.02) == ({"start": 5, "end": 30}, True)
+    assert sharing.find(None, None, cut, seg, "x", 41.5) == ({"start": 4.8, "end": 30}, True)
+    assert sharing.find(None, None, cut, seg, "x", 37.0) == ({"start": 2.0, "end": 26.9}, True)
+
+
 def test_films_are_named_by_their_tmdb_id():
     entry = sharing.Entry("Tide Pool", "x.mkv", 100, None, 90, "best", tmdb=862)
     cut = sharing.to_cut("Both", {"title": "Both"}, [entry, sharing.Entry(

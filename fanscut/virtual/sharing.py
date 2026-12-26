@@ -18,8 +18,10 @@ from ..timeline.effects import FX_KEYS
 from .joins import CARD, STRAIGHT
 
 WHOLE = 0.5  # seconds: an end this close to the file's own is no cut
-EXACT = 0.15  # found this close to where the cut file says: it is the same place
-SAME_LENGTH = 1.0
+# A fingerprint finds a place to a fifth of a second. Found this close to where the cut file
+# says, that one is exact; in a file as long as theirs it is most likely the same release.
+EXACT, EXACT_SAME = 0.15, 0.3
+SAME_LENGTH, SAME_RELEASE = 1.0, 0.1
 LOOK = "FansCut is not sure where this one starts or ends in your file."
 JOBS = 4
 
@@ -129,8 +131,9 @@ def find(cfg: FFmpegCfg, fp: FingerprintCfg, cut: dict[str, Any], seg: dict[str,
              for side, t in wanted.items()]
     theirs = cut["sources"][seg["src"]].get("duration")
     alike = theirs is None or abs(length - theirs) <= SAME_LENGTH
+    exact = EXACT_SAME if theirs and abs(length - theirs) <= SAME_RELEASE else EXACT
     sure = all(b["offset"] is not None for b in found) or (alike and not marks)
-    at = {side: t if abs(b["corrected"] - t) < EXACT else b["corrected"] for (side, t), b in zip(
+    at = {side: t if abs(b["corrected"] - t) < exact else b["corrected"] for (side, t), b in zip(
         wanted.items(), anchors.reconcile(found)["boundaries"], strict=True)}
     if at.get("start", 0) >= at.get("end", length) or at.get("end", 0) >= length:
         at, sure = {k: t for k, t in at.items() if k == "start" and t < length}, False
