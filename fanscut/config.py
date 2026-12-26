@@ -36,6 +36,8 @@ ENV_FIELDS = {
     "FANSCUT_RADARR_API_KEY": "library.radarr.api_key",
     "FANSCUT_PLEX_URL": "library.plex.url",
     "FANSCUT_PLEX_TOKEN": "library.plex.token",
+    "FANSCUT_JELLYFIN_URL": "library.jellyfin.url",
+    "FANSCUT_JELLYFIN_API_KEY": "library.jellyfin.api_key",
     "FANSCUT_AI_API_KEY": "ai.api_key",
     "FANSCUT_GITHUB_TOKEN": "community.github_token",
     "FANSCUT_TMDB_API_KEY": "catalogues.tmdb_api_key",
@@ -93,6 +95,13 @@ class PlexCfg(BaseModel):
     movie_sections: list[str] = Field(default_factory=list)  # empty = every movie section
 
 
+class JellyfinCfg(BaseModel):
+    """Only for keeping categories there: FansCut doesn't read its films from Jellyfin."""
+
+    url: str = ""
+    api_key: str = Secret()
+
+
 class FolderCfg(BaseModel):
     path: str = ""
 
@@ -110,6 +119,7 @@ class LibraryCfg(BaseModel):
     sonarr: SonarrCfg = Field(default_factory=SonarrCfg)
     radarr: RadarrCfg = Field(default_factory=RadarrCfg)
     plex: PlexCfg = Field(default_factory=PlexCfg)
+    jellyfin: JellyfinCfg = Field(default_factory=JellyfinCfg)
     folder: FolderCfg = Field(default_factory=FolderCfg)
     movies: MoviesFolderCfg = Field(default_factory=MoviesFolderCfg)
     path_mappings: list[PathMapping] = Field(default_factory=list)
@@ -192,6 +202,7 @@ class ScheduleCfg(BaseModel):
     library_refresh: str = "*/10 * * * *"  # re-list sources in the background
     fillers_refresh: str = "0 6 * * 1"  # AniFiller snapshot, weekly (skipped when offline)
     cut_updates: str = "0 7 * * *"  # look for new commits of installed community cuts
+    categories: str = "30 5 * * *"  # new films into the categories kept in Plex and Jellyfin
     library_check: str = "0 3 * * 0"  # the Health page's whole-library check, weekly
 
     @field_validator("*")

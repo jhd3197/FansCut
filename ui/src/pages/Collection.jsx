@@ -7,6 +7,8 @@ import { movieTag, quality } from './LibraryPage.jsx';
 import { SuggestionTile, TimelineTile } from './Discover.jsx';
 import { newCutTo } from './NewCut.jsx';
 import { useApi } from '../lib/store.js';
+import { cutTo } from '../lib/virtual.js';
+import { useJoinFilms } from '../lib/useJoinFilms.js';
 import { hmm } from './Sets.jsx';
 import { TagChip, isShownTag, tagName, useTagNames } from '../components/TagChip.jsx';
 
@@ -88,6 +90,7 @@ export function CollectionPage() {
   useCanonical(data?.id && data.id !== id ? `/collections/${enc(data.id)}` : null);
   const { act, msg, busy, clear } = useAct();
   const from = useFrom();
+  const { join, busy: joining } = useJoinFilms();
 
   if (error && !data) return <div className="page"><Crumbs items={[['Library', '/library'], [id]]} /><ErrorBox error={error} onRetry={reload} /></div>;
   if (loading || !data) return <div className="page"><Loading /></div>;
@@ -103,6 +106,8 @@ export function CollectionPage() {
   const order = data.suggestions.find((s) => s.kind === 'watch_order' && s.status !== 'missing');
   const playInOrder = () => act(() => api(`/suggestions/${enc(order.id)}/install`, { method: 'POST' }),
     'Playlist created in Plex. Open Plex to play it.');
+  const onDisk = data.films.filter((f) => f.on_disk).map((f) => f.key);
+  const joined = data.cuts.find((c) => c.kind === 'virtual');
   const shelfCount = data.cuts.length + data.suggestions.length;
 
   return (
@@ -120,8 +125,14 @@ export function CollectionPage() {
           <div className="row wrap" style={{ marginTop: 6 }}>
             {order && <button type="button" className="btn btn-primary" onClick={playInOrder} disabled={busy}
               title="Creates a Plex playlist of these films in order">Play in order</button>}
-            <Link className="btn" to={newCutTo({ movies: data.films.filter((f) => f.on_disk).map((f) => f.key) })} state={from}>New cut from this collection</Link>
+            <Link className="btn" to={newCutTo({ movies: onDisk })} state={from}>New cut from this collection</Link>
+            {joined ? <Link className="btn" to={cutTo(joined)} state={from}>Open as one movie</Link>
+              : onDisk.length > 1 && (
+                <button type="button" className="btn" disabled={joining} title="Played straight from the films, with nothing rendered or copied"
+                  onClick={() => join({ title: data.name, movies: onDisk })}>Join into one movie</button>
+              )}
             <Link className="btn" to={`/collections/${enc(data.id)}/scenes`}>Tagged scenes</Link>
+            {data.films.length > 0 && <Link className="btn" to={`/collections/${enc(data.id)}/poster`}>Design a poster</Link>}
           </div>
         </div>
       </div>

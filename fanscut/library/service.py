@@ -18,6 +18,7 @@ from marcarr.common.errors import ClientError, NotFoundError
 
 from ..cache import SourceCache
 from ..config import Config
+from ..jellyfin import JellyfinClient
 from ..models import Episode, Movie, Series
 from . import scan
 from .paths import map_path
@@ -43,6 +44,8 @@ class Library:
         self.prober = prober
         self.cache = SourceCache(TTLS, max_entries=400)
         self._clients: dict[tuple[str, str, str, float], Any] = {}
+        # Plex collections that are not film series: FansCut's own categories
+        self.not_series: Callable[[], set[str]] = set
 
     # -- plumbing -----------------------------------------------------------
     def _cached(self, key: str, fn: Callable[[], Any]) -> Any:
@@ -99,6 +102,10 @@ class Library:
     def plex(self) -> PlexClient | None:
         c = self.cfg.library.plex
         return self._client(PlexClient, c.url, c.token) if c.url else None
+
+    def jellyfin(self) -> JellyfinClient | None:
+        c = self.cfg.library.jellyfin
+        return self._client(JellyfinClient, c.url, c.api_key) if c.url else None
 
     def sources(self) -> list[str]:
         lib = self.cfg.library
@@ -203,6 +210,9 @@ class Library:
                            self._cached(f"movies:{src}", partial(self._movies_of, src)))
             except ClientError as exc:
                 errors[src] = str(exc)
+        if hidden := self.not_series():
+            for m in out:
+                m.collections = [c for c in m.collections if c not in hidden]
         if merged:
             out = _merge_movies(out)
         return sorted(out, key=lambda m: m.title.lower()), errors

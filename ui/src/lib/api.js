@@ -32,7 +32,10 @@ export function setOnWrite(fn) { onWrite = fn; }
  */
 export async function api(path, { method = 'GET', body, read = false } = {}) {
   const init = { method, headers: {} };
-  if (body !== undefined) {
+  if (typeof Blob !== 'undefined' && body instanceof Blob) { // a picture or a file, as it is
+    init.headers['Content-Type'] = body.type || 'application/octet-stream';
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }

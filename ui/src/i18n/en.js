@@ -4,6 +4,9 @@ export default {
   'nav.discover': 'Discover',
   'nav.library': 'Library',
   'nav.sets': 'Sets',
+  'nav.virtual': 'Virtual movies',
+  'nav.virtualShort': 'Virtual', // the phone's tab bar
+  'nav.categories': 'Categories',
   'nav.myCuts': 'My cuts',
   'nav.jobs': 'Jobs',
   'nav.health': 'Health',

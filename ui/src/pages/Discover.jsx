@@ -6,6 +6,7 @@ import { useAct, useDebounced, useFrom, useLoad, useUrlState } from '../lib/hook
 import { Dialog, Empty, ErrorBox, Notice, SkeletonTiles } from '../components/ui.jsx';
 import { ArtPoster, CutTile, Poster, Search, Seg, enc, hm } from '../components/kit.jsx';
 import { FilterChip, ReadyState } from '../components/v2.jsx';
+import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import { discoverShelves } from '../lib/shelves.js';
 import { SetCard, useSets } from './Sets.jsx';
 import './Discover.css';
@@ -114,8 +115,15 @@ export function TimelineTile({ c }) {
   const meta = [c.parts && `${c.parts} part${c.parts === 1 ? '' : 's'}`, c.minutes != null && hm(c.minutes),
     c.variants ? `${c.variants} variant${c.variants === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
   const tag = (c.tmdb_ids?.length || 0) > 1 ? 'MERGE' : 'CUT';
+  if (c.kind === 'virtual') {
+    return (
+      <CutTile to={cutTo(c)} title={c.title} tag="VIRTUAL" kind="merge" cover={coverUrl(c)}
+        meta={[`${c.films.length} films`, c.minutes != null && hm(c.minutes)].filter(Boolean).join(' · ')}
+        status={c.served && !c.problems ? 'ready' : 'partly'} note={virtualState(c)[0]} />
+    );
+  }
   return (
-    <CutTile to={`/cuts/${enc(c.id)}`} title={c.title} tag={tag} kind={tag === 'MERGE' ? 'merge' : 'supercut'}
+    <CutTile to={cutTo(c)} title={c.title} tag={tag} kind={tag === 'MERGE' ? 'merge' : 'supercut'}
       meta={meta} status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced · ready to build' : 'Not synced yet'} />
   );
 }

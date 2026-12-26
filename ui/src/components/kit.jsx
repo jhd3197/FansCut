@@ -129,7 +129,7 @@ export function statusText(status) {
   return (STATUS[status] || ['muted', status])[1];
 }
 
-export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status, note, onClick, art, layout, badge }) {
+export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status, note, onClick, art, layout, cover, badge }) {
   const from = useFrom();
   const [cls, label] = STATUS[status] || ['muted', status || ''];
   const drawn = <Poster title={title} sub={sub} tag={tag} kind={kind} face={face} genres={genres} bare />;
@@ -137,7 +137,8 @@ export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status,
   // something needs a look; the full tag and status are in the tooltip.
   const inner = (
     <>
-      {art?.length ? <ArtPoster keys={art} layout={layout} fallback={drawn} /> : drawn}
+      {cover ? <div className="pst"><img src={cover} alt="" loading="lazy" decoding="async" /></div>
+        : art?.length ? <ArtPoster keys={art} layout={layout} fallback={drawn} /> : drawn}
       <div className="cap" title={[tag, note || label].filter(Boolean).join(' · ')}>
         <b className="cap-title">{title}</b>
         {meta && <span className="meta"><i className={`dot ${cls}`} aria-label={label} />{meta}</span>}
@@ -272,7 +273,7 @@ function ArtImg({ k, onFail, style, className }) {
 // Falls back to the drawn Poster when no art loads.
 export function ArtPoster({ keys = [], layout = 'single', fallback }) {
   const [failed, fail] = useFailed();
-  const ok = keys.filter((k) => !failed.has(k)).slice(0, layout === 'stack' ? 3 : 4);
+  const ok = keys.filter((k) => !failed.has(k)).slice(0, { stack: 3, slices: 10 }[layout] || 4);
   if (!ok.length) return fallback;
   let body;
   if (layout === 'split' && ok.length > 1) {
@@ -281,6 +282,16 @@ export function ArtPoster({ keys = [], layout = 'single', fallback }) {
       <div className="art-grid" data-n={ok.length}>
         <img className="art-blur" src={artUrl(ok[0], 'poster', 300)} alt="" aria-hidden="true" loading="lazy" decoding="async" />
         {ok.map((k) => <div key={k} className="art-cell"><ArtImg k={k} onFail={fail} /></div>)}
+      </div>
+    );
+  } else if (layout === 'slices' && ok.length > 1) {
+    // a leaning strip of every poster, in one row or two: a virtual movie's cover, before it has one
+    const half = ok.length > 3 ? Math.ceil(ok.length / 2) : ok.length;
+    body = (
+      <div className="art-slices">
+        {[ok.slice(0, half), ok.slice(half)].filter((row) => row.length).map((row) => (
+          <div key={row[0]} className="art-row">{row.map((k) => <div key={k} className="art-slice"><ArtImg k={k} onFail={fail} /></div>)}</div>
+        ))}
       </div>
     );
   } else if (layout === 'stack' && ok.length > 1) {

@@ -33,6 +33,15 @@ import { t } from './i18n/index.js';
 const Build = lazy(() => import('./pages/Build.jsx').then((m) => ({ default: m.Build })));
 const Arrange = lazy(() => import('./pages/Arrange.jsx').then((m) => ({ default: m.Arrange })));
 const TimelineEdit = lazy(() => import('./pages/TimelineEdit.jsx').then((m) => ({ default: m.TimelineEdit })));
+const VirtualPage = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ default: m.VirtualPage })));
+const VirtualLibrary = lazy(() => import('./pages/VirtualLibrary.jsx').then((m) => ({ default: m.VirtualLibrary })));
+const VirtualCredits = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ default: m.VirtualCredits })));
+const VirtualIntermission = lazy(() => import('./pages/VirtualIntermission.jsx').then((m) => ({ default: m.VirtualIntermission })));
+const VirtualPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.VirtualPoster })));
+const CollectionPosterPage = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.CollectionPosterPage })));
+const CategoryPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.CategoryPoster })));
+const Categories = lazy(() => import('./pages/Categories.jsx').then((m) => ({ default: m.Categories })));
+const CategoryPage = lazy(() => import('./pages/Categories.jsx').then((m) => ({ default: m.CategoryPage })));
 const Find = lazy(() => import('./pages/Find.jsx').then((m) => ({ default: m.Find })));
 import { useApi } from './lib/store.js';
 
@@ -63,6 +72,8 @@ function navItems(n) {
     ['/', t('nav.discover'), n.discover, true],
     ['/library', t('nav.library')],
     ['/sets', t('nav.sets')],
+    ['/virtual', t('nav.virtual')],
+    ['/categories', t('nav.categories')],
     ['/my-cuts', t('nav.myCuts'), n.cuts],
     ['/jobs', t('nav.jobs'), n.jobs],
     ['/health', t('nav.health'), n.health],
@@ -205,6 +216,15 @@ export function App() {
           <Route path="/cuts/:id/scenes" element={<CutScenes />} />
           <Route path="/cuts/:id/edit" element={<OldEdit />} />
           <Route path="/my-cuts" element={<MyCuts />} />
+          <Route path="/virtual" element={<VirtualLibrary />} />
+          <Route path="/virtual/:id" element={<VirtualPage />} />
+          <Route path="/virtual/:id/credits/:n" element={<VirtualCredits />} />
+          <Route path="/virtual/:id/intermission" element={<VirtualIntermission />} />
+          <Route path="/virtual/:id/cover" element={<VirtualPoster />} />
+          <Route path="/collections/:id/poster" element={<CollectionPosterPage />} />
+          <Route path="/categories" element={<Categories />} />
+          <Route path="/categories/:id" element={<CategoryPage />} />
+          <Route path="/categories/:id/cover" element={<CategoryPoster />} />
           <Route path="/new" element={<NewCutPage />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/health" element={<Health />} />
@@ -215,7 +235,8 @@ export function App() {
         </Suspense>
         </ErrorBoundary>
       </main>
-      <MobileNav items={items.filter(([to]) => to !== '/sets').slice(0, 5)} />
+      <MobileNav items={items
+        .map(([to, name, count]) => [to, to === '/virtual' ? t('nav.virtualShort') : name, count])} />
       <Toasts />
     </div>
   );
