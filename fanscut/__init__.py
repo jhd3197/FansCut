@@ -1,3 +1,3 @@
 """FansCut: condensed fan cuts of shows, with filler and OP/ED trimmed out."""
 
-__version__ = "0.1.6"
+__version__ = "0.1.7.dev0"

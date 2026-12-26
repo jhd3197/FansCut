@@ -74,7 +74,10 @@ ENV_NAMES = [n for k in config.ENV_FIELDS for n in (k, f"{k}_FILE")]
 
 
 @pytest.fixture
-def clean_env(monkeypatch):
+def clean_env(monkeypatch, tmp_path):
+    # Default paths like ./data are relative to the working directory. Give each
+    # test its own database, including when several workers migrate it at once.
+    monkeypatch.chdir(tmp_path)
     for n in ENV_NAMES:
         monkeypatch.delenv(n, raising=False)
     return monkeypatch
