@@ -102,9 +102,10 @@ export function fineTimes(near, duration, before = COARSE, step = FINE) {
 
 // "Plays until 2:31:58, 15 s into the credits"
 export function endLine(film, last, creditsSeconds) {
-  if (last) return 'Plays to its end';
-  if (film.credits == null) return 'Plays its full credits';
-  return `Stops at ${fmtTime(film.credits + creditsSeconds)}, ${creditsSeconds ? `${creditsSeconds} s into the credits` : 'as the credits start'}`;
+  const from = film.start ? `Starts at ${fmtTime(film.start)} · ` : '';
+  if (last) return `${from}Plays to its end`;
+  if (film.credits == null) return `${from}Plays its full credits`;
+  return `${from}Stops at ${fmtTime(film.credits + creditsSeconds)}, ${creditsSeconds ? `${creditsSeconds} s into the credits` : 'as the credits start'}`;
 }
 
 // "Starts at 1:24 · stops at 21:28": how an episode plays, from what is saved.
@@ -153,11 +154,12 @@ export function joinLine(films) {
 }
 
 // The films with one point of the join into film `i` moved by some seconds, from where the
-// scenes really change now: the end of the one before it, or its own start. `after`: the
+// scenes really change now: the end of the one before it, or its own start. While the join is
+// being made again that is not known, and it moves on from the saved point. `after`: the
 // seconds a film plays past its saved end.
 export function nudged(films, i, side, by, after = 0) {
   const k = side === 'start' ? i : i - 1;
-  const j = films[i].joined;
+  const j = films[i].joined?.old ? null : films[i].joined;
   const seen = side === 'start' ? j?.begin : j?.end && j.end - after;
   const was = seen ?? films[k][side];
   const to = Math.min(Math.max(0.1, was + by), (films[k].duration || Infinity) - 0.1);

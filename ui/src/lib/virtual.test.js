@@ -43,6 +43,9 @@ describe('joins', () => {
     expect(nudged(films, 1, 'start', 1)[1].start).toBe(82.25);
     expect(nudged(films, 2, 'start', -1)[2].start).toBe(89); // no clip: from the saved point
     expect(nudged(films, 2, 'start', -200)[2].start).toBe(0.1);
+    // being made again: from what was saved the last time, not from the old clip
+    const saved = films.map((f, i) => (i === 0 ? { ...f, credits: 1290.5 } : f.joined ? { ...f, joined: { ...f.joined, old: true } } : f));
+    expect(nudged(saved, 1, 'credits', 1)[0].credits).toBe(1291.5);
     expect(nudged(films, 2, 'credits', 500)[1].credits).toBe(1399.9);
   });
 

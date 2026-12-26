@@ -40,6 +40,8 @@ MOVIE_RE = re.compile(r"^M\d{1,10}$")  # M + TMDB id
 ALIAS_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,15}$")  # short movie alias: AUJ, DOS, BOTFA
 ANCHOR_RE = re.compile(r"^[av]1:[A-Za-z0-9+/]+={0,2}$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+MAX_ANCHOR = {"a": 640, "v": 512}  # bytes: some more than the 8 seconds FansCut takes
+MIN_AUDIO = 5  # bytes: one row of 39 bits
 MAX_TOGGLES = 50
 MAX_VARIANTS = 20
 TOLERANCE = 5.0  # a cut may point up to this far past the stated duration
@@ -63,7 +65,10 @@ def _text(v: Any, what: str, limit: int, required: bool = True) -> str:
 def _num(v: Any, what: str) -> float:
     if isinstance(v, bool) or not isinstance(v, int | float):
         raise TimelineError(f"{what}: expected a number")
-    v = float(v)
+    try:
+        v = float(v)
+    except OverflowError:  # an integer with hundreds of digits
+        v = math.inf
     if not math.isfinite(v):
         raise TimelineError(f"{what}: not a finite number")
     return v
@@ -87,9 +92,13 @@ def _anchors(v: Any, what: str) -> dict[str, dict[str, str]]:
             if not isinstance(val, str) or not ANCHOR_RE.match(val):
                 raise TimelineError(f"{what}.{side}.{kind}: bad anchor (want a1:/v1: base64)")
             try:
-                base64.b64decode(val[3:], validate=True)
+                size = len(base64.b64decode(val[3:], validate=True))
             except ValueError as exc:
                 raise TimelineError(f"{what}.{side}.{kind}: invalid base64") from exc
+            # looking for a longer one than FansCut makes would take gigabytes of memory
+            if not (size % 8 == 0 and size <= MAX_ANCHOR["v"] if kind == "v"
+                    else MIN_AUDIO <= size <= MAX_ANCHOR["a"]):
+                raise TimelineError(f"{what}.{side}.{kind}: not a fingerprint")
             clean[kind] = val
         if clean:
             out[side] = clean
@@ -239,7 +248,7 @@ def validate(doc: Any) -> dict[str, Any]:
             if not isinstance(seg, dict):
                 raise TimelineError(f"{what}: expected an object")
             src = seg.get("src")
-            if src not in sources:
+            if not isinstance(src, str) or src not in sources:
                 raise TimelineError(f"{what}: unknown src {src!r}")
             start = _num(seg.get("start"), f"{what}.start")
             end = _num(seg.get("end"), f"{what}.end")

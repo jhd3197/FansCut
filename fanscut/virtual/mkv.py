@@ -728,6 +728,7 @@ class Part:
     echoes: dict[int, tuple[int, array[int]]] = field(default_factory=dict)
     start: int = 0  # ms, from `start_point`: leave out what comes before; 0 = nothing
     gap: int = GAP_MS  # ms of nothing after this part
+    mark: int = 0  # ms from its beginning to its chapter mark; less than 0 = in the part before
 
 
 @dataclass(frozen=True, slots=True)
@@ -797,7 +798,7 @@ class Layout:
         for n, part in enumerate(parts):
             self.starts.append(shift)
             if part.chapter:
-                chapters.append((shift, part.chapter))
+                chapters.append((max(0, shift + part.mark), part.chapter))
             video = part.head.video
             nals, width = param_sets(video.codec, video.private) if inject or part.start \
                 else (b"", 4)

@@ -38,9 +38,10 @@ class EffectError(AppError):
 
 
 def _num(v: Any, what: str, lo: float, hi: float) -> float:
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+    if isinstance(v, bool) or not isinstance(v, int | float) \
+            or isinstance(v, float) and not math.isfinite(v):
         raise EffectError(f"{what}: expected a number")
-    if not lo <= float(v) <= hi:
+    if not lo <= v <= hi:
         raise EffectError(f"{what}: must be between {lo:g} and {hi:g}")
     return float(v)
 

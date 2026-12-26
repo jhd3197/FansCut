@@ -10,6 +10,7 @@ one's story starts and ends. That is a suggestion; nothing is left out until it 
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import hashlib
 import json
@@ -20,7 +21,7 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from email.utils import formatdate
@@ -181,10 +182,13 @@ class VirtualService:
             out, n = f"{title} ({n})", n + 1
         return out
 
-    def _films(self, films: list[dict[str, Any]], using: dict[str, Any] | None = None
-               ) -> list[dict[str, Any]]:
+    def _films(self, films: list[dict[str, Any]], using: dict[str, Any] | None = None,
+               saved: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         """The films as saved. `using`: what is played for each one now, so that a credits
-        point stays with the file it was picked in."""
+        point stays with the file it was picked in. `saved`: how they were before; points
+        that are sent back as they were belong to the file they were picked in, which may
+        not be the one that is there now."""
+        before = {ident(f): f for f in saved or []}
         lengths = {k: u["duration"] for k, u in (using or {}).items()}
         if not 2 <= len(films) <= MAX_FILMS:
             raise AppError(f"pick between 2 and {MAX_FILMS} films or episodes")
@@ -197,21 +201,27 @@ class VirtualService:
                                     else f"movie {f['key']} not found")
             start, at = f.get("start") or None, f.get("credits")
             length = lengths.get(ident(f)) or self._duration(m, False)
-            if at is not None and length and at >= length:
+            at = None if at is None else round(float(at), 3)
+            start = None if start is None else round(float(start), 3)
+            old = before.get(ident(f))
+            same = old is not None and (start, at) == (old.get("start"), old["credits"])
+            if at is not None and length and at >= length and not same:
                 raise AppError(f"{m.title} ends before {at:.0f} s")
-            if start is not None and start >= min(x for x in (at, length, start + 1) if x):
+            if start is not None and not same \
+                    and start >= min(x for x in (at, length, start + 1) if x):
                 raise AppError(f"{m.title} would start after its end")
             name = f.get("file") or ""
             if name and name not in [_name(p) for p in self.copies(m, library.values())]:
                 raise NotFoundError(f"{m.title} has no file called {name!r}")
             row = {"key": m.key, "title": m.title, "year": m.year, "tmdb": m.tmdb_id,
-                   "credits": None if at is None else round(float(at), 3), "file": name}
+                   "credits": at, "file": name}
             if start is not None:
-                row["start"] = round(float(start), 3)
+                row["start"] = start
             if isinstance(m, EpisodeFile):
                 row |= {"episode": m.episode, "season": m.season}
                 if start is not None or at is not None:
-                    row["length"] = length  # another file later: are they still right?
+                    # another file later: are they still right?
+                    row["length"] = old["length"] if same and old and old.get("length") else length
             if f.get("join") and out:  # nothing comes before the first one
                 row["join"] = f["join"]
             out.append(row)
@@ -264,26 +274,32 @@ class VirtualService:
 
     def update(self, vid: str, changes: dict[str, Any]) -> dict[str, Any]:
         row = self._row(vid)
-        doc = {**row["doc"], **{k: v for k, v in changes.items()
-                                if k in DEFAULTS and v is not None}}
-        if changes.get("films") is not None:
+        films = None
+        if changes.get("films") is not None:  # may ask the library: before anything is locked
             using = {u["key"]: u for u in row["built"].get("films", [])}
-            doc["films"] = self._films(changes["films"], using)
-            for f in doc["films"]:
+            films = self._films(changes["films"], using, row["doc"]["films"])
+            for f in films:
                 if f["credits"] is not None and not f["file"] and not f.get("episode") \
                         and f["key"] in using:
                     f["file"] = using[f["key"]]["name"]
-        drawings.known(doc["style"])
-        title = row["title"]
-        if changes.get("title") is not None:
-            title = self._title(changes["title"], vid)
-        if changes.get("cover"):
-            doc["cover"] = self._style(changes["cover"], doc)
-        if doc.get("cover", "").startswith("film:") and doc["cover"] not in [
-                f"film:{f['key']}" for f in doc["films"]]:
-            doc["cover"] = COVER  # that film was taken out
-        self.core.db.execute("UPDATE virtuals SET title = ?, doc = ?, updated_at = ? WHERE id = ?",
-                             (title, dumps(doc), _now(), vid))
+        with self.core.db.transaction():  # another save or a job may have come in between
+            row = self._row(vid)
+            doc = {**row["doc"], **{k: v for k, v in changes.items()
+                                    if k in DEFAULTS and v is not None}}
+            if films is not None:
+                doc["films"] = films
+            drawings.known(doc["style"])
+            title = row["title"]
+            if changes.get("title") is not None:
+                title = self._title(changes["title"], vid)
+            if changes.get("cover"):
+                doc["cover"] = self._style(changes["cover"], doc)
+            if doc.get("cover", "").startswith("film:") and doc["cover"] not in [
+                    f"film:{f['key']}" for f in doc["films"]]:
+                doc["cover"] = COVER  # that film was taken out
+            self.core.db.execute(
+                "UPDATE virtuals SET title = ?, doc = ?, updated_at = ? WHERE id = ?",
+                (title, dumps(doc), _now(), vid))
         if _choices(title, doc) != _choices(row["title"], row["doc"]):
             self.submit(vid)
         before = {ident(f) for f in row["doc"]["films"]}
@@ -296,6 +312,10 @@ class VirtualService:
     def delete(self, vid: str) -> None:
         row = self._row(vid)
         self.core.db.execute("DELETE FROM virtuals WHERE id = ?", (vid,))
+        for j in self.core.jobs.list(limit=200):
+            if j["kind"] in (KIND, POINTS, COPIES) and j["status"] in ("queued", "running") \
+                    and j["payload"].get("virtual_id") == vid:
+                self.core.worker.cancel(j["id"])
         with self._lock:
             self._layouts.pop(row["built"].get("signature", ""), None)
         self._renewed.pop(vid, None)
@@ -317,6 +337,16 @@ class VirtualService:
             playing |= {p["path"] for p in json.loads(r["built"]).get("parts", [])}
         for path in self.converted.sweep(films, playing):
             self.core.db.execute("DELETE FROM mkv_facts WHERE path = ?", (path,))
+
+    @contextlib.contextmanager
+    def _cleaned(self, vid: str) -> Iterator[None]:
+        """For a job: when its movie was deleted meanwhile, what it made goes too."""
+        try:
+            yield
+        finally:
+            if self.core.db.one("SELECT id FROM virtuals WHERE id = ?", (vid,)) is None:
+                shutil.rmtree(self._folder(vid), ignore_errors=True)
+                self._sweep()
 
     def _folder(self, vid: str) -> Path:
         return self.core.cfg.data_dir / "virtual" / vid
@@ -440,6 +470,12 @@ class VirtualService:
         out["restyle"] = state == "ready" and drawn and bool(plain) and not out["undrawn"]
         if doc.get("series"):
             self._show_view(row, out)
+        else:  # from a cut file, and still where FansCut put it
+            for i, f in enumerate(out["films"]):
+                at = row["points"].get(f["id"])
+                if at and at["look"] and [f.get("start"), f["credits"]] == [
+                        at["start"], at["stop"]]:
+                    out["notes"] = [*out["notes"], {"film": i, "text": at["look"]}]
         return out
 
     def _show_view(self, row: dict[str, Any], out: dict[str, Any]) -> None:
@@ -496,7 +532,10 @@ class VirtualService:
         return self.core.worker.submit(KIND, f"Prepare {row['title']}", {"virtual_id": vid})
 
     def prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
-        vid = payload["virtual_id"]
+        with self._cleaned(payload["virtual_id"]):
+            return self._prepared(payload["virtual_id"], ctx)
+
+    def _prepared(self, vid: str, ctx: JobContext) -> dict[str, Any]:
         while True:
             row = self._row(vid)
             built = self._prepare(row, ctx)
@@ -526,6 +565,10 @@ class VirtualService:
         picked = self.pick([(f["title"], m, f.get("file", "")) for f, m in zip(
             doc["films"], found, strict=True)], bool(_carded(doc)), ctx.check)
         report, films = picked.report, picked.films
+        away = [_name(p) for m, p in zip(found, picked.paths, strict=True)
+                if m is not None and p and not os.path.isfile(p)]
+        if away and row["built"].get("parts"):  # its drive sleeps: what was made still counts
+            raise AppError(f"{away[0]} can't be opened. Is its drive on?")
         out: dict[str, Any] = {
             "signature": self._signature(row, found, picked.paths),
             "choices": _choices(row["title"], doc), "problems": report.problems,
@@ -739,6 +782,8 @@ class VirtualService:
         def look(f: dict[str, Any], m: Any) -> tuple[dict[str, float], bool, float | None]:
             seg = by_name.get(f.get("episode") or f"M{f['tmdb']}")
             length = self.length(m.file) if m and m.file else None
+            if m and m.file and not os.path.isfile(m.file):
+                raise AppError(f"{_name(m.file)} can't be opened. Is its drive on?")
             if seg is None or not length:
                 return {}, False, length
             at, sure = sharing.find(self.core.cfg.ffmpeg, self.core.cfg.fingerprint, cut, seg,
@@ -805,14 +850,16 @@ class VirtualService:
     def use_cover(self, vid: str, data: bytes) -> dict[str, Any]:
         """A picture of the user's own, or one drawn in the browser, as the cover."""
         picture = covers.own(data)
-        row = self._row(vid)
+        self._row(vid)
         name = hashlib.sha256(picture).hexdigest()[:20]
         folder = self._folder(vid) / "covers"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"own-{name}.jpg").write_bytes(picture)
-        self.core.db.execute(
-            "UPDATE virtuals SET doc = ?, updated_at = ? WHERE id = ?",
-            (dumps({**row["doc"], "cover": covers.OWN, "own_cover": name}), _now(), vid))
+        with self.core.db.transaction():
+            doc = self._row(vid)["doc"]
+            self.core.db.execute(
+                "UPDATE virtuals SET doc = ?, updated_at = ? WHERE id = ?",
+                (dumps({**doc, "cover": covers.OWN, "own_cover": name}), _now(), vid))
         for p in folder.glob("own-*.jpg"):
             if p.name != f"own-{name}.jpg":
                 p.unlink(missing_ok=True)
@@ -1053,7 +1100,10 @@ class VirtualService:
 
     def make_copies(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         """Make copies of the films that don't fit, then prepare the movie again."""
-        vid, wanted = payload["virtual_id"], payload["films"]
+        with self._cleaned(payload["virtual_id"]):
+            return self._copied(payload["virtual_id"], payload["films"], ctx)
+
+    def _copied(self, vid: str, wanted: list[str], ctx: JobContext) -> dict[str, Any]:
         doc = self._row(vid)["doc"]
         ctx.phase(1, len(wanted) + 1, "Looking at what doesn't fit")
         found, offline = self._files(doc)
@@ -1075,8 +1125,8 @@ class VirtualService:
                 assert like is not None
                 need = converting.plan(film, like, self._area).size
                 if shutil.disk_usage(folder).free < need * 1.1:
-                    raise AppError(f"it needs up to {need / 1e9:.1f} GB of free space for "
-                                   f"{film.title}")
+                    raise converting.CopyError("there is not enough free space for it: it needs "
+                                               f"up to {need / 1e9:.1f} GB")
                 out = self.converted.make(film, like, ident(doc["films"][i]), self._area,
                                           ctx.part(n, len(todo)), ctx.cancel)
                 made[ident(doc["films"][i])] = out.name
@@ -1142,9 +1192,11 @@ class VirtualService:
                 between = {"kind": "join", "gap": 0}
                 if made["mode"] != joins.STRAIGHT:
                     out[-1] = {**out[-1], "stop": made["stop"], "gap": 0}
-                    parts[i] = {**parts[i], "start": made["start"]}
+                    # its chapter is where the scenes change, which is in the clip
+                    parts[i] = {**parts[i], "start": made["start"],
+                                "mark": made["at"] - made["length"]}
                     note |= {"at": made["at"] / 1000, "end": made["end"] / 1000,
-                             "begin": made["begin"] / 1000}
+                             "begin": made["begin"] / 1000, "held": made["held"]}
             if note["mode"] != joins.STRAIGHT:
                 head = mkv.read_head(str(path))
                 self._index(head)
@@ -1282,7 +1334,7 @@ class VirtualService:
                       dict(p.get("echoes", [])))
             out.append(fit_part(head, self._index(head), fit, self._blocks(head, fit.scan),
                                 p["stop"], p["chapter"], p.get("start", 0),
-                                p.get("gap", mkv.GAP_MS)))
+                                p.get("gap", mkv.GAP_MS), p.get("mark", 0)))
         return mkv.Layout(out, title)
 
     def _remember(self, signature: str, layout: mkv.Layout) -> None:

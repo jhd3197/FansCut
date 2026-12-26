@@ -35,7 +35,7 @@ from .fit import Fit, fitted, renumbered
 
 log = logging.getLogger("fanscut.virtual")
 
-VERSION = 1  # bump when clips come out differently: older ones are made again
+VERSION = 2  # bump when clips come out differently: older ones are made again
 BEST, BLEND, CUT, STRAIGHT, CARD = "best", "blend", "cut", "straight", "intermission"
 CHOICES = (BEST, BLEND, CUT, STRAIGHT, CARD)
 MADE = (BEST, BLEND, CUT)  # with a clip
@@ -205,11 +205,11 @@ class _Scene:
 
 
 def _plan(a: _Scene, b: _Scene, end: float, start: float, mode: str
-          ) -> tuple[bool, np.ndarray]:
+          ) -> tuple[bool, np.ndarray, dict[str, bool]]:
     """Set where both scenes change; (does the ending fade?, how strong the ending is in the
-    pictures around the change). The middle of that array is the change; it is empty when
-    they just switch. The best join is a blend where there is a fade to follow, or else a
-    cut."""
+    pictures around the change, is each point held by a fade?). The middle of that array is
+    the change; it is empty when they just switch. The best join is a blend where there is a
+    fade to follow, or else a cut. A held point can't move into the plain colour."""
     over = round(OVER / a.reel.frame)
     half = over // 2
     n = len(a.fade.mix)
@@ -221,11 +221,12 @@ def _plan(a: _Scene, b: _Scene, end: float, start: float, mode: str
     clean = int(whole[-1]) + 1 if len(whole) else 0
     asked = b.reel.at(start) - b.first
     late = b.time(asked) > b.time(clean) + 300
+    held = {"end": fades, "begin": bool(b.fade.plain) and not late}
 
     if mode == CUT or mode == BEST and not fades:
         a.change = a.first + (c if a.time(c) <= end + 300 else want)
         b.change = b.first + (asked if late else clean)
-        return fades, np.array([])
+        return fades, np.array([]), held
 
     steps = np.clip(0.5 - np.arange(-half, over - half) / over, 0, 1)
     shape = steps * steps * (3 - 2 * steps)
@@ -245,7 +246,7 @@ def _plan(a: _Scene, b: _Scene, end: float, start: float, mode: str
             np.argmax(b.fade.mix[b.fade.plain[1]:] <= 0.5))
     else:
         b.change = b.first + max(clean + half if whole.size else 0, asked)
-    return fades, shape
+    return fades, shape, held
 
 
 def _boundary(reel: _Reel, before: float) -> int:
@@ -512,7 +513,7 @@ def _make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float, star
         times = [reel.when(i + k) for k in range(len(x))]
         looks.append(_Scene(reel, i, (_ending if reel is old else _opening)(x, times, at)))
     a, b = looks
-    fades, shape = _plan(a, b, end, start, mode)
+    fades, shape, held = _plan(a, b, end, start, mode)
     half = len(shape) // 2
     change, begin = old.when(a.change), new.when(b.change)
 
@@ -552,7 +553,9 @@ def _make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float, star
                     "-i", str(work / f"{i}.f32")]
         cmd += ["-map", "0:v", *(x for i in range(len(audio)) for x in ("-map", f"{i + 1}:a")),
                 *cards.picture(v, a_head.video.codec), "-preset", "medium", "-crf", "17",
-                "-bf", "2", "-threads", "4", "-color_range", "tv", "-vf",
+                "-bf", "2", "-threads", "4", "-color_range", "tv",
+                # the chapter mark is where the scenes change: players begin there
+                "-force_key_frames", f"expr:eq(n,{before_change})", "-vf",
                 # said about what goes in too, or ffmpeg converts it to what comes out
                 "setparams=range=tv:color_primaries={}:color_trc={}:colorspace={}".format(
                     *cards.colours(v))]
@@ -569,7 +572,7 @@ def _make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float, star
         _check(cfg, out, sent, audio, (w, h), fades and half > 0, before_change)
     return {"mode": BLEND if half else CUT, "stop": stop, "start": resume,
             "at": round(change - stop), "length": length, "end": round(change),
-            "begin": round(begin)}
+            "begin": round(begin), "held": held}
 
 
 def _raws(before: Side, after: Side, numbers: list[int]) -> list[bytes]:
@@ -713,14 +716,15 @@ def make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float | None
     goes on, `at` when the scenes change in the clip. What can't be blended is cut, and what
     can't be cut stays "straight", without a clip; `why` then says so.
 
-    The answer is kept next to the clip, so that asking again costs nothing."""
+    The answer is kept next to the clip, so that asking again costs nothing; but not one
+    that a drive or a program was to blame for, which is tried again the next time."""
     note = out.with_suffix(".json")
     if note.is_file():
         with contextlib.suppress(ValueError, OSError):
             known: dict[str, Any] = json.loads(note.read_text("utf-8"))
             if known["mode"] == STRAIGHT or out.is_file():
                 return known
-    why = ""
+    why, passing = "", False
     what = unmade([before.film, after.film], [before.fit, after.fit], extras=False)
     made: dict[str, Any] | None = None
     if what:
@@ -734,11 +738,13 @@ def make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float | None
             except (JoinError, FFmpegError, ValueError, OSError, mkv.MkvError) as exc:
                 log.warning("no %s into %s: %s", kind, after.film.title, exc)
                 why = why or str(exc)
+                passing = passing or isinstance(exc, FFmpegError | OSError)
         if made is None:
             why = f"No join could be made here ({why}), so one just follows the other."
         elif why:
             why = f"It is a cut because it could not be blended: {why}."
     made = {**(made or {"mode": STRAIGHT}), "why": why}
-    note.parent.mkdir(parents=True, exist_ok=True)
-    note.write_text(json.dumps(made), "utf-8")
+    if not passing:
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(json.dumps(made), "utf-8")
     return made

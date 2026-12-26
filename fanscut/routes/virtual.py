@@ -198,7 +198,7 @@ def get_virtual(core: CoreDep, vid: str) -> dict[str, Any]:
     return core.virtual.view(vid)
 
 
-@router.get("/virtual/{vid}/cut")
+@router.get("/virtual/{vid}/cut", dependencies=FRAME_LIMIT)
 def virtual_cut(core: CoreDep, vid: str) -> dict[str, Any]:
     """Its cut file: what plays, from where to where and how it is joined, with fingerprints
     to find the same places in other releases. No video or sound."""

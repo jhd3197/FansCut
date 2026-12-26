@@ -246,12 +246,13 @@ def fitted(head: Head, fit: Fit) -> Head:
 
 
 def part(head: Head, index: Index, fit: Fit, blocks: dict[int, Blocks],
-         stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS
-         ) -> Part:
+         stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS,
+         mark: int = 0) -> Part:
     """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`."""
     return Part(fitted(head, fit), index, stop, chapter, fit.trim is not None,
                 {new: blocks[old].places for old, new in fit.moves.items()},
-                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap)
+                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap,
+                mark)
 
 
 # -- black bars ---------------------------------------------------------------------------------

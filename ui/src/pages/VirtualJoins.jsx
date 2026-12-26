@@ -44,7 +44,9 @@ function Preview({ v, f, i, playing, onPlay, onEnd }) {
 function Meet({ v, i, side, change, busy }) {
   const start = side === 'start';
   const f = v.films[start ? i : i - 1];
-  const at = v.films[i].joined?.[start ? 'begin' : 'end'] ?? f[side];
+  const j = v.films[i].joined;
+  const at = (j?.old ? null : j?.[start ? 'begin' : 'end']) ?? f[side];
+  const held = !j?.old && j?.held?.[start ? 'begin' : 'end']; // further on there is only plain colour
   const verb = start ? 'begins' : 'ends';
   const move = (by) => change((films) => nudged(films, i, side, by, v.credits_seconds));
   return (
@@ -53,10 +55,11 @@ function Meet({ v, i, side, change, busy }) {
       <Link className="mono" to={`/virtual/${enc(v.id)}/${start ? 'start' : 'credits'}/${start ? i + 1 : i}`}>{at == null ? (start ? 'at its beginning' : 'at its end') : fmtTime(at, 1)}</Link>
       {at != null && (
         <span className="row">
-          <button type="button" className="btn btn-sm" disabled={busy || at < 1} onClick={() => move(-1)} aria-label={`${f.title} ${verb} a second earlier`}>1 s earlier</button>
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => move(1)} aria-label={`${f.title} ${verb} a second later`}>1 s later</button>
+          <button type="button" className="btn btn-sm" disabled={busy || at < 1 || (start && held)} onClick={() => move(-1)} aria-label={`${f.title} ${verb} a second earlier`}>1 s earlier</button>
+          <button type="button" className="btn btn-sm" disabled={busy || (!start && held)} onClick={() => move(1)} aria-label={`${f.title} ${verb} a second later`}>1 s later</button>
         </span>
       )}
+      {held && <span className="tiny muted">{start ? 'It fades in here, so it can’t begin earlier.' : 'It fades out here, so it can’t end later.'}</span>}
     </span>
   );
 }

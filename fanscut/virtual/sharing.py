@@ -6,6 +6,7 @@ same moments in their own files, whatever release they have. It holds no video."
 
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,8 @@ from ..config import FFmpegCfg, FingerprintCfg
 from ..timeline import anchors, recipe
 from ..timeline.effects import FX_KEYS
 from .joins import CARD, STRAIGHT
+
+log = logging.getLogger("fanscut.virtual")
 
 WHOLE = 0.5  # seconds: an end this close to the file's own is no cut
 # A fingerprint finds a place to a fifth of a second. Found this close to where the cut file
@@ -126,18 +129,25 @@ def find(cfg: FFmpegCfg, fp: FingerprintCfg, cut: dict[str, Any], seg: dict[str,
     if not wanted:
         return {}, True
     marks = seg.get("anchors") or {}
-    found = [{"t": t, **(anchors.find_in_file(cfg, fp, path, t, marks[side]) if marks.get(side)
-                         else {"offset": None, "confidence": 0.0})}
-             for side, t in wanted.items()]
+
+    def look(side: str, t: float) -> dict[str, Any]:
+        if marks.get(side):
+            try:
+                return {"t": t, **anchors.find_in_file(cfg, fp, path, t, marks[side])}
+            except (AppError, ValueError, OSError) as exc:  # no sound in it, or a damaged mark
+                log.warning("could not look for the %s of %s: %s", side, seg["src"], exc)
+        return {"t": t, "offset": None, "confidence": 0.0}
+    found = [look(side, t) for side, t in wanted.items()]
     theirs = cut["sources"][seg["src"]].get("duration")
     alike = theirs is None or abs(length - theirs) <= SAME_LENGTH
     exact = EXACT_SAME if theirs and abs(length - theirs) <= SAME_RELEASE else EXACT
     sure = all(b["offset"] is not None for b in found) or (alike and not marks)
     at = {side: t if abs(b["corrected"] - t) < exact else b["corrected"] for (side, t), b in zip(
         wanted.items(), anchors.reconcile(found)["boundaries"], strict=True)}
-    if at.get("start", 0) >= at.get("end", length) or at.get("end", 0) >= length:
-        at, sure = {k: t for k, t in at.items() if k == "start" and t < length}, False
-    return at, sure
+    good = {side: t for side, t in at.items() if 0 < t < length}  # inside the file at all
+    if good.get("start", 0) >= good.get("end", length):
+        del good["end"]
+    return good, sure and len(good) == len(at)
 
 
 __all__ = ["LOOK", "Entry", "add_marks", "all_cards", "cuts", "find", "join_of", "read", "to_cut"]

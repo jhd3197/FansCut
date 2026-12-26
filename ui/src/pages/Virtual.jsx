@@ -123,9 +123,9 @@ function FilmRow({ v, f, i, save, busy, fix }) {
   const to = `/virtual/${enc(v.id)}/credits/${i + 1}`;
   const reorder = (by) => save({ films: picks(moved(v.films, i, by)) });
   const drop = () => save({ films: picks(v.films.filter((_, k) => k !== i)) });
-  // another copy of the film: where its credits start stays only if it is as long
-  const play = (c) => save({ films: v.films.map((x, k) => (k !== i ? choiceOf(x) : {
-    key: x.key, file: c?.name || '', credits: c && Math.abs(c.duration - f.duration) < 1 ? x.credits : null,
+  // another copy of the film: where it starts and ends stays only if it is as long
+  const play = (c) => save({ films: v.films.map((x, k) => choiceOf(k !== i ? x : {
+    ...x, file: c?.name || '', ...(c && Math.abs(c.duration - f.duration) < 1 ? {} : { start: null, credits: null }),
   })) });
   const notes = v.notes.filter((n) => n.film === i);
   const copies = copyLabels(f.copies, (s) => hm(s / 60));
@@ -153,7 +153,7 @@ function FilmRow({ v, f, i, save, busy, fix }) {
       <span className="more">
         <MoreMenu className="btn btn-sm btn-quiet" items={[
           f.fix?.size && [`Make a copy that fits, up to ${fmtBytes(f.fix.size)}`, () => fix([f.id]), { disabled: busy }],
-          f.episode && f.on_disk && ['Pick where it starts', () => nav(`/virtual/${enc(v.id)}/start/${i + 1}`)],
+          f.on_disk && ['Pick where it starts', () => nav(`/virtual/${enc(v.id)}/start/${i + 1}`)],
           f.episode && f.on_disk && !last && ['Pick where it ends', () => nav(to)],
           ['Move up', () => reorder(-1), { disabled: busy || i === 0 }],
           ['Move down', () => reorder(1), { disabled: busy || last }],
@@ -500,7 +500,7 @@ function Picker({ v, film, n, side }) {
   const still = stillUrl(v, n);
   const typed = parseTime(text);
   const good = typed != null && typed > 0 && typed < film.duration;
-  const next = v.series ? -1 : v.films.findIndex((f, i) => i > n && i < v.films.length - 1 && f.credits == null && f.on_disk);
+  const next = v.series || side.field === 'start' ? -1 : v.films.findIndex((f, i) => i > n && i < v.films.length - 1 && f.credits == null && f.on_disk);
 
   const save = (value) => act(async () => {
     const now = await api(`/virtual/${enc(v.id)}`); // this page's copy may miss the last save
@@ -560,7 +560,7 @@ function PickPage({ end = false }) {
   usePageTitle(film ? `${{ start: 'Start', credits: film.episode ? 'End' : 'Credits' }[side.field]} of ${film.title}` : null);
   if (!v) return <div className="page">{q.error ? <ErrorBox error={q.error} onRetry={q.reload} /> : <Loading />}</div>;
   const crumbs = [crumb.root, [v.title, `/virtual/${enc(id)}`], ...(v.series ? [['Starts and ends', `/virtual/${enc(id)}/points`]] : [])];
-  const why = !film || (!end && !film.episode) ? `This movie has no such ${nounOf(v)} any more.`
+  const why = !film ? `This movie has no such ${nounOf(v)} any more.`
     : end && i === v.films.length - 1 ? `The last ${nounOf(v)} always plays to its end, credits included.`
       : !film.on_disk || !film.duration ? `This ${nounOf(v)}’s file can’t be read right now.` : null;
   if (why) {
@@ -576,7 +576,7 @@ function PickPage({ end = false }) {
       <Crumbs items={[...crumbs, [film.title]]} />
       <header className="virt-head">
         <div>
-          <h1>{side.title}</h1>
+          <h1>{film.episode ? side.title : side.title.replace('episode', 'film')}</h1>
           <span className="muted">{film.title} · {nounOf(v)} {i + 1} of {v.films.length}</span>
         </div>
       </header>

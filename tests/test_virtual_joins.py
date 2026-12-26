@@ -134,9 +134,19 @@ def test_a_fade_between_two_episodes_becomes_a_blend(client, tmp_path, colour):
     assert join["end"] == pytest.approx(11.5, abs=.1)  # the middle of the fade
     assert join["begin"] == pytest.approx(4.25, abs=.1)
     assert v["duration"] == pytest.approx(11.5 + 16 - 4.25, abs=.3) and v["extra"] > 0
+    assert join["held"] == {"end": True, "begin": True}  # beyond them is only plain colour
 
     out = tmp_path / "joined.mkv"
     out.write_bytes(c.get(f"/api/virtual/drive/{v['file']}").content)
+    chapters, keys = (json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", *what, "-of", "json", str(out)], capture_output=True,
+        check=True).stdout) for what in (["-show_chapters"], [
+            "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries",
+            "frame=pts_time"]))
+    second = float(chapters["chapters"][1]["start_time"])
+    assert second == pytest.approx(join["at"], abs=.002)  # not after the clip, 5 s into the story
+    # and players can begin there
+    assert min(abs(float(k["pts_time"]) - second) for k in keys["frames"]) < .05
     one, two = (path_of(tmp_path / "shows", n) for n in (1, 2))
     got, a, b = frames(out), frames(one), frames(two)
     assert len(got) == pytest.approx(v["duration"] * FPS, abs=2)
@@ -310,6 +320,12 @@ def test_a_failed_blend_is_cut_and_a_failed_cut_goes_straight_on(tmp_path, monke
     monkeypatch.setattr(joins, "_make", never)
     made = joins.make(CFG, tmp_path / "two.mkv", a, b, 12_000, 4100, "best")
     assert made["mode"] == "straight" and "ffmpeg not found" in made["why"]
+    assert not (tmp_path / "two.json").exists()  # it is tried again when ffmpeg is there
+
+    def hopeless(*args):
+        raise joins.JoinError("there is no picture there")
+    monkeypatch.setattr(joins, "_make", hopeless)
+    made = joins.make(CFG, tmp_path / "two.mkv", a, b, 12_000, 4100, "best")
     assert json.loads((tmp_path / "two.json").read_text()) == made  # not tried every time
 
 
