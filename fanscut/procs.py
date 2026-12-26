@@ -46,7 +46,7 @@ class Running:
 
 if sys.platform == "win32":
     import ctypes
-    from ctypes import wintypes as w
+    import ctypes.wintypes as w
 
     CREATE_SUSPENDED = 0x4
     SYNCHRONIZE = 0x100000

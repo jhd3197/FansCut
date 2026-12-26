@@ -32,6 +32,13 @@ with open(sys.argv[1], "w") as out:
         print(f"out_time_us={n * 100000}", flush=True)
         time.sleep(0.1)
 """
+# says back what it is told, and fails
+ECHO = """
+import sys
+sys.stdout.buffer.write(sys.stdin.buffer.read())
+sys.stderr.write("told")
+sys.exit(3)
+"""
 
 
 def launched(pid_file: Path, *cmd: str) -> list[str]:
@@ -95,9 +102,7 @@ def test_a_program_still_stops_when_windows_refuses_a_job(monkeypatch):
 
 
 def test_run_is_subprocess_run_with_the_output_captured():
-    echo = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read());"
-                                  "sys.stderr.write('told'); sys.exit(3)"]
-    r = procs.run(echo, 30, input=b"in \xff")
+    r = procs.run([sys.executable, "-c", ECHO], 30, input=b"in \xff")
     assert (r.returncode, r.stdout, r.stderr) == (3, b"in \xff", b"told")
     r = procs.run([sys.executable, "-c", "print('text')"], 30, text=True)
     assert (r.returncode, r.stdout.strip(), r.stderr) == (0, "text", "")
