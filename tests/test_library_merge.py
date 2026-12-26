@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fanscut.library.service import _merge_movies, _merge_series
+from fanscut.library.service import _merge_movies, _merge_series, same_show
 from fanscut.models import Movie, Series
 
 
@@ -68,3 +68,18 @@ def test_radarr_entry_without_a_file_gives_way_to_plexs_copy():
         Movie("radarr:5", "radarr", "Dune Part Three", 2026, 9),
     ])
     assert [m.key for m in out] == ["plexmovie:4", "radarr:5"]
+
+
+def test_the_show_of_a_cut_file_is_found_however_it_is_written():
+    old = Series("plex:1", "plex", "Harbor: Lights", 2005, tvdb_id=7)
+    new = Series("plex:2", "plex", "Harbor: Lights", 2024, tvdb_id=8)
+    named = Series("folder:Kaito", "folder", "Kaito", alt_titles=["The Night Boat"])
+    for shows in ([old, new, named], [named, new, old]):  # not by which comes first
+        assert same_show(shows, {"title": "Harbor - Lights", "year": 2005}) is old
+        assert same_show(shows, {"title": "harbor lights", "year": 2023}) is new
+        assert same_show(shows, {"title": "Something else", "tvdb_id": 8}) is new
+        assert same_show(shows, {"title": "Harbor: Lights", "tvdb_id": 9}) is None
+        assert same_show(shows, {"title": "Harbor: Lights", "year": 2015}) is None
+        assert same_show(shows, {"title": "The night boat", "year": 1999}) is named
+        assert same_show(shows, {"title": "..."}) is None
+    assert same_show([old], {"title": "Harbor Lights"}) is old

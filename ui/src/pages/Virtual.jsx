@@ -1,13 +1,15 @@
-// A virtual movie (/virtual/:id): several films played as one, straight from their own
-// files. And its credits picker (/virtual/:id/credits/:n), one page per film.
+// A virtual movie (/virtual/:id): several films, or a show's episodes, played as one, straight
+// from their own files. And its pickers, one page per film: where it ends
+// (/virtual/:id/credits/:n) and, for an episode, where it starts (/virtual/:id/start/:n).
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime, parseTime } from '../lib/time.js';
-import { COARSE, LOOK, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, fileUrl, fineTimes, fmtBytes, moved } from '../lib/virtual.js';
+import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, moved, placeOf, seasonName, sharedNotes, startTimes } from '../lib/virtual.js';
 import { ArtPoster, Crumbs, Poster, Section, enc, hm } from '../components/kit.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
+import { downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { useScenes } from '../lib/intermissions/useScenes.js';
@@ -15,15 +17,15 @@ import { thumb } from '../lib/intermissions/thumbs.js';
 import { Copy, InPlex, PlexButton, usePlex } from './VirtualPlex.jsx';
 import './Virtual.css';
 
-const HOME = ['Virtual movies', '/virtual'];
-const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-const put = (id, body) => api(`/virtual/${enc(id)}`, { method: 'PUT', body });
-const choiceOf = ({ key, credits, file }) => ({ key, credits, file: file || '' });
-const picks = (films) => films.map(choiceOf);
+export const HOME = ['Virtual movies', '/virtual'];
+export const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+export const put = (id, body) => api(`/virtual/${enc(id)}`, { method: 'PUT', body });
+export const picks = (films) => films.map(choiceOf);
+export const nounOf = (v) => (v.series ? 'episode' : 'film');
 
 // -- status ---------------------------------------------------------------------------
 
-function Status({ v, onRetry, busy }) {
+function Status({ v, onRetry, busy, save, fix }) {
   if (v.state === 'preparing') {
     return (
       <div className="virt-status" role="status">
@@ -44,56 +46,115 @@ function Status({ v, onRetry, busy }) {
   const again = <button type="button" className="btn btn-sm" disabled={busy} onClick={onRetry}>Check again</button>;
   if (v.state === 'blocked') {
     // about one film (shown on its row too), or about all of them (film: null)
-    const odd = new Set(v.problems.filter((p) => p.film != null).map((p) => p.film)).size;
+    const which = new Set(v.problems.filter((p) => p.film != null).map((p) => p.film));
+    const odd = which.size;
+    const [ids, room] = fixable(v.films);
     return (
       <div className="virt-status">
-        <span className="state state-look">{odd ? `${plural(odd, 'film')} can’t be joined as ${odd === 1 ? 'it is' : 'they are'}` : 'These films can’t be joined like this'}</span>
+        <span className="state state-look">{odd ? `${plural(odd, nounOf(v))} can’t be joined as ${odd === 1 ? 'it is' : 'they are'}` : `These ${nounOf(v)}s can’t be joined like this`}</span>
         {v.problems.filter((p) => p.film == null).map((p) => <span key={p.text}>{p.text}</span>)}
         {v.served && <span className="tiny muted">The last version that worked still plays.</span>}
+        {ids.length > 0 && !['queued', 'running'].includes(v.copying?.status) && (
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => fix(ids)}>
+            {ids.length === 1 ? 'Make a copy that fits' : `Make copies that fit of ${ids.length}`}, up to {fmtBytes(room)}
+          </button>
+        )}
+        {odd > 1 && v.films.length - odd > 1 && (
+          <button type="button" className={`btn btn-sm${ids.length ? '' : ' btn-primary'}`} disabled={busy}
+            onClick={() => save({ films: picks(v.films.filter((_, i) => !which.has(i))) })}>Leave them out</button>
+        )}
         {again}
       </div>
     );
   }
   return (
     <div className="virt-status">
-      <span className="state state-look">{v.state === 'failed' ? v.job?.message || 'Preparing it failed' : 'A film changed since it was prepared'}</span>
+      <span className="state state-look">{v.state === 'failed' ? v.job?.message || 'Preparing it failed' : `${v.series ? 'An episode' : 'A film'} changed since it was prepared`}</span>
       {again}
+    </div>
+  );
+}
+
+// How far FansCut is with the copies of the films that don't fit.
+function Copying({ v, onFix, busy }) {
+  if (!v.copying) return null;
+  if (v.copying.status === 'failed') {
+    return v.state !== 'blocked' ? null : (
+      <div className="virt-status">
+        <span className="state state-look">{v.copying.message || 'Making the copies failed'}</span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onFix([])}>Try again</button>
+      </div>
+    );
+  }
+  return (
+    <div className="virt-status" role="status">
+      <Progress value={v.copying.progress} />
+      <span className="muted">{v.copying.message || 'Waiting to make the copies'}</span>
+      <span className="tiny muted">The {nounOf(v)}s’ own files stay as they are.</span>
+    </div>
+  );
+}
+
+// How far FansCut is with finding where a show's episodes start and end.
+export function Looking({ v, onLook, busy }) {
+  if (!v.looking) return null;
+  if (v.looking.status === 'failed') {
+    return (
+      <div className="virt-status">
+        <span className="state state-look">{v.looking.message || 'Finding starts and ends failed'}</span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={onLook}>Look again</button>
+      </div>
+    );
+  }
+  return (
+    <div className="virt-status" role="status">
+      <Progress value={v.looking.progress} />
+      <span className="muted">{v.looking.message || 'Waiting to look for starts and ends'}</span>
     </div>
   );
 }
 
 // -- films ----------------------------------------------------------------------------
 
-function FilmRow({ v, f, i, save, busy }) {
+function FilmRow({ v, f, i, save, busy, fix }) {
+  const nav = useNavigate();
   const last = i === v.films.length - 1;
   const problem = v.problems.find((p) => p.film === i);
   const to = `/virtual/${enc(v.id)}/credits/${i + 1}`;
   const reorder = (by) => save({ films: picks(moved(v.films, i, by)) });
   const drop = () => save({ films: picks(v.films.filter((_, k) => k !== i)) });
-  // another copy of the film: where its credits start stays only if it is as long
-  const play = (c) => save({ films: v.films.map((x, k) => (k !== i ? choiceOf(x) : {
-    key: x.key, file: c?.name || '', credits: c && Math.abs(c.duration - f.duration) < 1 ? x.credits : null,
+  // another copy of the film: where it starts and ends stays only if it is as long
+  const play = (c) => save({ films: v.films.map((x, k) => choiceOf(k !== i ? x : {
+    ...x, file: c?.name || '', ...(c && Math.abs(c.duration - f.duration) < 1 ? {} : { start: null, credits: null }),
   })) });
   const notes = v.notes.filter((n) => n.film === i);
   const copies = copyLabels(f.copies, (s) => hm(s / 60));
   return (
-    <li className="virt-film">
+    <li className={`virt-film${f.episode ? ' virt-episode' : ''}`}>
       <span className="virt-n">{i + 1}</span>
-      <span className="virt-thumb">
-        <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} bare />} />
-      </span>
+      {!f.episode && (
+        <span className="virt-thumb">
+          <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} bare />} />
+        </span>
+      )}
       <span className="virt-name">
-        <Link to={`/movies/${enc(f.key)}`}>{f.title}</Link>
-        <span className="tiny muted">{[f.year, f.duration && hm(f.duration / 60)].filter(Boolean).join(' · ')} · {endLine(f, last, v.credits_seconds)}</span>
+        <Link to={f.episode ? `/series/${enc(f.key)}/episode/${enc(f.episode)}` : `/movies/${enc(f.key)}`}>{f.title}</Link>
+        <span className="tiny muted">
+          {[f.year, f.duration && hm(f.duration / 60)].filter(Boolean).join(' · ')} · {f.episode ? episodeLine(f, i === 0, last, v.credits_seconds) : endLine(f, last, v.credits_seconds)}
+        </span>
         {problem && <span className="tiny c-warn">{problem.text.replace(/^./, (c) => c.toUpperCase())}.</span>}
+        {f.fix?.why && <span className="tiny muted">No copy of it can be made to fit: {f.fix.why}.</span>}
         {notes.map((n) => <span key={n.text} className="tiny muted">{n.text}</span>)}
       </span>
       {problem && v.films.length > 2
         ? <button type="button" className="btn btn-sm" disabled={busy} onClick={drop}>Leave it out</button>
-        : last || !f.on_disk ? <span />
+        : last || f.episode || !f.on_disk ? <span />
           : <Link className="btn btn-sm" to={to} aria-label={`${f.credits == null ? 'Pick' : 'Change'} where the credits of ${f.title} start`}>{f.credits == null ? 'Pick credits' : 'Change'}</Link>}
       <span className="more">
         <MoreMenu className="btn btn-sm btn-quiet" items={[
+          f.fix?.size && [`Make a copy that fits, up to ${fmtBytes(f.fix.size)}`, () => fix([f.id]), { disabled: busy }],
+          f.on_disk && ['Pick where it starts', () => nav(`/virtual/${enc(v.id)}/start/${i + 1}`)],
+          f.episode && f.on_disk && !last && ['Pick where it ends', () => nav(to)],
           ['Move up', () => reorder(-1), { disabled: busy || i === 0 }],
           ['Move down', () => reorder(1), { disabled: busy || last }],
           ['Leave it out', drop, { disabled: busy || v.films.length < 3 }],
@@ -104,6 +165,37 @@ function FilmRow({ v, f, i, save, busy }) {
         ]} />
       </span>
     </li>
+  );
+}
+
+function Films({ v, ...rest }) {
+  if (!v.series) return <ol className="virt-films">{v.films.map((f, i) => <FilmRow key={f.id} v={v} f={f} i={i} {...rest} />)}</ol>;
+  const shared = new Map(sharedNotes(v.notes, v.films.length));
+  const own = { ...v, notes: v.notes.filter((n) => !shared.has(n.text)) };
+  return (
+    <>
+      {[...shared].map(([text, n]) => <span key={text} className="muted">{plural(n, 'episode')}: {text}</span>)}
+      {bySeason(v.films).map(([season, list]) => (
+        <div key={`${season}-${list[0][1]}`} className="virt-season">
+          <h3>{seasonName(season)}</h3>
+          <ol className="virt-films">{list.map(([f, i]) => <FilmRow key={f.id} v={own} f={f} i={i} {...rest} />)}</ol>
+        </div>
+      ))}
+    </>
+  );
+}
+
+// Episodes of the show that are not in it: the specials, and what was left out.
+function AddEpisode({ v, save, busy }) {
+  if (!v.left_out?.length) return null;
+  const add = (e) => {
+    const films = picks(v.films);
+    films.splice(placeOf(films, e.episode), 0, choiceOf(e));
+    save({ films });
+  };
+  return (
+    <MoreMenu label="Add an episode" className="btn btn-sm"
+      items={v.left_out.slice(0, 60).map((e) => [e.title, () => add(e), { disabled: busy }])} />
   );
 }
 
@@ -138,8 +230,8 @@ function Cover({ v, save, busy }) {
   );
   return (
     <div className="vcovers">
-      {v.covers.map((c) => choice(c.id, c.name, <span className="pst"><img src={coverUrl(v, c.id)} alt="" loading="lazy" decoding="async" /></span>))}
-      {v.films.map((f) => choice(`film:${f.key}`, f.title, <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} bare />} />))}
+      {v.covers.filter((c) => !v.series || c.id === 'own').map((c) => choice(c.id, c.name, <span className="pst"><img src={coverUrl(v, c.id)} alt="" loading="lazy" decoding="async" /></span>))}
+      {[...new Map(v.films.map((f) => [f.key, f])).values()].map((f) => choice(`film:${f.key}`, f.episode ? 'The show’s own' : f.title, <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.episode ? v.title : f.title} bare />} />))}
     </div>
   );
 }
@@ -171,13 +263,14 @@ function Between({ v, save, drawing }) {
   const name = plain ? 'Plain card' : styles.data?.styles.find((s) => s.id === v.style)?.name;
   return (
     <div className="virt-opt virt-between">
-      <span className="lab" id="v-int">Intermission between films</span>
+      <span className="lab" id="v-int">Intermission between {nounOf(v)}s</span>
       <span className="row">
         <button type="button" role="switch" className="toggle" aria-labelledby="v-int" aria-checked={v.intermission}
           onClick={() => save({ intermission: !v.intermission })} />
         {v.intermission && plain && <Seconds key={v.intermission_seconds} id="v-int-s" min={3} max={120} value={v.intermission_seconds} onSave={(n) => save({ intermission_seconds: n })} />}
       </span>
-      {!v.intermission && <span className="tiny muted">The next film starts right away.</span>}
+      {!v.intermission && <span className="tiny muted">{v.series ? 'Each episode leads into the next: a blend or a cut once you use its points.' : `The next ${nounOf(v)} starts right away.`}</span>}
+      <Link className="tiny" to={`/virtual/${enc(v.id)}/joins`}>See each join</Link>
       {v.intermission && (
         <Link className="scene scene-now" to={`/virtual/${enc(v.id)}/intermission`}>
           {plain ? <span className="scene-plain" aria-hidden="true"><b>Intermission</b><span>Next: {v.films[1]?.title}</span></span>
@@ -186,7 +279,7 @@ function Between({ v, save, drawing }) {
         </Link>
       )}
       {v.intermission && drawing?.done != null && (
-        <span role="status" className="scene-drawing"><Progress value={drawing.done} /><span className="tiny muted">Drawing them, one for each film. Keep this page open.</span></span>
+        <span role="status" className="scene-drawing"><Progress value={drawing.done} /><span className="tiny muted">Drawing them, one for each {nounOf(v)}. Keep this page open.</span></span>
       )}
       {v.intermission && drawing?.error && <span className="tiny c-warn">{drawing.error}</span>}
     </div>
@@ -208,9 +301,9 @@ function Options({ v, save, drawing }) {
         <span className="tiny muted">Players show this as the file’s name.</span>
       </div>
       <div className="virt-opt">
-        <label className="lab" htmlFor="v-credits">Credits before the next film</label>
+        <label className="lab" htmlFor="v-credits">Credits before the next {nounOf(v)}</label>
         <Seconds key={v.credits_seconds} id="v-credits" min={0} max={600} value={v.credits_seconds} onSave={(n) => save({ credits_seconds: n })} />
-        <span className="tiny muted">Counted from where you say the credits start.</span>
+        <span className="tiny muted">{v.series ? 'Counted from where each episode ends.' : 'Counted from where you say the credits start.'}</span>
       </div>
       <Between v={v} save={save} drawing={drawing} />
     </div>
@@ -241,11 +334,34 @@ function Watch({ v, plex }) {
   );
 }
 
+// -- how to share it --------------------------------------------------------------------
+
+function Share({ v, act, busy }) {
+  const [making, setMaking] = useState(false);
+  const save = () => act(async () => {
+    setMaking(true);
+    try { downloadJson(recipeFileName(v.title), await api(`/virtual/${enc(v.id)}/cut`)); } finally { setMaking(false); }
+  }, 'Saved the cut file');
+  return (
+    <>
+      <span className="muted">
+        A cut file says which {nounOf(v)}s play, from where to where, and how they are joined. It holds no video.
+        Someone else can make the same movie from their own files: their FansCut finds the same places, whatever release they have.
+      </span>
+      <div className="row wrap">
+        <button type="button" className="btn btn-sm" disabled={busy || making} onClick={save}>{making ? 'Reading each cut' : 'Save as a cut file'}</button>
+        {making && <span className="muted" role="status">About a minute for a long show, the first time.</span>}
+      </div>
+    </>
+  );
+}
+
 // -- the page -------------------------------------------------------------------------
 
-function useVirtual(id) {
+export function useVirtual(id) {
   const q = useApi(`/virtual/${enc(id)}`);
-  usePoll(q.reload, 1500, q.data?.state === 'preparing');
+  const going = [q.data?.looking, q.data?.copying].some((job) => ['queued', 'running'].includes(job?.status));
+  usePoll(q.reload, q.data?.state === 'preparing' ? 1500 : 4000, going || q.data?.state === 'preparing');
   return q;
 }
 
@@ -264,7 +380,11 @@ export function VirtualPage() {
   const save = (body) => act(async () => { await put(id, body); await q.reload(); });
   const retry = () => act(async () => { await api(`/virtual/${enc(id)}/prepare`, { method: 'POST' }); await q.reload(); });
   const remove = () => act(async () => { await api(`/virtual/${enc(id)}`, { method: 'DELETE' }); nav('/virtual'); }, `Deleted ${v.title}`);
-  const todo = v.films.findIndex((f, i) => f.credits == null && f.on_disk && i < v.films.length - 1);
+  const fix = (films) => act(async () => { await api(`/virtual/${enc(id)}/copies`, { method: 'POST', body: { films } }); await q.reload(); });
+  const look = () => act(async () => { await api(`/virtual/${enc(id)}/points`, { method: 'POST' }); await q.reload(); });
+  const todo = v.series ? -1 : v.films.findIndex((f, i) => f.credits == null && f.on_disk && i < v.films.length - 1);
+  const converted = v.films.filter((f) => f.converted).length;
+  const open = v.series ? v.films.filter(isOpen).length : 0;
   return (
     <div className="page virt">
       <Crumbs items={[crumb.root, [v.title]]} />
@@ -272,26 +392,29 @@ export function VirtualPage() {
         <a className="pst virt-cover" href="#v-cover" aria-label="Change the cover"><img src={coverUrl(v)} alt="" /></a>
         <div>
           <h1>{v.title}</h1>
-          <span className="muted">{plural(v.films.length, 'film')} played as one movie, straight from their own files. Nothing is copied.</span>
+          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. {converted ? `${converted} of them from a converted copy.` : 'Nothing is copied.'}</span>
         </div>
         <PlexButton v={v} plex={plex} />
         {todo >= 0 && v.state !== 'blocked' && <Link className={plex.state?.ready ? 'btn' : 'btn btn-primary'} to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
+        {v.series && <Link className="btn" to={`/virtual/${enc(id)}/joins`}>Joins</Link>}
+        {v.series && <Link className={`btn${open && !plex.state?.ready ? ' btn-primary' : ''}`} to={`/virtual/${enc(id)}/points`}>{open ? 'Leave out openings and credits' : 'Starts and ends'}</Link>}
       </header>
       <Notice msg={msg || plex.msg} onClose={() => { clear(); plex.clear(); }} />
       <ErrorBox error={q.error} onRetry={q.reload} />
-      <Status v={v} onRetry={retry} busy={busy} />
+      <Status v={v} onRetry={retry} busy={busy} save={save} fix={fix} />
+      <Copying v={v} onFix={fix} busy={busy} />
+      <Looking v={v} onLook={look} busy={busy} />
       {v.warnings.length > 0 && (
         <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{v.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
 
-      <Section id="v-films" title="Films" count={v.films.length} end={<AddFilm v={v} save={save} busy={busy} />}>
-        <ol className="virt-films">
-          {v.films.map((f, i) => <FilmRow key={f.key} v={v} f={f} i={i} save={save} busy={busy} />)}
-        </ol>
+      <Section id="v-films" title={v.series ? 'Episodes' : 'Films'} count={v.films.length}
+        end={v.series ? <AddEpisode v={v} save={save} busy={busy} /> : <AddFilm v={v} save={save} busy={busy} />}>
+        <Films v={v} save={save} busy={busy} fix={fix} />
       </Section>
-      <Section id="v-between" title="Between films"><Options key={v.title} v={v} save={save} drawing={drawing} /></Section>
+      <Section id="v-between" title={`Between ${nounOf(v)}s`}><Options key={v.title} v={v} save={save} drawing={drawing} /></Section>
       <Section id="v-cover" title="Cover">
-        <span className="muted">Made from the films’ own posters. Plex shows a new one after Update in Plex, Jellyfin once it scans the library again.</span>
+        <span className="muted">Made from the {v.series ? 'show’s own poster' : 'films’ own posters'}. Plex shows a new one after Update in Plex, Jellyfin once it scans the library again.</span>
         <div className="row wrap">
           <Link className="btn btn-sm" to={`/virtual/${enc(id)}/cover`}>Design a poster</Link>
           <PictureButton disabled={busy} onPick={(file) => act(async () => { await api(`/virtual/${enc(id)}/cover`, { method: 'PUT', body: file }); await q.reload(); })} />
@@ -299,53 +422,90 @@ export function VirtualPage() {
         <Cover v={v} save={save} busy={busy} />
       </Section>
       {v.served && <Section id="v-watch" title="Watch it"><Watch v={v} plex={plex} /></Section>}
-      <div><ConfirmButton className="btn btn-danger" confirmText="Delete it? The films stay" disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
+      {v.served && <Section id="v-share" title="Share it"><Share v={v} act={act} busy={busy} /></Section>}
+      <div><ConfirmButton className="btn btn-danger" confirmText={`Delete it? The ${nounOf(v)}s stay`} disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
     </div>
   );
 }
 
-// -- picking where credits start ---------------------------------------------------------
+// -- picking where a film ends, or an episode starts ---------------------------------------
+
+export const stillUrl = (v, n) => `/api/virtual/${enc(v.id)}/films/${n}/frame`; // of the copy that plays
 
 // One still of a film. The server reads them from the file one by one, and says no when
 // too many are asked for at once: try again a few times before giving up.
-function Frame({ still, t, on, onPick, note }) {
+export function Still({ still, t }) {
   const [tries, setTries] = useState(0);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const again = () => { timer.current = setTimeout(() => setTries((n) => n + 1), 1500 * (tries + 1)); };
+  return tries > 3 ? <span className="pick-none">No picture</span>
+    : <img src={`${still}?t=${t}${tries ? `&try=${tries}` : ''}`} alt="" loading="lazy" onError={again} />;
+}
+
+function Frame({ still, t, on, onPick }) {
   return (
-    <button type="button" className="pick-frame" aria-pressed={on} aria-label={`${fmtTime(t)}${note ? `, ${note}` : ''}`} onClick={onPick}>
-      {tries > 3 ? <span className="pick-none">No picture</span>
-        : <img src={`${still}?t=${t}${tries ? `&try=${tries}` : ''}`} alt="" loading="lazy" onError={again} />}
+    <button type="button" className="pick-frame" aria-pressed={on} aria-label={fmtTime(t)} onClick={onPick}>
+      <Still still={still} t={t} />
       {fmtTime(t)}
     </button>
   );
 }
 
-function Picker({ v, film, n }) {
+const ROUGH = 'A player can only begin and stop at certain pictures, so it can be a few seconds more.';
+// What a picker is for: the field it saves, which frames it offers, and its words.
+const CREDITS = {
+  field: 'credits', step: COARSE, look: LOOK, before: COARSE, fine: 2, times: coarseTimes,
+  title: 'Where do the credits start?', label: 'Credits start', example: '2:31:43', whole: 'Play it in full',
+  far: 'Click the first frame with credits', farther: 'Look 15 minutes earlier', reach: 'up to the end of the film',
+  near: 'The half minute before it, every 2 seconds. Click the first frame where the credits show.',
+  empty: 'Until you pick a frame, the film plays its full credits.',
+  says: (t, v, film) => `The film stops at ${fmtTime(Math.min(t + v.credits_seconds, film.duration))}. Scenes after that, like one after the credits, are not shown.`,
+};
+const EPISODE = { step: 10, look: 240, before: 10, fine: 1 };
+const END = {
+  ...CREDITS, ...EPISODE,
+  title: 'Where does this episode end?', label: 'It ends at', example: '21:28',
+  far: 'Click the first frame after the story', farther: 'Look 4 minutes earlier', reach: 'up to the end of the episode',
+  near: 'The 10 seconds before it. Click the first frame that should not play.',
+  empty: 'Until you pick a frame, it plays its full credits.',
+  says: (t, v, film) => `The next episode follows at ${fmtTime(Math.min(t + v.credits_seconds, film.duration))}. ${ROUGH}`,
+};
+const START = {
+  ...END, field: 'start', times: startTimes,
+  title: 'Where does this episode start?', label: 'It starts at', example: '1:24', whole: 'Play it from its beginning',
+  far: 'Click the first frame of the story', farther: 'Look 4 minutes further', reach: 'from its beginning',
+  near: 'The 10 seconds before it. Click the first frame that should play.',
+  empty: 'Until you pick a frame, it plays from its beginning.',
+  says: (t) => `It starts at ${fmtTime(t)}, without what comes before. ${ROUGH}`,
+};
+
+function Picker({ v, film, n, side }) {
   const nav = useNavigate();
   const { act, msg, busy, clear } = useAct();
-  const [back, setBack] = useState(() => (film.credits != null ? Math.max(LOOK, Math.ceil((film.duration - film.credits) / LOOK) * LOOK) : LOOK));
-  const [near, setNear] = useState(film.credits);
-  const [at, setAt] = useState(film.credits);
-  const [text, setText] = useState(film.credits == null ? '' : fmtTime(film.credits, 1));
+  const had = film[side.field] || film.suggested?.[side.field] || null;
+  const from = had == null ? 0 : side.field === 'start' ? had : film.duration - had;
+  const [back, setBack] = useState(Math.max(1, Math.ceil(from / side.look)) * side.look);
+  const [near, setNear] = useState(had);
+  const [at, setAt] = useState(had);
+  const [text, setText] = useState(had == null ? '' : fmtTime(had, 1));
   const close = useRef(null);
-  const coarse = coarseTimes(film.duration, back);
+  const coarse = side.times(film.duration, back, side.step);
   const pick = (t) => { setAt(t); setText(fmtTime(t, 1)); };
   const look = (t) => {
     setNear(t);
     pick(t);
     requestAnimationFrame(() => close.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }));
   };
-  const still = `/api/virtual/${enc(v.id)}/films/${n}/frame`; // of the copy that plays
+  const still = stillUrl(v, n);
   const typed = parseTime(text);
   const good = typed != null && typed > 0 && typed < film.duration;
-  const next = v.films.findIndex((f, i) => i > n && i < v.films.length - 1 && f.credits == null && f.on_disk);
+  const next = v.series || side.field === 'start' ? -1 : v.films.findIndex((f, i) => i > n && i < v.films.length - 1 && f.credits == null && f.on_disk);
 
-  const save = (credits) => act(async () => {
+  const save = (value) => act(async () => {
     const now = await api(`/virtual/${enc(v.id)}`); // this page's copy may miss the last save
-    await put(v.id, { films: now.films.map((f) => choiceOf(f.key === film.key ? { ...f, credits } : f)) });
-    nav(next >= 0 ? `/virtual/${enc(v.id)}/credits/${next + 1}` : `/virtual/${enc(v.id)}`);
+    await put(v.id, { films: now.films.map((f) => choiceOf(f.id === film.id ? { ...f, [side.field]: value } : f)) });
+    nav(next >= 0 ? `/virtual/${enc(v.id)}/credits/${next + 1}` : `/virtual/${enc(v.id)}${v.series ? '/points' : ''}`);
     window.scrollTo(0, 0);
   });
   const nearest = near == null ? null : coarse.reduce((a, t) => (Math.abs(t - near) < Math.abs(a - near) ? t : a), coarse[0]);
@@ -353,9 +513,9 @@ function Picker({ v, film, n }) {
   return (
     <>
       <Notice msg={msg} onClose={clear} />
-      <Section id="p-far" title="Click the first frame with credits"
-        end={back < film.duration ? <button type="button" className="btn btn-sm" onClick={() => setBack((b) => b + LOOK)}>Look 15 minutes earlier</button> : null}>
-        <span className="muted">One frame every {COARSE} seconds, up to the end of the film.</span>
+      <Section id="p-far" title={side.far}
+        end={back < film.duration ? <button type="button" className="btn btn-sm" onClick={() => setBack((b) => b + side.look)}>{side.farther}</button> : null}>
+        <span className="muted">One frame every {side.step} seconds, {side.reach}.</span>
         <div className="pick-frames">
           {coarse.map((t) => <Frame key={t} still={still} t={t} on={t === nearest} onPick={() => look(t)} />)}
         </div>
@@ -363,22 +523,21 @@ function Picker({ v, film, n }) {
       {near != null && (
         <div ref={close} style={{ scrollMarginTop: 80 }}>
           <Section id="p-near" title="Now the exact one">
-            <span className="muted">The half minute before it, every 2 seconds. Click the first frame where the credits show.</span>
+            <span className="muted">{side.near}</span>
             <div className="pick-frames">
-              {fineTimes(near, film.duration).map((t) => <Frame key={t} still={still} t={t} on={t === at} onPick={() => pick(t)} />)}
+              {fineTimes(near, film.duration, side.before, side.fine).map((t) => <Frame key={t} still={still} t={t} on={t === at} onPick={() => pick(t)} />)}
             </div>
           </Section>
         </div>
       )}
       <div className="pick-save">
         <span className="muted">
-          {good ? `The film stops at ${fmtTime(Math.min(typed + v.credits_seconds, film.duration))}. Scenes after that, like one after the credits, are not shown.`
-            : 'Until you pick a frame, the film plays its full credits.'}
+          {good ? side.says(typed, v, film) : side.empty}
         </span>
-        <label className="lab" htmlFor="p-time">Credits start</label>
-        <input id="p-time" aria-label="Credits start" className="inp mono" value={text} placeholder="2:31:43" aria-invalid={Boolean(text) && !good}
+        <label className="lab" htmlFor="p-time">{side.label}</label>
+        <input id="p-time" aria-label={side.label} className="inp mono" value={text} placeholder={side.example} aria-invalid={Boolean(text) && !good}
           onChange={(e) => { setText(e.target.value); setAt(parseTime(e.target.value)); }} />
-        <button type="button" className="btn" disabled={busy} onClick={() => save(null)}>Play it in full</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => save(null)}>{side.whole}</button>
         <button type="button" className="btn btn-primary" disabled={busy || !good} onClick={() => save(typed)}>
           {next >= 0 ? 'Save, next film' : 'Save'}
         </button>
@@ -387,19 +546,23 @@ function Picker({ v, film, n }) {
   );
 }
 
-export function VirtualCredits() {
+export const VirtualCredits = () => <PickPage end />;
+export const VirtualStart = () => <PickPage />;
+
+function PickPage({ end = false }) {
   const { id, n } = useParams();
   const q = useApi(`/virtual/${enc(id)}`);
   const crumb = useCrumbRoot(HOME);
   const i = Number(n) - 1;
   const v = q.data;
   const film = v?.films[i];
-  usePageTitle(film ? `Credits of ${film.title}` : null);
+  const side = !end ? START : film?.episode ? END : CREDITS;
+  usePageTitle(film ? `${{ start: 'Start', credits: film.episode ? 'End' : 'Credits' }[side.field]} of ${film.title}` : null);
   if (!v) return <div className="page">{q.error ? <ErrorBox error={q.error} onRetry={q.reload} /> : <Loading />}</div>;
-  const crumbs = [crumb.root, [v.title, `/virtual/${enc(id)}`]];
-  const why = !film ? 'This movie has no such film any more.'
-    : i === v.films.length - 1 ? 'The last film always plays to its end, credits included.'
-      : !film.on_disk || !film.duration ? 'This film’s file can’t be read right now.' : null;
+  const crumbs = [crumb.root, [v.title, `/virtual/${enc(id)}`], ...(v.series ? [['Starts and ends', `/virtual/${enc(id)}/points`]] : [])];
+  const why = !film ? `This movie has no such ${nounOf(v)} any more.`
+    : end && i === v.films.length - 1 ? `The last ${nounOf(v)} always plays to its end, credits included.`
+      : !film.on_disk || !film.duration ? `This ${nounOf(v)}’s file can’t be read right now.` : null;
   if (why) {
     return (
       <div className="page virt">
@@ -413,11 +576,11 @@ export function VirtualCredits() {
       <Crumbs items={[...crumbs, [film.title]]} />
       <header className="virt-head">
         <div>
-          <h1>Where do the credits start?</h1>
-          <span className="muted">{film.title} · film {i + 1} of {v.films.length}</span>
+          <h1>{film.episode ? side.title : side.title.replace('episode', 'film')}</h1>
+          <span className="muted">{film.title} · {nounOf(v)} {i + 1} of {v.films.length}</span>
         </div>
       </header>
-      <Picker key={film.key} v={v} film={film} n={i} />
+      <Picker key={`${film.id} ${side.field}`} v={v} film={film} n={i} side={side} />
     </div>
   );
 }

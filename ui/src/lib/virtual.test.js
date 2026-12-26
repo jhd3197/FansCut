@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, coarseTimes, copyLabels, coverUrl, endLine, fileUrl, fineTimes, fmtBytes, mountCommand, moved, plexStep, reasons, setGroups, wingetCommand } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, nudged, placeOf, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -17,6 +17,58 @@ describe('frames to pick from', () => {
     expect(t).toContain(9114.2);
     expect(t[t.length - 1]).toBe(9116.2);
     expect(fineTimes(10, 20)[0]).toBe(0);
+  });
+});
+
+describe('ready-made cuts', () => {
+  it('say how much of them is here', () => {
+    expect(haveOf({ have: 61, count: 61, episodes: true })).toBe('All 61 episodes');
+    expect(haveOf({ have: 2, count: 3, episodes: false })).toBe('2 of 3 films');
+    expect(leftOut(['A', 'B'])).toBe('Not in your library, so left out: A, B');
+    expect(leftOut(['A', 'B', 'C', 'D', 'E'], 2)).toBe('Not in your library, so left out: A, B and 3 more');
+  });
+});
+
+describe('joins', () => {
+  const films = [
+    { id: 'a', credits: 1288, duration: 1400 },
+    { id: 'b', start: 80, credits: 1290, duration: 1400, joined: { mode: 'blend', at: 1287.4, end: 1287.4, begin: 81.25 } },
+    { id: 'c', start: 90, duration: 1400, joined: { mode: 'straight', at: 2500 } },
+    { id: 'd', duration: 1400 },
+  ];
+
+  it('says what each one does, and all of them in a line', () => {
+    expect(joinText(films[1])).toBe('Blends at 21:27 of the movie');
+    expect(joinText(films[2])).toBe('Follows straight on at 41:40 of the movie');
+    expect(joinText(films[3])).toBe('Not made yet');
+    expect(joinLine(films)).toBe('1 blend, 1 follows as it is.');
+    expect(joinLine([films[0], films[1], films[1]])).toBe('2 blends.');
+    expect(joinLine([films[0], films[3]])).toBe('They are made when the movie is prepared.');
+  });
+
+  it('moves a point from where the scenes really change', () => {
+    expect(nudged(films, 1, 'credits', -1)[0].credits).toBe(1286.4);
+    expect(nudged(films, 1, 'credits', -1, 15)[0].credits).toBe(1271.4);
+    expect(nudged(films, 1, 'start', 1)[1].start).toBe(82.25);
+    expect(nudged(films, 2, 'start', -1)[2].start).toBe(89); // no clip: from the saved point
+    expect(nudged(films, 2, 'start', -200)[2].start).toBe(0.1);
+    // being made again: from what was saved the last time, not from the old clip
+    const saved = films.map((f, i) => (i === 0 ? { ...f, credits: 1290.5 } : f.joined ? { ...f, joined: { ...f.joined, old: true } } : f));
+    expect(nudged(saved, 1, 'credits', 1)[0].credits).toBe(1291.5);
+    expect(nudged(films, 2, 'credits', 500)[1].credits).toBe(1399.9);
+  });
+
+  it('is saved with its film', () => {
+    expect(choiceOf({ key: 'k', episode: 'S01E02', join: 'cut' })).toMatchObject({ episode: 'S01E02', join: 'cut' });
+    expect(choiceOf({ key: 'k', join: '', start: 4 })).toEqual({ key: 'k', credits: null, file: '', start: 4 });
+  });
+});
+
+describe('fixable', () => {
+  it('names the films a copy can be made of, and the room for all', () => {
+    const f = (id, fix) => ({ id, fix });
+    expect(fixable([f('a', null), f('b', { size: 300, why: '' }), f('c', { size: null, why: 'HDR' }), f('d', { size: 20 })])).toEqual([['b', 'd'], 320]);
+    expect(fixable([f('a', null), { id: 'x' }])).toEqual([[], 0]);
   });
 });
 
@@ -106,5 +158,56 @@ describe('series in the library', () => {
   it('gives a cover an address that changes with it', () => {
     expect(coverUrl({ id: 'v1', cover_v: 'abc' })).toBe('/api/virtual/v1/cover?v=abc');
     expect(coverUrl({ id: 'v1', cover_v: 'abc' }, 'film:a b')).toBe('/api/virtual/v1/cover?v=abc&style=film%3Aa%20b');
+  });
+});
+
+describe('a show as one movie', () => {
+  const ep = (episode, more = {}) => ({ key: 'folder:Harbor Lights', episode, season: Number(episode.slice(1, 3)), start: null, credits: null, ...more });
+  const hint = { start: 84, credits: 1288.9, look: '' };
+
+  it('offers finer frames, from its beginning or up to its end', () => {
+    expect(startTimes(1300, 240, 10)).toHaveLength(24);
+    expect(startTimes(25, 240, 10)).toEqual([0, 10, 20]);
+    expect(coarseTimes(1300, 240, 10)[0]).toBe(1060);
+    expect(fineTimes(84, 1300, 10, 1)).toEqual([74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85]);
+  });
+
+  it('says how an episode plays', () => {
+    expect(episodeLine(ep('S01E01', { credits: 1288.9 }), true, false, 0)).toBe('Plays from its beginning · stops at 21:28');
+    expect(episodeLine(ep('S01E02', { start: 84, credits: 1288.9 }), false, false, 5)).toBe('Starts at 1:24 · stops at 21:33');
+    expect(episodeLine(ep('S01E02'), false, false, 0)).toBe('Plays its opening · and its full credits');
+    expect(episodeLine(ep('S01E03', { start: 84 }), false, true, 0)).toBe('Starts at 1:24 · to its end');
+  });
+
+  it('fills in only what is empty, and saves nothing else of an entry', () => {
+    const mine = ep('S01E02', { start: 90, suggested: hint, title: 'x', id: 'y' });
+    expect(isOpen(mine)).toBe(true);
+    expect(choiceOf(withSuggested(mine))).toEqual({ key: 'folder:Harbor Lights', episode: 'S01E02', start: 90, credits: 1288.9, file: '' });
+    expect(isOpen(withSuggested(mine))).toBe(false);
+    expect(isOpen(ep('S01E02', { suggested: null }))).toBe(false);
+    expect(choiceOf({ key: 'radarr:1', credits: 0, title: 'x' })).toEqual({ key: 'radarr:1', credits: 0, file: '' });
+  });
+
+  it('asks to check an odd one until it has points of its own', () => {
+    const odd = { ...hint, look: 'No opening found.' };
+    expect(toCheck(ep('S01E02', { suggested: odd }))).toBe(true);
+    expect(toCheck(ep('S01E02', { suggested: odd, start: 84, credits: 1288.9 }))).toBe(true);
+    expect(toCheck(ep('S01E02', { suggested: odd, start: 97 }))).toBe(false);
+    expect(toCheck(ep('S01E02', { suggested: hint }))).toBe(false);
+    expect(toCheck(ep('S01E02', { moved: true, suggested: null }))).toBe(true);
+  });
+
+  it('says a note that most episodes have only once', () => {
+    const notes = [0, 1, 2, 3].map((film) => ({ film, text: 'edge' })).concat({ film: 2, text: 'early' });
+    expect(sharedNotes(notes, 6)).toEqual([['edge', 4]]);
+    expect(sharedNotes(notes, 20)).toEqual([]);
+  });
+
+  it('groups by season and puts an added episode where it belongs', () => {
+    const films = ['S01E01', 'S01E03', 'S02E01'].map((e) => ep(e));
+    expect(bySeason(films).map(([s, list]) => [s, list.map(([, i]) => i)])).toEqual([[1, [0, 1]], [2, [2]]]);
+    expect(placeOf(films, 'S01E02')).toBe(1);
+    expect(placeOf(films, 'S00E01')).toBe(3);
+    expect(placeOf([...films, ep('S00E02')], 'S02E02')).toBe(3);
   });
 });

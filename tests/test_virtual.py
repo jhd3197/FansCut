@@ -43,9 +43,11 @@ def film(path: Path, *, seconds: float = 8, tone: int = 440, video=(*X264, "-bf"
     return path
 
 
-def part(path: Path, stop: float | None = None, chapter: str = "") -> mkv.Part:
+def part(path: Path, stop: float | None = None, chapter: str = "", start: float = 0) -> mkv.Part:
     head = mkv.read_head(str(path))
-    return mkv.Part(head, mkv.read_index(head), stop, chapter)
+    index = mkv.read_index(head)
+    return mkv.Part(head, index, stop, chapter,
+                    start=mkv.start_point(head, index, start) if start else 0)
 
 
 def write(layout: mkv.Layout, out: Path) -> Path:
@@ -77,12 +79,14 @@ def area(f: Film):
     return picture_area("ffmpeg", f.head)
 
 
-def fit_part(path: Path, fit: Fit, stop: float | None = None, chapter: str = "") -> mkv.Part:
+def fit_part(path: Path, fit: Fit, stop: float | None = None, chapter: str = "",
+             start: float = 0) -> mkv.Part:
     head = mkv.read_head(str(path))
     index = mkv.read_index(head)
     blocks = {n: mkv.Blocks.load(b.dump()) for n, b in
               mkv.read_blocks(head, index, fit.scan).items()}
-    return fitted_part(head, index, fit, blocks, stop, chapter)
+    return fitted_part(head, index, fit, blocks, stop, chapter,
+                       mkv.start_point(head, index, start) if start else 0)
 
 
 def as_film(path: Path, title="A film") -> Film:
@@ -198,6 +202,97 @@ def test_files_that_cannot_be_read_say_why(tmp_path):
         mkv.read_head(str(junk))
 
 
+# -- starting in the middle ------------------------------------------------------------
+def first_frame(p: mkv.Part) -> int:
+    """Which frame of its 23.976 film a part starts with: sound can come a little earlier."""
+    ms = next(p.index.keys[c[0]][0][0] for c in p.index.clusters if c[1] >= p.start)
+    assert 0 <= ms - p.start < 300
+    return round(ms * 24 / 1001)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("video, other, pix", [
+    ((*X264, "-bf", "2"), None, "yuv420p"),
+    ((*X264, "-bf", "2"), (*X264, "-refs", "4", "-x264-params", "aud=1"), "yuv420p"),
+    # x265's own default: every keyframe but the first has frames that lean on earlier ones
+    ((*X265[:-1], "log-level=error:open-gop=1:bframes=3:b-adapt=0"), None, "yuv420p10le"),
+    ((*X265[:-1], "log-level=error:open-gop=1:bframes=3:b-adapt=0"),
+     (*X265[:-1], "log-level=error:ctu=32:aud=1"), "yuv420p10le"),
+], ids=["h264", "h264-other-settings", "hevc-open", "hevc-open-other-settings"])
+def test_a_film_can_start_in_the_middle(tmp_path, video, other, pix):
+    one = film(tmp_path / "one.mkv", video=video, pix=pix)
+    two = film(tmp_path / "two.mkv", video=other or video, pix=pix, tone=700)
+    a, b = part(one, 5000, "One", start=2600), part(two, None, "Two", start=4400)
+    assert 1500 < a.start <= 2600 and 3300 < b.start <= 4400  # a keyframe a second
+    layout = mkv.Layout([a, b])
+    out = write(layout, tmp_path / "joined.mkv")
+    first, second, got = frames(one), frames(two), frames(out)
+    tail = second[first_frame(b):]
+    assert got[-len(tail):] == tail
+    n = len(got) - len(tail)
+    assert got[:n] == first[first_frame(a):first_frame(a) + n] and 48 <= n < 24 * 4.5
+    assert layout.duration == pytest.approx(
+        layout.starts[1] + b.head.duration - b.start, abs=1)
+    assert probe(CFG, str(out))["duration"] == pytest.approx(layout.duration / 1000)
+    # the sound starts with the picture, and nothing of what was skipped is left
+    sound = packets(two, "0:a:0")
+    kept = packets(out, "0:a:0")
+    step = b.head.duration / len(sound)
+    at = round(b.start / step)
+    assert any(kept[-len(sound) + k:] == sound[k:] for k in range(at - 3, at + 4))
+    frames(out, "0:a:0")
+    # the seek index counts from the new start
+    at = layout.starts[1] / 1000 + 2
+    assert frames(out, "0:v", "-ss", f"{at:.3f}")[-24:] == second[-24:]
+
+
+@needs_ffmpeg
+def test_a_start_steps_back_to_a_picture_that_needs_no_other(tmp_path):
+    """x264 with open groups: only the first picture stands alone."""
+    open_ = film(tmp_path / "open.mkv", video=(*X264, "-bf", "2", "-x264-params", "open-gop=1"))
+    head = mkv.read_head(str(open_))
+    index = mkv.read_index(head)
+    assert len(index.keys) > 5 and mkv.start_point(head, index, 5000) == 0
+    closed = part(film(tmp_path / "closed.mkv"), start=900)
+    assert closed.start == 0  # the next one would be past the wanted point
+
+
+@needs_ffmpeg
+def test_a_start_keeps_moved_and_doubled_tracks_right(tmp_path):
+    usual = film(tmp_path / "usual.mkv")
+    only = film(tmp_path / "only.mkv", tone=1300, audio=("ac3",), langs=("eng",),
+                extra=("-vf", "pad=160:184:0:32:black"))
+    r = check([as_film(only, "Only"), as_film(usual), as_film(usual)], False, area)
+    assert r.problems == [] and r.fits[0].echoes and r.fits[0].moves and r.fits[0].trim
+    p = fit_part(only, r.fits[0], 6000, "Only", start=3200)
+    assert p.start > 2000
+    layout = mkv.Layout([part(usual, 3000), p, part(usual)])
+    out = write(layout, tmp_path / "joined.mkv")
+    english, spanish = packets(out, "0:a:0"), packets(out, "0:a:1")
+    sound = packets(only, "0:a:0")
+    whole = packets(usual, "0:a:0")
+    n = len([x for x in english if x in set(sound)])
+    middle = english[-len(whole) - n:-len(whole)]
+    at = round(p.start / 32)  # an AC3 packet is 32 ms; a steady tone's packets repeat
+    assert n > 80 and any(middle == sound[k:k + n] for k in range(at - 3, at + 4))
+    assert spanish[-len(whole) - n:-len(whole)] == middle  # the same sound on both tracks
+    frames(out, "0:a:1")
+    whole = frames(usual)
+    got = frames(out)
+    assert got[-len(whole):] == whole and whole[:48] == got[:48]
+
+
+@needs_ffmpeg
+def test_parts_can_follow_without_a_gap(tmp_path):
+    one = film(tmp_path / "one.mkv")
+    a, b = part(one, 3000), part(one, None, start=3000)
+    usual = mkv.Layout([a, b])
+    a.gap = 0
+    layout = mkv.Layout([a, b])
+    assert usual.starts[1] - layout.starts[1] == mkv.GAP_MS
+    assert usual.duration - layout.duration == mkv.GAP_MS
+
+
 # -- what can be joined ----------------------------------------------------------------
 @needs_ffmpeg
 def test_the_odd_film_out_is_named(tmp_path):
@@ -206,10 +301,10 @@ def test_the_odd_film_out_is_named(tmp_path):
     r = check([as_film(big), as_film(a), as_film(b)], True)
     assert r.problems == [{"film": 0, "text": "it has a 320x240 picture; "
                                               "the others have a 160x120 picture"}]
-    other = film(tmp_path / "aac.mkv", audio=("aac", "ac3"))
-    r = check([as_film(a), as_film(b), as_film(other)], True)
-    assert r.problems == [{"film": 2, "text": "track 2 is AAC stereo audio; "
-                                              "in the others it is AC3 stereo audio"}]
+    flac, vorbis = (film(tmp_path / f"{x}.mkv", audio=(x, "ac3")) for x in ("flac", "libvorbis"))
+    r = check([as_film(flac), as_film(flac), as_film(vorbis)], False)
+    assert r.problems == [{"film": 2, "text": "track 2 is Vorbis stereo audio; "
+                                              "in the others it is FLAC stereo audio"}]
     hevc = film(tmp_path / "hevc.mkv", video=X265)
     r = check([as_film(a), as_film(b), as_film(hevc)], False)
     assert [p["film"] for p in r.problems] == [2] and "HEVC" in r.problems[0]["text"]
@@ -234,6 +329,55 @@ def test_language_changes_and_missing_tracks_are_warnings(tmp_path):
 
 
 # -- making a film fit ------------------------------------------------------------------
+HDR10 = (*X265[:-1], "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc")
+
+
+def with_dolby(path: Path, profile: int, without: int) -> Path:
+    """The film again, labelled as Dolby Vision the way mkvmerge does it. `without`: what its
+    picture is without that data (1 or 6 = HDR10, 0 = nothing to be shown)."""
+    p = part(path)
+    settings = bytes((1, 0, profile << 1, 6 << 3 | 0b101, without << 4)).ljust(24, b"\0")
+    label = mkv.master(0x41E4, mkv.master(0x41E7, b"dvcC" if profile < 8 else b"dvvC")
+                       + mkv.master(0x41ED, settings))
+    entry = next(d for _, d, _ in mkv.children(p.head.video.raw))
+    p.head.tracks = [replace(t, raw=mkv.master(0xAE, entry + label)) if t is p.head.video else t
+                     for t in p.head.tracks]
+    return write(mkv.Layout([p]), path.with_name(f"dolby-{profile}-{path.name}"))
+
+
+def hdr(path: Path) -> str:
+    return probe(CFG, str(path))["video"]["hdr"]
+
+
+@needs_ffmpeg
+def test_films_with_and_without_dolby_vision_play_in_hdr10(tmp_path):
+    kw = {"video": HDR10, "pix": "yuv420p10le"}
+    plain = film(tmp_path / "plain.mkv", **kw)
+    other = film(tmp_path / "other.mkv", tone=700, **kw)
+    web, disc, only = with_dolby(other, 8, 1), with_dolby(other, 7, 6), with_dolby(other, 5, 0)
+    assert [hdr(x) for x in (plain, web, disc)] == ["HDR10", "DV+HDR10", "DV+HDR10"]
+
+    def joined(*paths: Path) -> Path:
+        return write(mkv.Layout([part(x, chapter=x.stem) for x in paths]), tmp_path / "out.mkv")
+    said = ("Its Dolby Vision is left out, because not every film has the same. "
+            "It plays in HDR10, like the others.")
+    r = check([as_film(web), as_film(disc), as_film(plain)], False)
+    assert r.problems == [] and r.notes == [{"film": 0, "text": said}, {"film": 1, "text": said}]
+    out = joined(web, disc, plain)
+    assert hdr(out) == "HDR10"
+    assert frames(out) == frames(other) * 2 + frames(plain)
+    # two kinds are not the same thing either
+    assert len(check([as_film(web), as_film(disc)], False).notes) == 2
+    assert hdr(joined(web, disc)) == "HDR10"
+    # the same in all of them stays
+    r = check([as_film(web), as_film(web)], False)
+    assert r.problems == [] and r.notes == [] and hdr(joined(web, web)) == "DV+HDR10"
+    # one that has no HDR10 picture fits its own kind only
+    r = check([as_film(only), as_film(web), as_film(plain)], False)
+    assert r.problems == [{"film": 0, "text": "it has only Dolby Vision; the others have HDR10"}]
+    assert check([as_film(only), as_film(only)], False).problems == []
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("codec, pix, extra", [
     (X264, "yuv420p", ()),

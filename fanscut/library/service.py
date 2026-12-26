@@ -359,6 +359,21 @@ def _title_key(title: str, year: int | None) -> tuple[str, int | None]:
     return ("".join(ch for ch in title.lower() if ch.isalnum()), year)
 
 
+def same_show(shows: list[Series], about: dict[str, Any]) -> Series | None:
+    """The show a cut file is about ({title, year?, tvdb_id?}), or None. Sources write one
+    title in many ways ("Harbor: Lights", "Harbor - Lights"), and two shows can share it."""
+    tvdb, year = about.get("tvdb_id"), about.get("year")
+    if tvdb and (known := next((s for s in shows if s.tvdb_id == tvdb), None)):
+        return known
+    name = _title_key(about.get("title") or "", None)
+    found = [s for s in shows if not (tvdb and s.tvdb_id) and any(
+        _title_key(t, None) == name for t in (s.title, *s.alt_titles))]
+    if year:  # sources can be a year apart about the same show
+        found = [s for s in found if not s.year or abs(s.year - year) <= 1]
+        found.sort(key=lambda s: abs(s.year - year) if s.year else 2)
+    return found[0] if found and name[0] else None
+
+
 def _has_specials(s: dict[str, Any]) -> int:
     return int(any(x.get("seasonNumber") == 0 for x in s.get("seasons") or []))
 

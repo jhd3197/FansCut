@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
-CHECK_VERSION = 1  # raise when the checks change: every set is looked at again
+CHECK_VERSION = 2  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
 
@@ -83,15 +83,21 @@ class Set:
         return [self.owned[i] for i in sorted(self.owned)]
 
 
-def find(movies: list[Movie]) -> list[Set]:
-    """Every series with at least two films on disk, each group of films once."""
-    here = [m for m in movies if m.file]
+def by_tmdb(movies: list[Movie]) -> dict[int, Movie]:
+    """The films on disk by their TMDB id: of two copies the one that can be joined."""
     by_id: dict[int, Movie] = {}
+    here = [m for m in movies if m.file]
     for m in sorted(here, key=lambda m: (not (m.file or "").lower().endswith(".mkv"),
                                          browse._copy_rank(m))):
         tmdb = tmdb_of(m)
         if tmdb:
             by_id.setdefault(tmdb, m)
+    return by_id
+
+
+def find(movies: list[Movie]) -> list[Set]:
+    """Every series with at least two films on disk, each group of films once."""
+    by_id = by_tmdb(movies)
     found: list[Set] = []
     for s in known_series():
         owned = {i: by_id[t] for i, (t, _, _) in enumerate(s.films) if t in by_id}
