@@ -1,5 +1,6 @@
 """A virtual movie as a cut file, made again from someone else's copies of the episodes."""
 
+import json
 import subprocess
 import wave
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from fanscut.server import create_app
 from fanscut.timeline import recipe
-from fanscut.virtual import sharing
+from fanscut.virtual import finder, sharing
 from tests.conftest import needs_ffmpeg
 from tests.test_virtual_show import path_of, view
 
@@ -203,6 +204,45 @@ def test_films_are_named_by_their_tmdb_id():
     entry.tmdb = None
     with pytest.raises(Exception, match="TMDB"):
         sharing.to_cut("Both", {"title": "Both"}, [entry])
+
+
+def test_films_in_a_plain_folder_are_known_by_title_and_year(cfg, tmp_path, monkeypatch):
+    """A folder gives no TMDB ids: they come from the list of film series."""
+    monkeypatch.setattr(finder, "_titles", lambda: {
+        "tide pool": [(2001, 862)], "tide pool two": [(2004, 863)]})
+    for n, name in enumerate(("Tide Pool (2001)", "Tide Pool Two (2004)")):
+        episode(tmp_path / "films" / name / f"{name}.mkv", n + 1)
+    other = tmp_path / "films" / "Tide Pool (2001) [Copy]" / "Tide Pool (2001) [Copy].mp4"
+    other.parent.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-i",
+                    str(tmp_path / "films" / "Tide Pool (2001)" / "Tide Pool (2001).mkv"),
+                    "-c", "copy", str(other)], check=True)
+    cfg.library.movies.path = str(tmp_path / "films")
+    with client_of(cfg, tmp_path / "no shows", tmp_path / "a") as a:
+        a.core = a.app.state.core
+        keys = [m.key for m in a.core.library.list_movies(merged=False)[0]
+                if (m.file or "").endswith(".mkv")]
+        r = a.post("/api/virtual", json={"title": "The pool", "movies": sorted(keys)})
+        assert r.status_code == 201, (keys, r.text)
+        v = view(a, r.json())
+        assert [f["tmdb"] for f in v["films"]] == [862, 863]
+        films = [{"key": f["key"], "credits": c} for f, c in zip(v["films"], (30, None),
+                                                                 strict=True)]
+        r = a.put(f"/api/virtual/{v['id']}", json={"films": films, "credits_seconds": 0})
+        assert r.status_code == 200, r.text
+        # one that was made before the ids were looked up
+        old = a.core.virtual._row(v["id"])["doc"]
+        a.core.db.execute("UPDATE virtuals SET doc = ? WHERE id = ?", (json.dumps(
+            old | {"films": [f | {"tmdb": None} for f in old["films"]]}), v["id"]))
+        cut = a.get(f"/api/virtual/{v['id']}/cut")
+        assert cut.status_code == 200, cut.text
+        assert sorted(cut.json()["sources"]) == ["M862", "M863"]
+        r = a.post("/api/virtual/from-cut", json={"cut": cut.json()})
+        assert r.status_code == 201, r.text
+        again = view(a, r.json())
+        assert r.json()["missing"] == [] and again["state"] == "ready"
+        assert [f["key"] for f in again["films"]] == [f["key"] for f in v["films"]]  # the MKVs
+        assert [f["credits"] for f in again["films"]] == [30, None]
 
 
 def test_a_join_is_a_plain_cut_when_a_cut_file_is_built():

@@ -35,11 +35,12 @@ from ..art import art_ref
 from ..categories.lists import scene_for
 from ..library import known, scan
 from ..library.check import TEMP_NAME
+from ..models import Movie
 from ..render import ffmpeg
 from ..render.plan import safe_name
 from ..schema import dumps
 from ..timeline import anchors, recipe
-from . import cards, covers, drawings, joins, mkv, points, sharing
+from . import cards, covers, drawings, finder, joins, mkv, points, sharing
 from . import copies as converting
 from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
@@ -213,8 +214,8 @@ class VirtualService:
             name = f.get("file") or ""
             if name and name not in [_name(p) for p in self.copies(m, library.values())]:
                 raise NotFoundError(f"{m.title} has no file called {name!r}")
-            row = {"key": m.key, "title": m.title, "year": m.year, "tmdb": m.tmdb_id,
-                   "credits": at, "file": name}
+            row = {"key": m.key, "title": m.title, "year": m.year, "credits": at, "file": name,
+                   "tmdb": m.tmdb_id if isinstance(m, EpisodeFile) else finder.tmdb_of(m)}
             if start is not None:
                 row["start"] = start
             if isinstance(m, EpisodeFile):
@@ -720,7 +721,8 @@ class VirtualService:
                 else f["credits"] + doc["credits_seconds"]
             entries.append(sharing.Entry(
                 f["title"], path, length, f.get("start") if stays else None, end,
-                _join(doc, i) if i else joins.STRAIGHT, f.get("episode", ""), f.get("tmdb")))
+                _join(doc, i) if i else joins.STRAIGHT, f.get("episode", ""),
+                f.get("tmdb") or (finder.tmdb_of(m) if isinstance(m, Movie) else None)))
         about: dict[str, Any] = {"title": row["title"]}
         if doc.get("series"):
             show = self.core.library.get_series(doc["series"])
@@ -743,9 +745,8 @@ class VirtualService:
             series = series or self.core._timeline_key(cut)
             library |= self._show(series)
         if len(shows) < len(segments):
-            for movie in self.core.library.list_movies(merged=False)[0]:
-                if movie.file and movie.tmdb_id:
-                    library.setdefault(f"M{movie.tmdb_id}", movie)
+            films_here = self.core.library.list_movies(merged=False)[0]
+            library |= {f"M{tmdb}": m for tmdb, m in finder.by_tmdb(films_here).items()}
         films, missing = [], []
         for seg in segments:
             about = sources[seg["src"]]
