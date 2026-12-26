@@ -20,6 +20,10 @@ and a box set in Jellyfin, with a poster, and updated every night. Make your own
 too. FansCut never touches a collection it did not make. See
 `docs/categories.md`.
 
+FansCut now needs Marcarr 0.3.7, which finds camera cuts in dark scenes, no
+longer tags light through a window as snow, and tags the rest of a scene when an
+older tag covers only part of it.
+
 ## 0.1.6
 
 Season cuts now use the same episode numbering as the episode table. Series
