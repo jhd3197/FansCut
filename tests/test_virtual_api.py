@@ -141,12 +141,27 @@ def test_a_film_that_does_not_fit_is_named_and_can_be_left_out(client, library):
 def test_other_containers_are_refused_by_name(client, library):
     d = library / NAMES[0]
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "film.mkv"), "-map", "0:v",
-                    "-c", "copy", str(d / "film.mp4")], check=True)
+                    "-bsf:v", "h264_mp4toannexb", "-c", "copy", str(d / "film.avi")], check=True)
     (d / "film.mkv").unlink()
     client.post("/api/library/refresh")
     v = make(client)
-    assert v["problems"] == [{"film": 0, "text": "its file is MP4: only MKV films can be "
+    assert v["problems"] == [{"film": 0, "text": "its file is AVI: only MKV and MP4 films can be "
                                                  "joined so far"}]
+
+
+def test_an_mp4_plays_among_mkvs(client, library):
+    d = library / NAMES[1]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "film.mkv"), "-map", "0",
+                    "-c", "copy", "-c:s", "mov_text", str(d / "film.mp4")], check=True)
+    want = frames(d / "film.mkv")
+    (d / "film.mkv").unlink()
+    client.post("/api/library/refresh")
+    v = make(client)
+    assert v["state"] == "ready" and v["problems"] == []
+    out = library.parent / "joined.mkv"
+    out.write_bytes(client.get(f"/api/virtual/drive/{v['file']}").content)
+    got = frames(out)
+    assert any(got[k:k + len(want)] == want for k in range(len(got) - len(want) + 1))
 
 
 def test_a_replaced_film_is_noticed(client, library, monkeypatch):
@@ -359,13 +374,13 @@ def test_series_in_the_library_are_found_and_checked(client, library, series, mo
 def test_every_reason_is_named_when_no_two_films_fit(client, library, series):
     d = library / NAMES[0]
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "film.mkv"), "-map", "0:v",
-                    "-c", "copy", str(d / "film.mp4")], check=True)
+                    "-bsf:v", "h264_mp4toannexb", "-c", "copy", str(d / "film.avi")], check=True)
     (d / "film.mkv").unlink()
     film(library / NAMES[2] / "film.mkv", size="320x240")
     client.post("/api/library/refresh")
     [s] = look(client)
     assert s["state"] == "blocked" and s["fits"] == []
-    assert "MP4" in s["problems"][0]["text"] and s["problems"][0]["film"] == 0
+    assert "AVI" in s["problems"][0]["text"] and s["problems"][0]["film"] == 0
     assert any("picture" in p["text"] and p["film"] in (1, 2) for p in s["problems"][1:])
 
 

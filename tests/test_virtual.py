@@ -179,15 +179,15 @@ def test_a_film_that_shrank_stops_the_read(tmp_path):
 
 @needs_ffmpeg
 def test_files_that_cannot_be_read_say_why(tmp_path):
-    mp4 = tmp_path / "film.mp4"
+    avi = tmp_path / "film.avi"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "testsrc2=size=64x48:duration=1", *X264, str(mp4)], check=True)
-    assert not mkv.is_mkv(str(mp4))
+                    "testsrc2=size=64x48:duration=1", *X264, "-bf", "0", str(avi)], check=True)
+    assert not mkv.joinable(str(avi))
     with pytest.raises(mkv.MkvError, match="not an MKV"):
-        mkv.read_head(str(mp4))
+        mkv.read_head(str(avi))
     # written to a pipe: no sizes and no seek index, like a live recording
     live = tmp_path / "live.mkv"
-    live.write_bytes(subprocess.run(["ffmpeg", "-v", "error", "-i", str(mp4), "-c", "copy",
+    live.write_bytes(subprocess.run(["ffmpeg", "-v", "error", "-i", str(avi), "-c", "copy",
                                      "-f", "matroska", "-"], capture_output=True, check=True).stdout)
     with pytest.raises(mkv.MkvError, match="mkvmerge"):
         mkv.read_index(mkv.read_head(str(live)))
@@ -301,10 +301,10 @@ def test_the_odd_film_out_is_named(tmp_path):
     r = check([as_film(big), as_film(a), as_film(b)], True)
     assert r.problems == [{"film": 0, "text": "it has a 320x240 picture; "
                                               "the others have a 160x120 picture"}]
-    other = film(tmp_path / "aac.mkv", audio=("aac", "ac3"))
-    r = check([as_film(a), as_film(b), as_film(other)], True)
-    assert r.problems == [{"film": 2, "text": "track 2 is AAC stereo audio; "
-                                              "in the others it is AC3 stereo audio"}]
+    flac, vorbis = (film(tmp_path / f"{x}.mkv", audio=(x, "ac3")) for x in ("flac", "libvorbis"))
+    r = check([as_film(flac), as_film(flac), as_film(vorbis)], False)
+    assert r.problems == [{"film": 2, "text": "track 2 is Vorbis stereo audio; "
+                                              "in the others it is FLAC stereo audio"}]
     hevc = film(tmp_path / "hevc.mkv", video=X265)
     r = check([as_film(a), as_film(b), as_film(hevc)], False)
     assert [p["film"] for p in r.problems] == [2] and "HEVC" in r.problems[0]["text"]
@@ -329,6 +329,55 @@ def test_language_changes_and_missing_tracks_are_warnings(tmp_path):
 
 
 # -- making a film fit ------------------------------------------------------------------
+HDR10 = (*X265[:-1], "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc")
+
+
+def with_dolby(path: Path, profile: int, without: int) -> Path:
+    """The film again, labelled as Dolby Vision the way mkvmerge does it. `without`: what its
+    picture is without that data (1 or 6 = HDR10, 0 = nothing to be shown)."""
+    p = part(path)
+    settings = bytes((1, 0, profile << 1, 6 << 3 | 0b101, without << 4)).ljust(24, b"\0")
+    label = mkv.master(0x41E4, mkv.master(0x41E7, b"dvcC" if profile < 8 else b"dvvC")
+                       + mkv.master(0x41ED, settings))
+    entry = next(d for _, d, _ in mkv.children(p.head.video.raw))
+    p.head.tracks = [replace(t, raw=mkv.master(0xAE, entry + label)) if t is p.head.video else t
+                     for t in p.head.tracks]
+    return write(mkv.Layout([p]), path.with_name(f"dolby-{profile}-{path.name}"))
+
+
+def hdr(path: Path) -> str:
+    return probe(CFG, str(path))["video"]["hdr"]
+
+
+@needs_ffmpeg
+def test_films_with_and_without_dolby_vision_play_in_hdr10(tmp_path):
+    kw = {"video": HDR10, "pix": "yuv420p10le"}
+    plain = film(tmp_path / "plain.mkv", **kw)
+    other = film(tmp_path / "other.mkv", tone=700, **kw)
+    web, disc, only = with_dolby(other, 8, 1), with_dolby(other, 7, 6), with_dolby(other, 5, 0)
+    assert [hdr(x) for x in (plain, web, disc)] == ["HDR10", "DV+HDR10", "DV+HDR10"]
+
+    def joined(*paths: Path) -> Path:
+        return write(mkv.Layout([part(x, chapter=x.stem) for x in paths]), tmp_path / "out.mkv")
+    said = ("Its Dolby Vision is left out, because not every film has the same. "
+            "It plays in HDR10, like the others.")
+    r = check([as_film(web), as_film(disc), as_film(plain)], False)
+    assert r.problems == [] and r.notes == [{"film": 0, "text": said}, {"film": 1, "text": said}]
+    out = joined(web, disc, plain)
+    assert hdr(out) == "HDR10"
+    assert frames(out) == frames(other) * 2 + frames(plain)
+    # two kinds are not the same thing either
+    assert len(check([as_film(web), as_film(disc)], False).notes) == 2
+    assert hdr(joined(web, disc)) == "HDR10"
+    # the same in all of them stays
+    r = check([as_film(web), as_film(web)], False)
+    assert r.problems == [] and r.notes == [] and hdr(joined(web, web)) == "DV+HDR10"
+    # one that has no HDR10 picture fits its own kind only
+    r = check([as_film(only), as_film(web), as_film(plain)], False)
+    assert r.problems == [{"film": 0, "text": "it has only Dolby Vision; the others have HDR10"}]
+    assert check([as_film(only), as_film(only)], False).problems == []
+
+
 def cropped(path: Path, to: str) -> list[str]:
     r = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-vf", f"crop={to}",
@@ -490,3 +539,18 @@ def test_card_text_fits_and_rates_are_exact():
     assert img.crop((0, 0, 8, 136)).getextrema() == ((11, 11), (14, 14), (20, 20))  # margins
     assert [cards.rate(x) for x in (23.976, 24, 25, 29.97, 59.94)] == [
         "24000/1001", "24", "25", "30000/1001", "60000/1001"]
+
+
+@needs_ffmpeg
+def test_an_intermission_is_silent_on_a_track_that_only_one_film_has(tmp_path):
+    one = film(tmp_path / "one.mkv", audio=("ac3", "flac"), subs=False)
+    two = film(tmp_path / "two.mkv", audio=("ac3",), subs=False)
+    films = [as_film(one), as_film(two)]
+    report = check(films, True)
+    assert report.problems == []
+    card = tmp_path / "card.mkv"
+    cards.make(CFG, card, "Two", 3, [f.head for f in films], films[0].info)
+    assert [t.codec for t in mkv.read_head(str(card)).tracks[1:]] == ["A_AC3"]
+    # but not on one that all of them play
+    films[1] = as_film(film(tmp_path / "three.mkv", audio=("ac3", "flac"), subs=False))
+    assert "can't match FLAC stereo audio (track 3)" in check(films, True).problems[0]["text"]

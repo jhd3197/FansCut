@@ -1,14 +1,13 @@
 // Virtual movies (/virtual): the ones you made, and every film series in the library that
 // can be joined into one, found by FansCut itself.
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
-import { coverUrl, reasons, setGroups, virtualState } from '../lib/virtual.js';
+import { coverUrl, haveOf, leftOut, reasons, setGroups, virtualState } from '../lib/virtual.js';
 import { ArtPoster, Poster, Search, Section, enc, hm } from '../components/kit.jsx';
 import { ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
-import { toast } from '../lib/toast.js';
 import { useJoinFilms } from '../lib/useJoinFilms.js';
 import './Virtual.css';
 
@@ -63,6 +62,30 @@ function SetTile({ s, join, busy, plex }) {
   );
 }
 
+// One that comes with FansCut, already cut and checked.
+function ReadyTile({ r, join, busy, plex }) {
+  const from = useFrom();
+  return (
+    <div className="vset">
+      <ArtPoster keys={r.art} layout={r.art.length > 1 ? 'slices' : 'single'} fallback={<Poster title={r.title} kind="merge" bare />} />
+      <div className="cap">
+        <b className="cap-title">{r.title}</b>
+        <span className="meta">{haveOf(r)} · {hm(r.duration / 60)}</span>
+        <span className="tiny muted">{r.about}</span>
+        {r.missing.length > 0 && <span className="tiny muted" title={r.missing.join('\n')}>{leftOut(r.missing, 2)}</span>}
+      </div>
+      {r.joined
+        ? <Link className="btn btn-sm" to={`/virtual/${enc(r.joined.id)}`} state={from}>Open {r.joined.title}</Link>
+        : (
+          <div className="vset-do">
+            {plex && <button type="button" className="btn btn-sm btn-primary" disabled={busy} aria-label={`Add to Plex: ${r.title}, ready-made`} onClick={() => join({ ready: r.id }, true)}>Add to Plex</button>}
+            <button type="button" className="btn btn-sm" disabled={busy} aria-label={`Make it: ${r.title}, ready-made`} onClick={() => join({ ready: r.id })}>Make it</button>
+          </div>
+        )}
+    </div>
+  );
+}
+
 function Tiles({ id, title, note, sets, join, busy, plex }) {
   const [all, setAll] = useState(false);
   if (!sets.length) return null;
@@ -96,20 +119,18 @@ function useFinder() {
 }
 
 // Make the movie a cut file describes, from the files in this library.
-function FromCut({ act, busy }) {
-  const nav = useNavigate();
+function FromCut({ act, join, busy }) {
   const file = useRef(null);
   const pick = async (e) => {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    let cut;
     await act(async () => {
-      let cut;
-      try { cut = JSON.parse(await f.text()); } catch { throw new Error('That file is not a cut file'); }
-      const v = await api('/virtual/from-cut', { method: 'POST', body: { cut } });
-      if (v.missing.length) toast(`Not in your library, so left out: ${v.missing.slice(0, 4).join(', ')}${v.missing.length > 4 ? ` and ${v.missing.length - 4} more` : ''}`, { ok: false, ms: 15000 });
-      nav(`/virtual/${enc(v.id)}`);
+      try { cut = JSON.parse(await f.text()); } catch { cut = null; }
+      if (!cut || typeof cut !== 'object') throw new Error('That file is not a cut file');
     });
+    if (cut) await join({ cut });
   };
   return (
     <>
@@ -124,6 +145,7 @@ export function VirtualLibrary() {
   const mine = useApi('/virtual');
   const { q, job, active, look, act, msg, busy, clear } = useFinder();
   const { join, msg: joinMsg, busy: joining, clear: clearJoin } = useJoinFilms();
+  const ready = useApi('/virtual/ready', { quiet: true }).data?.ready || [];
   const toPlex = Boolean(useApi('/virtual/plex', { quiet: true }).data?.ready);
   const [find, setFind] = useState('');
   const own = mine.data?.virtual || [];
@@ -136,7 +158,7 @@ export function VirtualLibrary() {
           <h1>Virtual movies</h1>
           <span className="muted">A film series or a show played as one long movie, straight from the files you have. Nothing is copied.</span>
         </div>
-        <FromCut act={act} busy={busy} />
+        <FromCut act={act} join={join} busy={busy || joining} />
         <button type="button" className="btn" disabled={busy || active || !q.data} onClick={look}>{active ? 'Checking' : 'Check my library again'}</button>
       </header>
       <Notice msg={msg || joinMsg} onClose={() => { clear(); clearJoin(); }} />
@@ -146,6 +168,13 @@ export function VirtualLibrary() {
         <Section id="v-mine" title="Yours" count={own.length}>
           {own.length ? <div className="grid">{own.map((v) => <Mine key={v.id} v={v} />)}</div>
             : <span className="muted">None yet. Join one of the series below, any films from a collection’s page, or a whole show from its own page.</span>}
+        </Section>
+      )}
+
+      {ready.length > 0 && (
+        <Section id="v-made" title="Ready-made" count={ready.length}>
+          <span className="muted">Cut and checked already: where every film or episode starts and ends is found in your own files.</span>
+          <div className="grid">{ready.map((r) => <ReadyTile key={r.id} r={r} join={join} busy={joining} plex={toPlex} />)}</div>
         </Section>
       )}
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, joinLine, joinText, mountCommand, moved, nudged, placeOf, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, nudged, placeOf, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -17,6 +17,15 @@ describe('frames to pick from', () => {
     expect(t).toContain(9114.2);
     expect(t[t.length - 1]).toBe(9116.2);
     expect(fineTimes(10, 20)[0]).toBe(0);
+  });
+});
+
+describe('ready-made cuts', () => {
+  it('say how much of them is here', () => {
+    expect(haveOf({ have: 61, count: 61, episodes: true })).toBe('All 61 episodes');
+    expect(haveOf({ have: 2, count: 3, episodes: false })).toBe('2 of 3 films');
+    expect(leftOut(['A', 'B'])).toBe('Not in your library, so left out: A, B');
+    expect(leftOut(['A', 'B', 'C', 'D', 'E'], 2)).toBe('Not in your library, so left out: A, B and 3 more');
   });
 });
 
@@ -108,14 +117,14 @@ describe('the drawn intermissions', () => {
 
 describe('series in the library', () => {
   const film = (title, key) => ({ title, key });
-  const mp4 = (n) => ({ film: n, text: 'its file is MP4: only MKV films can be joined so far' });
+  const avi = (n) => ({ film: n, text: 'its file is AVI: only MKV and MP4 films can be joined so far' });
 
   it('says shortly why a series cannot be joined', () => {
     const films = [film('One', 'a'), film('Gone', null), film('Two', 'b'), film('Three', 'c')];
-    expect(reasons({ films, problems: [mp4(0), mp4(1), mp4(2)] })).toBe('All 3 are MP4 files');
-    expect(reasons({ films, problems: [mp4(0)] })).toBe('1 is an MP4 file');
+    expect(reasons({ films, problems: [avi(0), avi(1), avi(2)] })).toBe('All 3 are AVI files');
+    expect(reasons({ films, problems: [avi(0)] })).toBe('1 is an AVI file');
     // the number counts the films you have, so 2 is Three
-    expect(reasons({ films, problems: [mp4(0), mp4(1), { film: 2, text: 'it has HDR10' }] })).toBe('2 are MP4 files. Three: it has HDR10');
+    expect(reasons({ films, problems: [avi(0), avi(1), { film: 2, text: 'it has HDR10' }] })).toBe('2 are AVI files. Three: it has HDR10');
     expect(reasons({ films, problems: [{ film: null, text: 'No two fit.' }] })).toBe('No two fit');
   });
 

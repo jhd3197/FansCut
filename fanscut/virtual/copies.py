@@ -1,6 +1,6 @@
 """Copies of films that can't be joined as they are, made to look like the others.
 
-One episode in another size or frame rate, or in an MP4, keeps a whole show from being
+One episode in another size or frame rate, or in an AVI, keeps a whole show from being
 joined. A copy of just that one fits: what already matches goes in as it is, the rest is
 encoded again. The film's own file is never touched, and the copy counts as another file of
 the film, so every virtual movie can play it."""
@@ -66,7 +66,8 @@ class Source:
     def format(self) -> tuple[Any, ...]:
         """What the pictures of all films must have in common, besides their size."""
         v = self.video
-        return v.get("codec"), v.get("pix_fmt"), v.get("hdr") or "SDR", round(v.get("fps") or 0, 2)
+        hdr = (v.get("hdr") or "SDR").removeprefix("DV+")  # plays without: check.py
+        return v.get("codec"), v.get("pix_fmt"), hdr, round(v.get("fps") or 0, 2)
 
 
 @dataclass
@@ -200,7 +201,10 @@ def _picture(cfg: FFmpegCfg, like: Source, rate: int) -> list[str]:
 def make(cfg: FFmpegCfg, out: Path, film: Source, like: Source, how: Plan, lit: Area | None,
          tick: Callable[[float], None], cancel: threading.Event | None = None) -> None:
     """Write the copy and prove that it fits, or raise CopyError."""
-    head = mkv.read_head(like.path) if mkv.is_mkv(like.path) else None
+    try:
+        head = mkv.read_head(like.path) if mkv.joinable(like.path) else None
+    except mkv.MkvError:  # they will all be made like it
+        head = None
     tracks = [["-map", f"0:a:{n}"] for n, _ in how.sound]
     settings: list[str] = []
     for k, (_, want) in enumerate(how.sound):
@@ -250,6 +254,8 @@ def _prove(cfg: FFmpegCfg, path: Path, film: Source, like: Film | None) -> None:
     if like is not None:  # a different picture size is for all films together to settle
         found = check([like, copy], False, lambda _: (0, 0, *Source("", "", 0, info).shape))
         wrong = [p["text"] for p in found.problems if "picture" not in p["text"]]
+        if any(f.made for f in found.fits):
+            wrong.append("its sound came out in another form")
         if wrong:
             raise CopyError(wrong[0])
 
@@ -257,18 +263,20 @@ def _prove(cfg: FFmpegCfg, path: Path, film: Source, like: Film | None) -> None:
 class Copies:
     """The copies that were made: one folder, each with a note of what it was made from."""
 
+    NAME, SUFFIX = "copies", ".mkv"
+
     def __init__(self, core: Core):
         self.core = core
 
     @property
     def folder(self) -> Path:
-        return self.core.cfg.data_dir / "virtual" / "copies"
+        return self.core.cfg.data_dir / "virtual" / self.NAME
 
     def all(self) -> list[tuple[Path, dict[str, Any]]]:
         out = []
         for note in sorted(self.folder.glob("*.json")) if self.folder.is_dir() else []:
             try:
-                out.append((note.with_suffix(".mkv"), json.loads(note.read_text("utf-8"))))
+                out.append((note.with_suffix(self.SUFFIX), json.loads(note.read_text("utf-8"))))
             except (OSError, ValueError):  # being written, or damaged
                 continue
         return out

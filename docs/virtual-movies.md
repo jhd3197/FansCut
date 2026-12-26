@@ -27,6 +27,27 @@ Order, films, the seconds of credits and the intermission can change at any
 time. FansCut prepares the movie again in a few seconds, and the last version
 keeps playing meanwhile.
 
+## Ready-made
+
+Some cuts come with FansCut, already made and checked. The Virtual movies page
+shows the ones your library has films or episodes for:
+
+| Cut | What plays |
+|---|---|
+| Avatar: The Last Airbender | All 61 episodes as one film, without the openings, recaps and credits in between |
+| Harry Potter | The eight films with an intermission before each one |
+| The Lord of the Rings | The three films straight on, without the logos and credits in between |
+
+**Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
+finds where each film or episode starts and ends in your own files, so your
+release can be another one. Places it isn't sure of are marked, and what you
+don't have is left out and named. You can change everything after that, like in
+any virtual movie.
+
+The first time takes a while, because FansCut reads where everything is in the
+films. On a network drive the eight Harry Potter films (75 GB) took 7 minutes, and
+three 4K Lord of the Rings films (180 GB) 42. After that, changes take seconds.
+
 ## A whole show
 
 On a show's page choose **Join into one movie** and pick the seasons. The
@@ -94,7 +115,7 @@ too, once you picked where the credits start. HDR films can't.
 One episode in another size, frame rate or format would stop the whole show.
 **Make a copy that fits** converts just that one to what the others have, and
 says first how much room it takes at most. What already matches is copied as it
-is: an MP4 with the right picture and sound is only packed another way. An
+is: a file with the right picture and sound is only packed another way. An
 episode of 25 minutes takes about two minutes on a fast processor, less with
 `ffmpeg.nvenc` on.
 
@@ -102,6 +123,24 @@ Your own file stays as it is. The copies are in `virtual/copies` in FansCut's
 data folder, and every virtual movie can use them. A copy is deleted when no
 virtual movie has that film any more, or when its file is replaced. HDR pictures
 can't be converted.
+
+## When the sound is in another format
+
+One 4K film has E-AC3 sound, the next DTS, the third TrueHD, or one has AAC in 5.1
+and the next in stereo: a player can't switch between them inside one file. FansCut first looks for a format that most of the
+films have on any track, such as the AC3 track most discs carry next to a better
+one. For a film without it, FansCut makes that one track from the film's own
+sound, in AC3, E-AC3, DTS or AAC. The picture is not copied, so a four-hour film
+takes about 1 GB and not 50.
+
+This happens by itself while the movie is prepared. The movie's page says for
+each film which track plays. The film's own sound stays as a track you can pick, but
+only that film has it: the others are silent there. The tracks are in
+`virtual/sounds` in FansCut's data folder, and go when no virtual movie has
+that film any more.
+
+Commentary is never taken for a film's sound, and surround sound never becomes
+stereo.
 
 ## Share it
 
@@ -111,6 +150,9 @@ your files. Someone else chooses **Open a cut file** on the Virtual movies page
 and gets the same movie from their own files. Their release can be another one:
 each place has a [fingerprint](timelines.md) that FansCut looks for in the file.
 Places it isn't sure of are marked under **Starts and ends**.
+
+With two versions of a film, FansCut takes the one as long as theirs: an extended
+version has its scenes in other places than the one from cinemas.
 
 What the other library doesn't have is left out and named. A cut file that
 reorders scenes or changes the picture is for [timelines](timelines.md), and is
@@ -206,13 +248,19 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 
 ## What fits together
 
-- Every film must be an MKV with H.264 or HEVC video. For an MP4 FansCut can
-  [make a copy](#a-copy-that-fits), without encoding it again when it matches.
-- Codec, bit depth, frame rate, HDR and picture size must match, and so must the
-  audio format of each track. The page names the film that is different and why.
-  You can leave it out or make a copy that fits.
+- Every film must be an MKV or MP4 with H.264 or HEVC video, in any mix. A player
+  sees an MP4 as an MKV; the file stays as it is. For an AVI, or an MP4 made for
+  streaming, FansCut can [make a copy](#a-copy-that-fits), without encoding it
+  again when it matches.
+- Codec, bit depth, frame rate, HDR and picture size must match. The page names the
+  film that is different and why. You can leave it out or make a copy that fits.
+- Sound can be in different formats when one of the films has AC3, E-AC3, DTS or AAC:
+  FansCut [makes the track that is missing](#when-the-sound-is-in-another-format).
 - Black bars in the file are the exception: a film with them fits films without,
   because FansCut tells the player to hide them. It never cuts into the picture.
+- Dolby Vision is extra data on top of an HDR10 picture. When only some of the films
+  have it, or they have different kinds, the movie leaves it out and plays in HDR10.
+  Films with Dolby Vision and no HDR10 picture (profile 5) join only with each other.
 - Audio and subtitle tracks are matched by language, whatever order a film has
   them in. A film without one of the languages plays its own audio on that
   track, and the page says so.
@@ -243,7 +291,8 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/{id}/joins/{n}/preview` | The seconds around where film `n` follows the one before it, as an MP4 |
 | `POST /api/virtual/{id}/copies` | Make copies of the films that don't fit; `{"films": ["…"]}` for some of them. Each film's `fix` has the size |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
-| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}` |
+| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "harry-potter"}` |
+| `GET /api/virtual/ready` | The ready-made cuts that your library has something for |
 | `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |
