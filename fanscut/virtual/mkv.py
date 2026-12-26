@@ -41,6 +41,9 @@ SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0xA3, 0xA0, 0xA1
 TIMESTAMP, POSITION, PREV_SIZE = 0xE7, 0xA7, 0xAB
 VIDEO, AUDIO, SUBTITLE = 1, 2, 17
 AVC, HEVC = "V_MPEG4/ISO/AVC", "V_MPEGH/ISO/HEVC"
+# HEVC keyframes: "clean random access" (frames shown before it may need earlier pictures)
+# and "broken link" (the same, and those earlier pictures are gone)
+CRA, BLA = 21, 16
 
 
 class MkvError(AppError):
@@ -545,6 +548,63 @@ def _with_params(h: bytes, codec: str, nals: bytes, width: int, own: bool = Fals
     return lead + h[d:frame] + keep + nals, frame + used
 
 
+# -- starting in the middle -----------------------------------------------------------
+def _pictures(frame: bytes, codec: str, width: int) -> Iterator[tuple[int, int]]:
+    """(where its header byte is, NAL type) of each slice in a frame, or in its first bytes."""
+    p = 0
+    while p + width < len(frame):
+        nal = frame[p + width]
+        kind = nal & 31 if codec == AVC else (nal >> 1) & 63
+        if kind < 32 if codec == HEVC else 1 <= kind <= 5:
+            yield p + width, kind
+        p += width + num(frame[p:p + width])
+
+
+def _restarts(r: Reader, block: int, codec: str, width: int) -> bool:
+    """Can a decoder start at this key block, with nothing before it?
+
+    A keyframe is not enough: with "open" groups of pictures, frames around it lean on
+    earlier ones. H.264 needs an IDR picture; HEVC can also be told that they are gone."""
+    b = r.at(block, BLOCK_HEAD)
+    _, n, _, frame, _ = _block(b)
+    _, _, q = elem(b, 0)
+    found = list(_pictures(r.at(block, q + (n or 0))[frame:], codec, width))
+    kinds = [k for _, k in found]
+    if codec == AVC:
+        return kinds[:1] == [5]
+    if kinds == [CRA]:  # `_broken_link` changes its type, in the bytes the index keeps
+        return frame + found[0][0] < BLOCK_HEAD
+    return bool(kinds) and all(BLA <= k <= 20 for k in kinds)
+
+
+def start_point(head: Head, index: Index, at: float) -> int:
+    """The last moment (ms) at or before `at` where playing can start: a cluster that opens
+    with a picture that needs no other. 0 = the film's beginning. For `Part.start`."""
+    video = head.video
+    _, width = param_sets(video.codec, video.private)
+    with Reader(head.path) as r:
+        for offset, ms, blocks, _ in reversed(index.clusters[1:]):
+            keys = index.keys.get(offset)
+            if not keys or keys[0][0] > at:
+                continue
+            before = r.at(blocks, keys[0][1] - blocks) if keys[0][1] > blocks else b""
+            if next(_blocks_of(before, {video.number}), None) is None \
+                    and _restarts(r, keys[0][1], video.codec, width):
+                return ms
+    return 0
+
+
+def _broken_link(h: bytes, width: int, new: bytes, used: int) -> tuple[bytes, int]:
+    """A part's first key block, when frames after it need pictures that are not played:
+    says so, and decoders leave those frames out. `new` stands for its first `used` bytes."""
+    frame = _block(h)[3]
+    at, kind = next(_pictures(h[frame:], HEVC, width), (0, 0))
+    if kind != CRA:
+        return new, used
+    at += frame
+    return new + h[used:at] + bytes((h[at] & 0x81 | BLA << 1,)), at + 1
+
+
 # -- the joined file ------------------------------------------------------------------
 @dataclass
 class Part:
@@ -558,6 +618,8 @@ class Part:
     # tracks this film lacks: number -> (the one of its own to play there, that one's bytes
     # per cluster). A silent track makes some players wait for sound that never comes.
     echoes: dict[int, tuple[int, array[int]]] = field(default_factory=dict)
+    start: int = 0  # ms, from `start_point`: leave out what comes before; 0 = nothing
+    gap: int = GAP_MS  # ms of nothing after this part
 
 
 @dataclass(frozen=True, slots=True)
@@ -601,23 +663,31 @@ class Layout:
             if part.chapter:
                 chapters.append((shift, part.chapter))
             video = part.head.video
-            nals, width = param_sets(video.codec, video.private) if inject else (b"", 4)
+            nals, width = param_sets(video.codec, video.private) if inject or part.start \
+                else (b"", 4)
             stop = part.stop if part.stop is not None else math.inf
             length = float(part.head.duration)
-            if inject and part.index.clusters and not part.index.keys.get(
-                    part.index.clusters[0][0]):
+            first = next((c for c in part.index.clusters if c[1] >= part.start), None)
+            if (inject or part.start) and first and not part.index.keys.get(first[0]):
                 raise MkvError("its seek index misses the first frame; "
                                "remux it with mkvmerge first")
+            base = first[1] if part.start and first else 0  # times count from here
             for k, (offset, ms, blocks, end) in enumerate(part.index.clusters):
+                if ms < part.start:
+                    continue
                 if ms >= stop:
                     length = ms
                     break
                 pieces: list[Piece] = []
                 cur = blocks
-                for at, block, h in part.index.keys.get(offset, []):
-                    cues.append((shift + at, pos))
+                for i, (at, block, h) in enumerate(part.index.keys.get(offset, [])):
+                    cues.append((shift + at - base, pos))
+                    new, used = b"", 0
                     if inject:
                         new, used = _with_params(h, video.codec, nals, width, part.trimmed)
+                    if part.start and ms == base and not i and video.codec == HEVC:
+                        new, used = _broken_link(h, width, new, used)
+                    if new:
                         if block > cur:
                             pieces.append((n, cur, block - cur))
                         pieces.append(new)
@@ -628,11 +698,11 @@ class Layout:
                            for number, (source, sizes) in part.echoes.items() if sizes[k]]
                 total = sum(_len(x) for x in pieces)
                 body.append(b"\x1F\x43\xB6\x75" + size(total + 6, 8)
-                            + b"\xE7\x84" + (shift + ms).to_bytes(4, "big"))
+                            + b"\xE7\x84" + (shift + ms - base).to_bytes(4, "big"))
                 body += pieces
                 pos += _len(body[-len(pieces) - 1]) + total
-            shift += math.ceil(length) + GAP_MS
-        self.duration = shift - GAP_MS
+            shift += math.ceil(length - base) + part.gap
+        self.duration = shift - parts[-1].gap
 
         head = self._header(parts, title, chapters, cues, pos)
         self.offsets = [0]
