@@ -117,11 +117,52 @@ def test_crossfade_keeps_sound_that_sits_earlier_in_the_file(tmp_path, clips, ki
     check(tmp_path, timeline(clips, kinds, backwards=True), kinds)
 
 
-@needs_ffmpeg
-def test_every_kind_of_join_in_one_cut(tmp_path, clips):
+def every_kind() -> list[str]:
     kinds = [list(FX)[k % len(FX)] for k in range(COUNT)]
-    kinds = ["plain" if x == "hold" and k % 2 else x for k, x in enumerate(kinds)]
+    return ["plain" if x == "hold" and k % 2 else x for k, x in enumerate(kinds)]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("open_pixels", [plan.OPEN_PIXELS, 1])  # in one go, and in pieces
+def test_every_kind_of_join_in_one_cut(tmp_path, clips, monkeypatch, open_pixels):
+    monkeypatch.setattr(plan, "OPEN_PIXELS", open_pixels)
+    kinds = every_kind()
     check(tmp_path, timeline(clips, kinds), kinds)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+@pytest.mark.parametrize("kinds", [["plain"] * COUNT, every_kind()], ids=["plain", "edited"])
+def test_a_cut_made_in_pieces_is_the_same_cut(tmp_path, clips, monkeypatch, kinds, container):
+    """Same pictures at the same times and the same sound, sample for sample."""
+    segs = timeline(clips, kinds)
+    cut = CutPlan(segs, [], [], 0, sum(s.duration for s in segs), CutOptions())
+    made = []
+    for name, open_pixels in (("whole", plan.OPEN_PIXELS), ("pieces", 1)):
+        monkeypatch.setattr(plan, "OPEN_PIXELS", open_pixels)
+        work = tmp_path / name
+        work.mkdir()
+        rp = plan.build_plan(cut, FF, tmp_path / f"{name}.{container}", work,
+                             lambda f: ffmpeg.probe(FF, f), mode="encode")
+        assert bool(rp.pieces) == (name == "pieces")
+        seen: list[float] = []
+        run.execute(rp, work, seen.append)
+        assert seen == sorted(seen) and seen[-1] == 1
+        times = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                "packet=pts_time", "-of", "csv=p=0", rp.output],
+                               capture_output=True, check=True, text=True).stdout
+        grey = subprocess.run(["ffmpeg", "-v", "error", "-i", rp.output, "-fps_mode", "passthrough",
+                               "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"],
+                              capture_output=True, check=True).stdout
+        made.append((np.array(sorted(float(x.strip(",")) for x in times.split())),
+                     np.frombuffer(grey, np.uint8).astype(int),
+                     ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000)))
+    (t0, v0, a0), (t1, v1, a1) = made
+    assert len(t0) == len(t1) and np.abs(t0 - t1).max() < 0.002
+    assert np.abs(v0 - v1).max() <= 3
+    assert np.array_equal(a0, a1)
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(  # no piece is left behind
+        ["whole", "pieces", f"whole.{container}", f"pieces.{container}"])
 
 
 @needs_ffmpeg

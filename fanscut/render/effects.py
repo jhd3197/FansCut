@@ -25,7 +25,7 @@ frames can't push picture and sound apart, however many there are:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +130,61 @@ def join_sounds(samples: list[int], overlap: list[int]) -> list[str]:
     return lines
 
 
+@dataclass
+class Scenes:
+    """What ffmpeg does with each segment, before they are joined: a cut's picture can be
+    made in one go, or a piece at a time."""
+    fps: float
+    starts: list[int]  # the output frame each segment starts on, and where the last one ends
+    pictures: list[str]  # from an input up to, not with, the label [v0], [v1]...
+    dissolve: list[int]  # frames of the picture before it that each one covers
+    sounds: list[str] = field(default_factory=list)  # up to [a0], [a1]...; none = no sound
+    samples: list[int] = field(default_factory=list)  # how long each sound is
+    overlap: list[int] = field(default_factory=list)  # how much of it is the one before it too
+    files: dict[str, str] = field(default_factory=dict)  # work files the filters read
+
+    def picture(self, first: int, last: int) -> list[str]:
+        """The pictures from `first` up to `last`, that one too, joined into [v]."""
+        lines = [f"{self.pictures[k]}[v{k}];" for k in range(first, last + 1)]
+        if not any(self.dissolve[first + 1:last + 1]):
+            labels = "".join(f"[v{k}]" for k in range(first, last + 1))
+            return [*lines, f"{labels}concat=n={last - first + 1}:v=1:a=0[v]"]
+        cur = f"[v{first}]"
+        for k in range(first + 1, last + 1):
+            nxt = f"[vj{k}]" if k < last else "[v]"
+            end = ";" if k < last else ""
+            if self.dissolve[k]:
+                # half a frame early, so rounding can't start the overlap one frame late
+                at = (self.starts[k] - self.starts[first] - 0.5) / self.fps
+                lines.append(f"{cur}[v{k}]xfade=transition=fade:duration="
+                             f"{self.dissolve[k] / self.fps:.6f}:offset={at:.6f}{nxt}{end}")
+            else:
+                lines.append(f"{cur}[v{k}]concat=n=2:v=1:a=0{nxt}{end}")
+            cur = nxt
+        return lines
+
+    def sound(self) -> list[str]:
+        """All the sounds joined into [a]; nothing for a cut without sound."""
+        if not self.sounds:
+            return []
+        return [*(f"{a}[a{k}];" for k, a in enumerate(self.sounds)),
+                *join_sounds(self.samples, self.overlap)]
+
+    def groups(self) -> list[tuple[int, int]]:
+        """(first, last) of the segments that can only be made together: a dissolve shows
+        both of its sides."""
+        n = len(self.pictures)
+        starts = [k for k in range(n) if not self.dissolve[k]]
+        return [(a, b - 1) for a, b in zip(starts, [*starts[1:], n], strict=True)]
+
+
+def fit(w: int, h: int, even: bool = False) -> str:
+    """Filter that makes a picture as large as fits in w x h. The colours of an HDR picture
+    can only be converted when both sides are `even`."""
+    return (f"scale={w}:{h}:force_original_aspect_ratio=decrease"
+            + (":force_divisible_by=2" if even else ""))
+
+
 def _grade(g: dict[str, float]) -> list[str]:
     out = []
     if "exposure" in g or "contrast" in g or "saturation" in g:
@@ -143,12 +198,11 @@ def _grade(g: dict[str, float]) -> list[str]:
     return out
 
 
-def filter_script(segs: list[Segment], at: list[tuple[int, float]],
-                  bridge: list[tuple[int, float] | None], first: dict[str, Any],
-                  audio: bool, workdir: Path,
-                  out: Out, audio_map: dict[str, int] | None = None
-                  ) -> tuple[str, dict[str, str]]:
-    """(filter_complex script, extra work files) for an edited part."""
+def scenes(segs: list[Segment], at: list[tuple[int, float]],
+           bridge: list[tuple[int, float] | None], first: dict[str, Any],
+           audio: bool, workdir: Path,
+           out: Out, audio_map: dict[str, int] | None = None) -> Scenes:
+    """The filters of an edited part's segments."""
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
     n = len(segs)
@@ -166,7 +220,7 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
         if t.get("type") == "dissolve":
             xd[k] = min(max(1, round(t["duration"] * fps)), frames[k - 1] // 2, frames[k] // 2)
 
-    lines: list[str] = []
+    pictures: list[str] = []
     for k, s in enumerate(segs):
         f = fx[k]
         sp = f.get("speed", 1.0)
@@ -176,8 +230,6 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
         n_in, off = at[k]  # the segment's (seeked) input: its times are file time - off
         chain = [f"trim=start={s.start - off:.3f}:end={src_end - off:.3f}",
                  "setpts=PTS-STARTPTS"]
-        if s.file in out.tonemap:
-            chain.append(TONEMAP)
         if sp != 1.0:
             chain.append(f"setpts=PTS/{sp:.6f}")
         # hold, a dissolve past the end of the file and edges between frames all land here
@@ -187,7 +239,9 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
             chain.append(f"crop=iw*{cw:.5f}:ih*{ch:.5f}:iw*{x:.5f}:ih*{y:.5f}")
         if v.get("mirror"):
             chain.append("hflip")
-        chain += [f"scale={w}:{h}:force_original_aspect_ratio=decrease",
+        sdr = s.file in out.tonemap
+        # smaller first: converting the colours is the slowest step by far
+        chain += [fit(w, h, even=sdr), *([TONEMAP] if sdr else []),
                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
         chain += _grade(v.get("grade") or {})
         chain.append(f"format={out.pix_fmt}")
@@ -216,22 +270,10 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
                          f"fontsize=h*0.045:x=w*0.06:y=h*0.84:alpha='{alpha}':"
                          f"enable='lt(t\\,{td:.3f})':shadowcolor=black@0.6:shadowx=2:shadowy=2")
         chain.append("settb=AVTB")  # what concat puts out: xfade needs both sides alike
-        lines.append(f"[{n_in}:v:0]{','.join(chain)}[v{k}];")
-
-    # join video: xfade where a dissolve asks, else concat
-    cur = "[v0]"
-    for k in range(1, n):
-        nxt = f"[vj{k}]"
-        if xd[k]:
-            # half a frame early, so rounding can't start the overlap one frame late
-            lines.append(f"{cur}[v{k}]xfade=transition=fade:duration={xd[k] / fps:.6f}:"
-                         f"offset={(starts[k] - 0.5) / fps:.6f}{nxt};")
-        else:
-            lines.append(f"{cur}[v{k}]concat=n=2:v=1:a=0{nxt};")
-        cur = nxt
-    lines.append(f"{cur}null[v];" if audio else f"{cur}null[v]")
+        pictures.append(f"[{n_in}:v:0]{','.join(chain)}")
+    made = Scenes(fps, [*starts, ends[-1]], pictures, xd[:n], files=files)
     if not audio:
-        return "\n".join(lines) + "\n", files
+        return made
 
     # audio pieces
     lead = [0.0] * n     # extra audio before the in-point (J-cut on k)
@@ -289,6 +331,6 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
             chain.append(f"afade=t=in:st=0:d={min(fi, length):.3f}")
         if fo:
             chain.append(f"afade=t=out:st={max(length - fo, 0):.3f}:d={min(fo, length):.3f}")
-        lines.append(f"{src}{','.join(chain)}[a{k}];")
-    lines += join_sounds(samples, overlap)
-    return "\n".join(lines) + "\n", files
+        made.sounds.append(f"{src}{','.join(chain)}")
+    made.samples, made.overlap = samples, overlap
+    return made

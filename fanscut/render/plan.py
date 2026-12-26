@@ -4,6 +4,11 @@ Fast path: stream copy through the concat demuxer (inpoint/outpoint). That cuts
 on keyframes, so edges can be a little loose, and it needs every file to share
 codecs and shape. Otherwise one filter_complex trims and joins everything and
 re-encodes (libx264, or NVENC if configured), which is frame accurate.
+
+One command holds every file it reads open, and an open 4K film takes about a gigabyte
+of memory. A cut that jumps around too much for that has its picture made in pieces, a
+few files at a time; the last command joins them without encoding again and makes the
+whole sound, which needs hardly any memory.
 """
 
 from __future__ import annotations
@@ -18,10 +23,18 @@ from typing import Any, Literal
 from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
-from .effects import RATE, TONEMAP, exact_frames, exact_samples, frame_ends, join_sounds
+from . import effects
+from .effects import RATE, TONEMAP, Scenes, exact_frames, exact_samples, fit, frame_ends
 
 FADE = 0.5
 Mode = Literal["auto", "copy", "encode"]
+
+
+@dataclass
+class Piece:
+    """A stretch of the picture, encoded on its own."""
+    command: list[str]
+    seconds: float
 
 
 @dataclass
@@ -36,6 +49,8 @@ class RenderPlan:
     chapters: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     cache_key: str = ""  # content and destination; set by Core once the path is known
+    pieces: list[Piece] = field(default_factory=list)  # to encode before `command` joins them
+    pieces_dir: str = ""  # where they go: next to the output, they are as large as it is
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -43,6 +58,7 @@ class RenderPlan:
             "command": self.command, "files": self.files,
             "total_seconds": round(self.total_seconds, 3), "chapters": self.chapters,
             "warnings": self.warnings, "cache_key": self.cache_key,
+            "pieces": [p.command for p in self.pieces],
         }
 
 
@@ -148,7 +164,7 @@ def output_format(ff: FFmpegCfg, infos: list[dict[str, Any]]) -> tuple[str, str]
     return codec, transfer if codec == "hevc" else ""
 
 
-def _encoder_args(ff: FFmpegCfg, codec: str = "h264", transfer: str = "",
+def _picture_args(ff: FFmpegCfg, codec: str = "h264", transfer: str = "",
                   hdr_params: str = "") -> list[str]:
     color = []
     if transfer:  # keep HDR: BT.2020 primaries/matrix, PQ or HLG transfer
@@ -168,60 +184,110 @@ def _encoder_args(ff: FFmpegCfg, codec: str = "h264", transfer: str = "",
                     params.append(hdr_params)
             v = ["-c:v", "libx265", "-preset", ff.preset, "-crf", str(ff.crf),
                  "-x265-params", ":".join(params), "-tag:v", "hvc1"]
-        return [*v, "-pix_fmt", pix, *color, "-c:a", "aac", "-b:a", ff.audio_bitrate]
+        return [*v, "-pix_fmt", pix, *color]
     if ff.nvenc:
         v = ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", str(ff.crf)]
     else:
         v = ["-c:v", "libx264", "-preset", ff.preset, "-crf", str(ff.crf)]
-    return [*v, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", ff.audio_bitrate]
+    return [*v, "-pix_fmt", "yuv420p"]
 
 
-# Seeked inputs (.planning/seek-inputs.md): a re-encode opens a file once per cluster of
-# nearby segments, seeked to just before the first, instead of decoding from 0:00.
-SEEK_GAP = 120.0  # a segment this far past the previous one of its file starts a new input
+# Seeked inputs (.planning/seek-inputs.md): a re-encode opens a file once per run of nearby
+# segments, seeked to just before the first, instead of decoding from 0:00. A run only goes
+# forwards. Reading a scene before the cut gets to it means keeping it in memory until then,
+# as raw pictures: a few minutes of a film that plays out of order would fill a PC.
+SEEK_GAP = 120.0  # a segment this far past the previous one of its run starts a new input
+SEEK_BACK = 2.0  # nor may it start more than this before the end of that one
 SEEK_MARGIN = 15.0  # seek this much early: J-cut lead audio, keyframe-accurate seeking
-MAX_INPUTS = 48  # more clusters than this: one input per file, to bound open decoders
+MAX_INPUTS = 100  # more than this: one input per file, to bound the length of the command
 
 At = tuple[int, float]  # (input index, the input's start time in the file)
 
 
-def input_clusters(segs: list[Segment]) -> tuple[list[tuple[str, float]], list[At],
-                                                 list[At | None]]:
-    """(inputs [(file, seek offset)], each segment's input, each music bridge's input)."""
-    def clusters(per_file: bool) -> tuple[list[tuple[str, float]], list[At], list[At | None]]:
-        inputs: list[tuple[str, float]] = []
-        last_end: dict[str, tuple[int, float]] = {}  # file -> (input index, latest end)
-        at: list[At] = [(0, 0.0)] * len(segs)
-        order = sorted(range(len(segs)), key=lambda k: (segs[k].file, segs[k].start))
-        for k in order:
-            s = segs[k]
-            cur = last_end.get(s.file)
-            if cur is None or (not per_file and s.start - cur[1] > SEEK_GAP):
-                inputs.append((s.file, max(0.0, s.start - SEEK_MARGIN)))
-                cur = (len(inputs) - 1, s.end)
-            last_end[s.file] = (cur[0], max(cur[1], s.end))
-            at[k] = (cur[0], inputs[cur[0]][1])
-        bridge: list[At | None] = []
+def input_clusters(segs: list[Segment], sound: bool = True
+                   ) -> tuple[list[tuple[str, float]], list[At], list[At | None]]:
+    """(inputs [(file, seek offset)], each segment's input, each music bridge's input).
+    The bridges have no input without `sound`: only their sound is read."""
+    inputs: list[tuple[str, float]] = []
+
+    def opened(file: str, start: float) -> At:
+        inputs.append((file, max(0.0, start - SEEK_MARGIN)))
+        return len(inputs) - 1, inputs[-1][1]
+
+    at: list[At] = []
+    ends: list[float] = []  # per input: where its last segment ends
+    for s in segs:
+        near = [n for n, (f, _) in enumerate(inputs)
+                if f == s.file and -SEEK_BACK <= s.start - ends[n] <= SEEK_GAP]
+        if near:
+            n = max(near, key=lambda n: ends[n])
+            at.append((n, inputs[n][1]))
+            ends[n] = max(ends[n], s.end)
+        else:
+            at.append(opened(s.file, s.start))
+            ends.append(s.end)
+    if len(inputs) > MAX_INPUTS:
+        inputs.clear()
+        starts: dict[str, float] = {}
         for s in segs:
-            a = (s.fx or {}).get("audio") or {}
-            if s.audio_file and a.get("src"):
-                inputs.append((s.audio_file, max(0.0, float(a.get("start", 0.0)) - SEEK_MARGIN)))
-                bridge.append((len(inputs) - 1, inputs[-1][1]))
-            else:
-                bridge.append(None)
-        return inputs, at, bridge
+            starts[s.file] = min(s.start, starts.get(s.file, s.start))
+        per_file = {f: opened(f, start) for f, start in starts.items()}
+        at = [per_file[s.file] for s in segs]
+    bridge: list[At | None] = []
+    for s in segs:
+        a = (s.fx or {}).get("audio") or {}
+        bridge.append(opened(s.audio_file, float(a.get("start", 0.0)))
+                      if sound and s.audio_file and a.get("src") else None)
+    return inputs, at, bridge
 
-    found = clusters(per_file=False)
-    return found if len(found[0]) <= MAX_INPUTS else clusters(per_file=True)
+
+# Decoding many files at once takes memory by the size of their picture. This is six 4K
+# films (about 6 GB), or 24 files in 1080p: more than that and the picture goes in pieces.
+OPEN_PIXELS = 6 * 3840 * 2160
+LEAST_PIXELS = 1920 * 1080  # a smaller picture counts as this: each file has its threads too
 
 
-def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
-                   audio: bool, fade: bool, audio_map: dict[str, int] | None = None,
-                   pix_fmt: str = "yuv420p",
-                   tonemap: frozenset[str] = frozenset()) -> str:
+def split(segs: list[Segment], groups: list[tuple[int, int]],
+          pixels: Callable[[str], int]) -> list[tuple[int, int]]:
+    """(first, last) segment of each piece: as many groups as OPEN_PIXELS lets be open.
+    A group is never split, so one that is over it on its own is a piece of its own."""
+    def opened(first: int, last: int) -> int:
+        return sum(pixels(f) for f, _ in input_clusters(segs[first:last + 1], sound=False)[0])
+
+    pieces: list[tuple[int, int]] = []
+    for first, last in groups:
+        if pieces and opened(pieces[-1][0], last) <= OPEN_PIXELS:
+            pieces[-1] = (pieces[-1][0], last)
+        else:
+            pieces.append((first, last))
+    return pieces
+
+
+# With NVENC on, the card decodes too: it reads 4K AV1 several times faster than a processor.
+# ffmpeg falls back on its own when the card can't read a file, except for AV1 (see run.py).
+ON_CARD = ["-hwaccel", "cuda"]
+
+
+def _input_args(inputs: list[tuple[str, float]], on_card: bool = False) -> list[str]:
+    """Seeked: decoding starts near the segment, not at 0:00."""
+    return [x for f, off in inputs
+            for x in (*(ON_CARD if on_card else []),
+                      *(["-ss", f"{off:.3f}"] if off > 0 else []), "-i", f)]
+
+
+def without_card(command: list[str]) -> list[str]:
+    """The same command, decoding on the processor."""
+    return [x for before, x in zip(["", *command], command, strict=False)
+            if "-hwaccel" not in (before, x)]
+
+
+def _scenes(segs: list[Segment], at: list[At], first: dict[str, Any],
+            audio: bool, fade: bool, audio_map: dict[str, int] | None = None,
+            pix_fmt: str = "yuv420p", tonemap: frozenset[str] = frozenset()) -> Scenes:
+    """The filters of segments without edit operations."""
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
-    lines, vlabels = [], []
+    pictures, sounds = [], []
     # Picture and sound of a segment get the same length, counted from the planned start
     # and end: edges between frames would otherwise move them apart a little at each cut.
     f_end = frame_ends([s.duration for s in segs], fps)
@@ -237,13 +303,13 @@ def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
     for k, s in enumerate(segs):
         n, off = at[k]  # the segment's (seeked) input: its times are file time - off
         a_idx = (audio_map or {}).get(s.file, 0)
-        tm = f"{TONEMAP}," if s.file in tonemap else ""
+        sdr = s.file in tonemap
+        tm = f"{TONEMAP}," if sdr else ""  # after the scale: it is the slowest step by far
         frames = f_end[k] - f_start[k]
         dur = frames / fps
         vf = (f"[{n}:v:0]trim=start={s.start - off:.3f}:end={s.end - off:.3f},"
-              f"setpts=PTS-STARTPTS,{tm}"
-              f"fps={fps},{exact_frames(frames)},"
-              f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+              f"setpts=PTS-STARTPTS,"
+              f"fps={fps},{exact_frames(frames)},{fit(w, h, even=sdr)},{tm}"
               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format={pix_fmt}")
         af = (f"[{n}:a:{a_idx}]atrim=start={s.start - off:.3f}:"
               f"end={s.start + sound[k] / RATE - off:.6f},"
@@ -259,15 +325,12 @@ def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
             if ends:
                 vf += f",fade=t=out:st={dur - d:.3f}:d={d}"
                 af += f",afade=t=out:st={dur - d:.3f}:d={d}"
-        lines.append(f"{vf}[v{k}];")
-        vlabels.append(f"[v{k}]")
-        if audio:
-            lines.append(f"{af}[a{k}];")
-    lines.append(f"{''.join(vlabels)}concat=n={len(segs)}:v=1:a=0[v];")
-    if not audio:
-        return "\n".join(lines)[:-1] + "\n"
-    lines += join_sounds(sound, overlap)
-    return "\n".join(lines) + "\n"
+        pictures.append(vf)
+        sounds.append(af)
+    made = Scenes(fps, [*f_start, f_end[-1]], pictures, [0] * len(segs))
+    if audio:
+        made.sounds, made.samples, made.overlap = sounds, sound, overlap
+    return made
 
 
 def build_plan(
@@ -327,6 +390,8 @@ def build_plan(
     meta = ["-f", "ffmetadata", "-i", str(workdir / "chapters.ffmeta")]
     files = {"chapters.ffmeta": _ffmetadata(chapters)}
     tail = ["-movflags", "+faststart"] if output.suffix == ".mp4" else []
+    pieces: list[Piece] = []
+    pieces_dir: Path | None = None
 
     if mode == "copy":
         listing = []
@@ -347,16 +412,15 @@ def build_plan(
             codec, transfer = "h264", ""
             tonemap = frozenset(f for f, i in infos.items() if is_hdr(i))
         pix = "yuv420p10le" if codec == "hevc" else "yuv420p"
-        if edited:
-            from .effects import Out, filter_script
+        out = effects.Out(pix, bool(transfer), tonemap)
 
-            script, extra = filter_script(segs, at, bridge, first, audio, workdir,
-                                          Out(pix, bool(transfer), tonemap), audio_map)
-            files["filter.txt"] = script
-            files.update(extra)
-        else:
-            files["filter.txt"] = _filter_script(segs, at, first, audio, fade, audio_map,
-                                                 pix, tonemap)
+        def made(at: list[At]) -> Scenes:
+            if edited:
+                return effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map)
+            return _scenes(segs, at, first, audio, fade, audio_map, pix, tonemap)
+
+        whole = made(at)
+        files.update(whole.files)
         if fast:
             warnings.append(f"fast quality: {first['width']}x{first['height']} H.264"
                             + (", HDR tone-mapped to SDR" if tonemap else ""))
@@ -370,11 +434,48 @@ def build_plan(
                             "BT.2020) with HEVC 10-bit"
                             + ("" if hdrp or transfer != "smpte2084"
                                else "; no mastering metadata found in the source"))
-        cmd = [*base]
-        for f, off in inputs:  # seeked: decoding starts near the segment, not at 0:00
-            cmd += [*(["-ss", f"{off:.3f}"] if off > 0 else []), "-i", f]
-        cmd += [*meta, "-filter_complex_script", str(workdir / "filter.txt"), "-map", "[v]",
-                *(["-map", "[a]"] if audio else []),
-                "-map_metadata", f"{len(inputs)}", "-map_chapters", f"{len(inputs)}",
-                *_encoder_args(ff, codec, transfer, hdrp), *tail, str(tmp)]
-    return RenderPlan(mode, reason, str(output), str(tmp), cmd, files, total, chapters, warnings)
+        def pixels(file: str) -> int:
+            v = infos[file].get("video") or {}
+            return max(LEAST_PIXELS, int(v.get("width") or 0) * int(v.get("height") or 0))
+
+        picture_args = _picture_args(ff, codec, transfer, hdrp)
+        sound_args = [*(["-map", "[a]"] if audio else []), "-c:a", "aac", "-b:a", ff.audio_bitrate]
+        script = ["-filter_complex_script", str(workdir / "filter.txt")]
+        spans = split(segs, whole.groups(), pixels)
+        if len(spans) == 1:
+            graph = whole.picture(0, len(segs) - 1)
+            if audio:
+                graph = [*graph[:-1], graph[-1] + ";", *whole.sound()]
+            read, args = _input_args(inputs, ff.nvenc), ["-map", "[v]", *picture_args, *sound_args]
+            n = len(inputs)
+        else:
+            pieces_dir = output.with_name(f".{output.stem}.pieces")
+            at = []
+            read_by = []
+            for a, b in spans:
+                opened, seek, _ = input_clusters(segs[a:b + 1], sound=False)
+                read_by.append(opened)
+                at += seek
+            apart = made(at)
+            listing = ["ffconcat version 1.0"]
+            for i, ((a, b), opened) in enumerate(zip(spans, read_by, strict=True), 1):
+                name, path = f"piece{i}.txt", pieces_dir / f"{i:04d}.mp4"
+                seconds = (whole.starts[b + 1] - whole.starts[a]) / whole.fps
+                files[name] = "\n".join(apart.picture(a, b)) + "\n"
+                pieces.append(Piece([*base, *_input_args(opened, ff.nvenc),
+                                     "-filter_complex_script", str(workdir / name),
+                                     "-map", "[v]", *picture_args, str(path)], seconds))
+                listing += [f"file {_concat_quote(str(path))}", f"duration {seconds:.6f}"]
+            files["pieces.txt"] = "\n".join(listing) + "\n"
+            graph = whole.sound()
+            read = [*(_input_args(inputs) if audio else []),
+                    "-f", "concat", "-safe", "0", "-i", str(workdir / "pieces.txt")]
+            n = len(inputs) + 1 if audio else 1
+            args = ["-map", f"{n - 1}:v:0", "-c:v", "copy",
+                    *(["-tag:v", "hvc1"] if codec == "hevc" else []), *sound_args]
+        if graph:
+            files["filter.txt"] = "\n".join(graph) + "\n"
+        cmd = [*base, *read, *meta, *(script if graph else []), *args,
+               "-map_metadata", f"{n}", "-map_chapters", f"{n}", *tail, str(tmp)]
+    return RenderPlan(mode, reason, str(output), str(tmp), cmd, files, total, chapters, warnings,
+                      pieces=pieces, pieces_dir=str(pieces_dir) if pieces_dir else "")
