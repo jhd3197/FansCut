@@ -200,7 +200,10 @@ def test_forced_tracks_stay_forced():
         ("eng", False, True)
 
 
-def test_hdr10_survives_an_edited_render(tmp_path):
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+@pytest.mark.parametrize("open_pixels", [plan.OPEN_PIXELS, 1])  # in one go, and in pieces
+def test_hdr10_survives_an_edited_render(tmp_path, monkeypatch, open_pixels, container):
+    monkeypatch.setattr(plan, "OPEN_PIXELS", open_pixels)
     hdr = tmp_path / "hdr.mkv"
     md = ("G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)")
     subprocess.run([
@@ -212,14 +215,17 @@ def test_hdr10_survives_an_edited_render(tmp_path):
                         f"hdr10=1:repeat-headers=1:master-display={md}:max-cll=1000,400",
         "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
         "-c:a", "aac", "-shortest", str(hdr)], check=True)
-    cut = CutPlan([seg(str(hdr), 0.5, 3.5, video={"grade": {"saturation": 0.9}})],
-                  [], [], 0, 3, CutOptions())
-    out, work = tmp_path / "graded.mkv", tmp_path / "w"
+    cut = CutPlan([seg(str(hdr), 0.5, 2, video={"grade": {"saturation": 0.9}}),
+                   seg(str(hdr), 2.5, 4)], [], [], 0, 3, CutOptions())
+    out, work = tmp_path / f"graded.{container}", tmp_path / "w"
     work.mkdir()
     rp = plan.build_plan(cut, FF, out, work, lambda f: ffmpeg.probe(FF, f),
                          hdr_params=lambda f: ffmpeg.hdr10_params(FF, f))
-    assert "libx265" in rp.command and any("master-display" in c for c in rp.command)
+    encode = rp.pieces[0].command if rp.pieces else rp.command
+    assert len(rp.pieces) == (2 if open_pixels == 1 else 0)
+    assert "libx265" in encode and any("master-display" in c for c in encode)
     run.execute(rp, work, lambda _p: None)
+    assert duration(out) == pytest.approx(3, abs=0.1)
     info = ffmpeg.probe(FF, str(out))["video"]
     assert info["color_transfer"] == "smpte2084" and info["color_primaries"] == "bt2020"
     assert info["pix_fmt"] == "yuv420p10le"
