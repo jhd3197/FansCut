@@ -62,21 +62,31 @@ def _fitting(w: int, h: int) -> str:
             f":flags=lanczos,setsar=1,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,")
 
 
+def colours(v: dict[str, Any]) -> tuple[str, str, str]:
+    """A film's (primaries, transfer, matrix); what players assume when it doesn't say."""
+    primaries = v.get("color_primaries") or ("bt709" if (v["height"] or 0) >= 720
+                                             else "smpte170m")
+    return primaries, v.get("color_transfer") or primaries, v.get("color_space") or primaries
+
+
+def picture(v: dict[str, Any], codec: str) -> list[str]:
+    """ffmpeg's options for video in a film's format. `codec`: AVC or HEVC."""
+    ten_bit = "10" in v["pix_fmt"]
+    primaries, transfer, matrix = colours(v)
+    return ["-c:v", *(["libx265", "-x265-params", "log-level=error:open-gop=0", "-profile:v",
+                       "main10" if ten_bit else "main"] if codec == mkv.HEVC
+                      else ["libx264", "-profile:v", "high10" if ten_bit else "high"]),
+            "-g", "48", "-color_primaries", primaries, "-color_trc", transfer,
+            "-colorspace", matrix]
+
+
 def make(cfg: FFmpegCfg, out: Path, title: str, seconds: float, heads: list[mkv.Head],
          info: dict[str, Any], scene: Path | None = None) -> None:
     """Write the card as an MKV with the films' picture format, tracks and track numbers.
     `scene`: the drawn one to use (drawings.py), instead of the plain card."""
     v = info["video"]
-    w, h, tall = v["width"], v["height"], (v["height"] or 0) >= 720
-    primaries = v.get("color_primaries") or ("bt709" if tall else "smpte170m")
-    transfer = v.get("color_transfer") or primaries
-    matrix = v.get("color_space") or primaries
-    fps = rate(v.get("fps") or 24)
+    w, h, fps = v["width"], v["height"], rate(v.get("fps") or 24)
     audio = audio_tracks(heads)
-    ten_bit = "10" in v["pix_fmt"]
-    codec = (["libx265", "-x265-params", "log-level=error", "-profile:v",
-              "main10" if ten_bit else "main"] if heads[0].video.codec == mkv.HEVC
-             else ["libx264", "-profile:v", "high10" if ten_bit else "high"])
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f"{out.stem}.part.mkv")
     with tempfile.TemporaryDirectory(prefix="card-", dir=out.parent) as work:
@@ -94,12 +104,11 @@ def make(cfg: FFmpegCfg, out: Path, title: str, seconds: float, heads: list[mkv.
                     f"anullsrc=r={int(t.rate)}:cl={LAYOUTS[t.channels]}"]
         cmd += ["-filter_complex",
                 f"[0:v]fps={fps},{look}"
-                f"scale=out_color_matrix={'bt709' if matrix == 'bt709' else 'bt601'}"
+                f"scale=out_color_matrix={'bt709' if colours(v)[2] == 'bt709' else 'bt601'}"
                 f":out_range=tv,format={v['pix_fmt']}[v]", "-map", "[v]"]
         for i in range(len(audio)):
             cmd += ["-map", f"{i + 1}:a"]
-        cmd += ["-c:v", *codec, "-preset", "veryfast", "-crf", "20", "-g", "48",
-                "-color_primaries", primaries, "-color_trc", transfer, "-colorspace", matrix]
+        cmd += [*picture(v, heads[0].video.codec), "-preset", "veryfast", "-crf", "20"]
         for i, t in enumerate(audio):
             encoder, rates = SILENCE[t.codec]
             cmd += [f"-c:a:{i}", encoder, f"-b:a:{i}", rates[t.channels]]

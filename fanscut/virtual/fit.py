@@ -21,6 +21,7 @@ from .mkv import (
     BLOCK,
     BLOCK_GROUP,
     CLUSTER,
+    GAP_MS,
     HEVC,
     SIMPLE_BLOCK,
     VIDEO,
@@ -226,7 +227,7 @@ def _trimmed(t: Track, trim: Trim) -> Track:
     return replace(t, private=private, raw=master(0xAE, raw))
 
 
-def _renumbered(t: Track, number: int) -> Track:
+def renumbered(t: Track, number: int) -> Track:
     raw = b"".join(uint(i, number) if i == 0xD7 else whole for i, _, whole in children(
         next(d for _, d, _ in children(t.raw))))
     return replace(t, number=number, raw=master(0xAE, raw))
@@ -239,17 +240,18 @@ def fitted(head: Head, fit: Fit) -> Head:
         if t.kind == VIDEO and fit.trim and t is head.video:
             t = _trimmed(t, fit.trim)
         if t.number in fit.moves:
-            t = _renumbered(t, fit.moves[t.number])
+            t = renumbered(t, fit.moves[t.number])
         tracks.append(t)
     return replace(head, tracks=tracks)
 
 
 def part(head: Head, index: Index, fit: Fit, blocks: dict[int, Blocks],
-         stop: float | None = None, chapter: str = "", start: int = 0) -> Part:
+         stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS
+         ) -> Part:
     """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`."""
     return Part(fitted(head, fit), index, stop, chapter, fit.trim is not None,
                 {new: blocks[old].places for old, new in fit.moves.items()},
-                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start)
+                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap)
 
 
 # -- black bars ---------------------------------------------------------------------------------

@@ -34,9 +34,10 @@ from ..art import art_ref
 from ..categories.lists import scene_for
 from ..library import known, scan
 from ..library.check import TEMP_NAME
+from ..render import ffmpeg
 from ..render.plan import safe_name
 from ..schema import dumps
-from . import cards, covers, drawings, mkv, points
+from . import cards, covers, drawings, joins, mkv, points
 from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
 from .fit import Fit, fitted, picture_area
@@ -57,6 +58,8 @@ COVER = "slices"
 LOOK_AGAIN = 20  # seconds a played movie's files are taken to be the same; players ask often
 EARLY = 6.0  # seconds: a start this much before the picked one is worth a word
 SAME_LENGTH = 1.0  # seconds: a replaced episode this close keeps its start and end
+MAKERS = max(1, min(6, (os.cpu_count() or 4) // 4))  # join clips made side by side
+AROUND = 5000  # ms before and after a join that its preview shows
 EXTRA = re.compile(r"\b(sample|trailer|featurette|behind the scenes|deleted)\b", re.IGNORECASE)
 
 
@@ -94,6 +97,23 @@ def _is_card(part: dict[str, Any]) -> bool:
     """An intermission among the parts; movies prepared before shows could be joined have
     no `kind`."""
     return str(part.get("kind") or ("film" if part["chapter"] else "card")) == "card"
+
+
+def _join(doc: dict[str, Any], i: int) -> str:
+    """How film `i` follows the one before it: as chosen, or by itself. A show's episodes
+    get a join clip once both their points are saved: until then nothing is left out."""
+    f = doc["films"][i]
+    if f.get("join"):
+        return str(f["join"])
+    if doc["intermission"]:
+        return joins.CARD
+    ready = doc.get("series") and f.get("start") and doc["films"][i - 1]["credits"] is not None
+    return joins.BEST if ready else joins.STRAIGHT
+
+
+def _carded(doc: dict[str, Any]) -> list[str]:
+    """The films with an intermission in front of them."""
+    return [f["title"] for i, f in enumerate(doc["films"]) if i and _join(doc, i) == joins.CARD]
 
 
 @dataclass
@@ -154,7 +174,7 @@ class VirtualService:
         if not 2 <= len(films) <= MAX_FILMS:
             raise AppError(f"pick between 2 and {MAX_FILMS} films or episodes")
         library = self._entries(films)
-        out = []
+        out: list[dict[str, Any]] = []
         for f in films:
             m = library.get(ident(f))
             if m is None:
@@ -177,6 +197,8 @@ class VirtualService:
                 row |= {"episode": m.episode, "season": m.season}
                 if start is not None or at is not None:
                     row["length"] = length  # another file later: are they still right?
+            if f.get("join") and out:  # nothing comes before the first one
+                row["join"] = f["join"]
             out.append(row)
         if len({ident(f) for f in out}) < len(out):
             raise AppError("a film is in the list twice")
@@ -364,9 +386,14 @@ class VirtualService:
         }
         if built.get("parts"):
             out |= {k: built[k] for k in ("size", "duration", "extra")}
+        for made in built.get("joins", []) if current else []:
+            if made["film"] < len(out["films"]):
+                out["films"][made["film"]]["joined"] = made
+        for i, f in enumerate(out["films"]):
+            f |= {"join": f.get("join", ""), "joins": _join(doc, i) if i else ""}
         # a scene that was drawn after the movie was prepared: it can be prepared again
         plain = [p for p in built.get("parts", []) if _is_card(p) and not p.get("drawn")]
-        drawn = doc["intermission"] and doc["style"] != drawings.PLAIN
+        drawn = doc["style"] != drawings.PLAIN and bool(_carded(doc))
         out["undrawn"] = self.undrawn(vid) if drawn else []
         out["restyle"] = state == "ready" and drawn and bool(plain) and not out["undrawn"]
         if doc.get("series"):
@@ -442,17 +469,19 @@ class VirtualService:
             what = "episodes" if row["doc"].get("series") else "films"
             return {"message": f"These {what} don't fit together yet. Open it to see why.",
                     "problems": len(built["problems"])}
+        self._tidy(vid, built)
         return {"message": f"{row['title']} is ready to play", "duration": built["duration"]}
 
     def _prepare(self, row: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         doc = row["doc"]
-        steps = 1 + len(doc["films"]) + (1 if doc["intermission"] else 0)
+        steps = 1 + len(doc["films"]) + (1 if any(
+            _join(doc, i) != joins.STRAIGHT for i in range(1, len(doc["films"]))) else 0)
         ctx.phase(1, steps, f"Checking the {'episodes' if doc.get('series') else 'films'}")
         found, offline = self._files(doc)
         if offline:  # keep the last good version rather than call every film missing
             raise AppError(f"the library can't be read: {offline}")
         picked = self.pick([(f["title"], m, f.get("file", "")) for f, m in zip(
-            doc["films"], found, strict=True)], doc["intermission"], ctx.check)
+            doc["films"], found, strict=True)], bool(_carded(doc)), ctx.check)
         report, films = picked.report, picked.films
         out: dict[str, Any] = {
             "signature": self._signature(row, found, picked.paths),
@@ -468,6 +497,8 @@ class VirtualService:
             return out
 
         parts: list[dict[str, Any]] = []
+        sides: list[joins.Side] = []
+        picked_at: list[tuple[float | None, float]] = []  # where each one starts and ends, ms
         last = len(films) - 1
         for i, (f, film) in enumerate(zip(doc["films"], films, strict=True)):
             ctx.phase(2 + i, steps, "Reading where everything is", f["title"])
@@ -479,6 +510,7 @@ class VirtualService:
             except mkv.MkvError as exc:
                 return {**out, "problems": [{"film": i, "text": str(exc)}]}
             stop, start = None, 0
+            begins = 0.0
             if self._moved(f, film.head.duration / 1000):
                 report.note(i, "Its file was replaced by one of another length, so it plays in "
                                "full. Check its start and end again.")
@@ -486,29 +518,37 @@ class VirtualService:
                 if f["credits"] is not None and i < last:  # the last film plays to its end
                     stop = (f["credits"] + doc["credits_seconds"]) * 1000
                 if f.get("start"):
-                    start = mkv.start_point(film.head, index, f["start"] * 1000)
+                    begins = f["start"] * 1000
+                    start = mkv.start_point(film.head, index, begins)
                     early = f["start"] - start / 1000
-                    if early > EARLY:
+                    if early > EARLY and not (i and _join(doc, i) in joins.MADE):
                         report.note(i, f"It starts {early:.0f} s earlier than picked: the first "
                                        "place before it where a player can begin.")
+            sides.append(joins.Side(film, fit, index))
+            picked_at.append((stop, begins))
             parts.append({"kind": "film", "path": film.head.path, "size": film.head.size,
                           "mtime": film.head.mtime, "start": start, "stop": stop,
                           "chapter": f["title"], "trim": fit.trim,
                           "moves": sorted(fit.moves.items()),
                           "echoes": sorted(fit.echoes.items())})
-        if doc["intermission"]:
-            ctx.phase(steps, steps, "Making the intermissions")
-            parts = self._with_cards(row["id"], doc, [self._as_shown(f, fit) for f, fit in zip(
-                films, report.fits, strict=True)], parts, ctx)
+        parts, made = self._joined(row["id"], doc, sides, picked_at, parts,
+                                   lambda name: ctx.phase(steps, steps, name),
+                                   ctx.part(steps - 1, steps))
         layout = self._build(parts, row["title"])
+        at = 0
+        for n, p in enumerate(parts):
+            if n and p["kind"] == "film":  # when the scenes change, in the whole movie
+                begin = layout.starts[n - 1 if parts[n - 1]["kind"] != "film" else n]
+                made[at]["at"] = round(begin / 1000 + made[at].get("at", 0), 3)
+                at += 1
         with self._lock:
             self._remember(out["signature"], layout)
         for kind in ("poster", "backdrop"):  # so that players find them right away
             self.cover(row["id"], kind=kind)
-        return {**out, "parts": parts, "size": layout.size,
+        return {**out, "parts": parts, "joins": made, "size": layout.size,
                 "duration": layout.duration / 1000,
-                # what it takes on disk: the intermissions
-                "extra": sum(p["size"] for p in parts if _is_card(p))}
+                # what it takes on disk: the intermissions and join clips
+                "extra": sum(p["size"] for p in parts if p["kind"] != "film")}
 
     @staticmethod
     def _as_shown(film: Film, fit: Fit) -> Film:
@@ -788,40 +828,146 @@ class VirtualService:
         area = json.loads(found)
         return (area[0], area[1], area[2], area[3]) if area else None
 
-    def _with_cards(self, vid: str, doc: dict[str, Any], films: list[Film],
-                    parts: list[dict[str, Any]], ctx: JobContext) -> list[dict[str, Any]]:
-        """The parts with an intermission in front of every film but the first."""
-        seconds, heads = doc["intermission_seconds"], [f.head for f in films]
+    def _joined(self, vid: str, doc: dict[str, Any], sides: list[joins.Side],
+                picked: list[tuple[float | None, float]], parts: list[dict[str, Any]],
+                phase: Callable[[str], None], tick: Callable[[float], None]
+                ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """(the parts with what goes between them, how each film follows the one before it)."""
+        wanted = {i: _join(doc, i) for i in range(1, len(parts))}
+        clips: dict[int, tuple[Path, dict[str, Any]]] = {}
+        folder = self._folder(vid) / "joins"
+        todo = [i for i, kind in wanted.items() if kind in joins.MADE]
+
+        def make(i: int) -> tuple[Path, dict[str, Any]]:
+            files = [[s.film.head.path, s.film.head.size, s.film.head.mtime, s.fit.trim,
+                      sorted(s.fit.moves.items()), sorted(s.fit.echoes.items())]
+                     for s in sides[i - 1:i + 1]]
+            end, start = picked[i - 1][0], picked[i][1]
+            out = folder / f"{_hash([joins.VERSION, files, end, start, wanted[i]])}.mkv"
+            return out, joins.make(self.core.cfg.ffmpeg, out, sides[i - 1], sides[i], end, start,
+                                   wanted[i])
+        if todo:
+            phase("Making the joins")
+            with ThreadPoolExecutor(MAKERS) as ex:
+                jobs = [ex.submit(make, i) for i in todo]
+                try:
+                    for n, (i, job) in enumerate(zip(todo, jobs, strict=True)):
+                        clips[i] = job.result()
+                        tick(n / len(todo))
+                except BaseException:  # cancelled: the clips not begun yet are not made
+                    ex.shutdown(cancel_futures=True)
+                    raise
+        if joins.CARD in wanted.values():
+            phase("Making the intermissions")
+        shown = [self._as_shown(s.film, s.fit) for s in sides]
+        out, notes = [parts[0]], []
+        for i, kind in wanted.items():
+            tick(1.0)
+            note: dict[str, Any] = {"film": i, "mode": kind, "why": ""}
+            if kind == joins.CARD:
+                path, drawn = self._card(vid, doc, shown, i)
+                between: dict[str, Any] = {"kind": "card", "drawn": drawn}
+            elif i in clips:
+                path, made = clips[i]
+                note |= {"mode": made["mode"], "why": made["why"], "clip": path.stem}
+                between = {"kind": "join", "gap": 0}
+                if made["mode"] != joins.STRAIGHT:
+                    out[-1] = {**out[-1], "stop": made["stop"], "gap": 0}
+                    parts[i] = {**parts[i], "start": made["start"]}
+                    note |= {"at": made["at"] / 1000, "end": made["end"] / 1000,
+                             "begin": made["begin"] / 1000}
+            if note["mode"] != joins.STRAIGHT:
+                head = mkv.read_head(str(path))
+                self._index(head)
+                out.append({**between, "path": str(path), "size": head.size, "mtime": head.mtime,
+                            "stop": None, "chapter": ""})
+            out.append(parts[i])
+            notes.append(note)
+        return out, notes
+
+    def _card(self, vid: str, doc: dict[str, Any], films: list[Film], i: int) -> tuple[Path, bool]:
+        """(the intermission in front of film `i`, is it a drawn one?)."""
+        seconds, heads, film = doc["intermission_seconds"], [f.head for f in films], films[i]
         shape = json.dumps([1, films[0].info.get("video"),
                             [t.raw.hex() for h in heads for t in h.tracks if t.kind == mkv.AUDIO]])
-        out, made = [parts[0]], set()
-        for film, part in zip(films[1:], parts[1:], strict=True):
-            ctx.check()
-            scene = self.drawings.find(doc["style"], film.title)
-            look = scene.name if scene else seconds
-            name = hashlib.sha256(f"{shape}|{look}|{film.title}".encode()).hexdigest()[:16]
-            card = self._folder(vid) / f"{name}.mkv"
-            made.add(card.name)
-            if not card.is_file():
-                cards.make(self.core.cfg.ffmpeg, card, film.title, seconds, heads,
-                           films[0].info, scene)
-            head = mkv.read_head(str(card))
-            self._index(head)
-            out += [{"kind": "card", "path": str(card), "size": head.size, "mtime": head.mtime,
-                     "stop": None, "chapter": "", "drawn": scene is not None}, part]
-        for old in self._folder(vid).glob("*.mkv"):
-            if old.name not in made:
-                old.unlink(missing_ok=True)
+        scene = self.drawings.find(doc["style"], film.title)
+        look = scene.name if scene else seconds
+        name = hashlib.sha256(f"{shape}|{look}|{film.title}".encode()).hexdigest()[:16]
+        card = self._folder(vid) / f"{name}.mkv"
+        if not card.is_file():
+            cards.make(self.core.cfg.ffmpeg, card, film.title, seconds, heads, films[0].info, scene)
+        return card, scene is not None
+
+    def _tidy(self, vid: str, built: dict[str, Any]) -> None:
+        """Delete the intermissions, join clips and previews this movie doesn't use any more:
+        once it is saved, since the version before plays until then."""
+        folder = self._folder(vid)
+        keep = {*(p["path"] for p in built["parts"]),
+                *(str(self._preview(vid, around)) for around in self._around(built["parts"])),
+                *(str(folder / "joins" / f"{j['clip']}.json") for j in built["joins"]
+                  if "clip" in j)}
+        for old in [*folder.glob("*.mkv"), *(folder / "joins").glob("*.*")]:
+            if str(old) not in keep and old.is_file():
+                try:
+                    old.unlink(missing_ok=True)
+                except OSError:  # being played: the next time
+                    continue
                 self.core.db.execute("DELETE FROM mkv_facts WHERE path = ?", (str(old),))
+        for left in (folder / "joins").glob("join-*"):  # of a clip that was interrupted
+            shutil.rmtree(left, ignore_errors=True)
         rows = [{**DEFAULTS, **json.loads(r["doc"])}
                 for r in self.core.db.query("SELECT doc FROM virtuals")]
         self.drawings.clean({(d["style"], f["title"]) for d in rows for f in d["films"][1:]})
+
+    # -- what a join looks like -----------------------------------------------------------
+    @staticmethod
+    def _around(parts: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        """For each film but the first: the one before it, what is between them, and it."""
+        films = [n for n, p in enumerate(parts) if not _is_card(p) and p.get("kind") != "join"]
+        return [parts[a:b + 1] for a, b in zip(films, films[1:], strict=False)]
+
+    def _preview(self, vid: str, around: list[dict[str, Any]]) -> Path:
+        name = _hash([AROUND, *({k: p.get(k) for k in ("path", "size", "mtime", "start", "stop")}
+                                for p in around)])
+        return self._folder(vid) / "joins" / f"preview-{name}.mp4"
+
+    def preview(self, vid: str, n: int) -> Path:
+        """A few seconds around where film `n` follows the one before it, for browsers."""
+        built = self._row(vid)["built"]
+        found = self._around(built.get("parts", []))
+        if not 1 <= n <= len(found):
+            raise NotFoundError("this movie has no such join; prepare it first")
+        around = found[n - 1]
+        out = self._preview(vid, around)
+        if not out.is_file():
+            self._unchanged(around)
+            before, after = dict(around[0]), dict(around[-1])
+            head = mkv.read_head(before["path"])
+            stop = before["stop"] if before["stop"] is not None else head.duration
+            before["start"] = max(before.get("start", 0), mkv.start_point(
+                head, self._index(head), stop - AROUND))
+            until = after.get("start", 0) + AROUND
+            after["stop"] = until if after["stop"] is None else min(after["stop"], until)
+            layout = self._build([before, *around[1:-1], after], "")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            part = out.with_name(f"{uuid.uuid4().hex}.part.mp4")
+            try:
+                ffmpeg.run_piped(
+                    [self.core.cfg.ffmpeg.binary, "-v", "error", "-y", "-i", "pipe:0", "-map",
+                     "0:v:0", "-map", "0:a:0?", "-vf", "scale=-2:min(480\\,ih),format=yuv420p",
+                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac",
+                     "-ac", "2", "-b:a", "160k", "-movflags", "+faststart", str(part)],
+                    b"".join(layout.read(0, layout.size)), timeout=120)
+                part.replace(out)
+            finally:
+                part.unlink(missing_ok=True)
         return out
 
     def undrawn(self, vid: str, style: str = "") -> list[str]:
         """The films whose intermission in this style (or its own) still has to be drawn."""
         doc = self._row(vid)["doc"]
-        return self.drawings.missing(style or doc["style"], [f["title"] for f in doc["films"][1:]])
+        return self.drawings.missing(style or doc["style"], _carded(doc) or [
+            f["title"] for f in doc["films"][1:]])
 
     def _fact(self, head: mkv.Head | Stamp, kind: str, find: Callable[[], bytes]) -> bytes:
         """Something slow to find out about a file: remembered until the file changes."""
@@ -866,7 +1012,8 @@ class VirtualService:
             fit = Fit(tuple(p["trim"]) if p.get("trim") else None, dict(p.get("moves", [])),
                       dict(p.get("echoes", [])))
             out.append(fit_part(head, self._index(head), fit, self._blocks(head, fit.scan),
-                                p["stop"], p["chapter"], p.get("start", 0)))
+                                p["stop"], p["chapter"], p.get("start", 0),
+                                p.get("gap", mkv.GAP_MS)))
         return mkv.Layout(out, title)
 
     def _remember(self, signature: str, layout: mkv.Layout) -> None:

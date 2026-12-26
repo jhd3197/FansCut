@@ -464,6 +464,103 @@ def read_blocks(head: Head, index: Index, numbers: set[int],
     return found
 
 
+# -- single frames ----------------------------------------------------------------------
+@dataclass(slots=True)
+class Frame:
+    ms: int
+    data: bytes
+    key: bool = False
+    duration: int | None = None  # how long a subtitle stays
+    cluster: int = 0  # when the cluster it was read from starts
+
+
+def _laced(data: bytes, flags: int) -> list[bytes]:
+    """The frames of one block: small audio frames often share one."""
+    kind = flags >> 1 & 3
+    if not kind:
+        return [data]
+    count, p = data[0] + 1, 1
+    sizes: list[int] = []
+    if kind == 1:  # Xiph
+        for _ in range(count - 1):
+            n = 0
+            while data[p] == 255:
+                n, p = n + 255, p + 1
+            sizes.append(n + data[p])
+            p += 1
+    elif kind == 3:  # EBML: the first size, then differences
+        for k in range(count - 1):
+            q = p
+            v, p = vint(data, p)
+            v = v or 0
+            sizes.append(sizes[-1] + v - ((1 << (7 * (p - q) - 1)) - 1) if k else v)
+    else:
+        sizes = [(len(data) - p) // count] * (count - 1)
+    out = []
+    for n in sizes:
+        out.append(data[p:p + n])
+        p += n
+    return [*out, data[p:]]
+
+
+def read_frames(head: Head, index: Index, start: float, stop: float, bare: set[int]
+                ) -> dict[int, list[Frame]]:
+    """The frames in the clusters that begin within [start, stop) ms, by track, as they are
+    stored. Those of the `bare` tracks come without their bytes."""
+    out: dict[int, list[Frame]] = {t.number: [] for t in head.tracks}
+    with Reader(head.path) as r:
+        for _, ms, a, end in (c for c in index.clusters if start <= c[1] < stop):
+            b = r.at(a, end - a)
+            for i, q, last in _spans(b, 0, len(b)):
+                at, length, key = q, None, False
+                if i == BLOCK_GROUP:
+                    inside = {j: (x, y) for j, x, y in _spans(b, q, last)}
+                    if BLOCK not in inside:
+                        continue
+                    at, last = inside[BLOCK]
+                    key = 0xFB not in inside  # nothing it refers to
+                    if 0x9B in inside:
+                        length = num(b[slice(*inside[0x9B])])
+                elif i != SIMPLE_BLOCK:
+                    continue
+                n, p = vint(b, at)
+                flags, rel = b[p + 2], struct.unpack(">h", b[p:p + 2])[0]
+                if n not in out:
+                    continue
+                key = key or i == SIMPLE_BLOCK and bool(flags & 0x80)
+                data = [b""] if n in bare else _laced(b[p + 3:last], flags)
+                out[n] += [Frame(ms + rel, d, key, length, ms) for d in data]
+    return out
+
+
+def write(path: str, tracks: list[bytes], video: int, frames: list[tuple[int, Frame]],
+          duration: float) -> None:
+    """A small file from frames in the order given: (track number, frame). It starts a
+    cluster at each of the video's keyframes."""
+    groups: list[list[tuple[int, Frame]]] = []
+    for n, f in frames:
+        if not groups or n == video and f.key and any(m == video for m, _ in groups[-1]) \
+                or f.ms - groups[-1][0][1].ms > 5000:
+            groups.append([])
+        groups[-1].append((n, f))
+    body = bytearray()
+    cues: list[tuple[int, int]] = []
+    for group in groups:
+        base = max(0, min(f.ms for _, f in group))
+        blocks = b""
+        for n, f in group:
+            if n == video and f.key:
+                cues.append((f.ms, len(body)))
+            block = bytes((0x80 | n,)) + struct.pack(">h", f.ms - base)
+            blocks += master(SIMPLE_BLOCK, block + bytes((f.key << 7,)) + f.data) \
+                if f.duration is None else master(BLOCK_GROUP, master(BLOCK, block + b"\0" + f.data)
+                                                  + uint(0x9B, f.duration))
+        body += master(CLUSTER, uint(TIMESTAMP, base) + blocks)
+    head = _header(tracks, video, duration, "", [], cues, len(body))
+    with open(path, "wb") as out:
+        out.write(head + body)
+
+
 # -- video parameter sets ------------------------------------------------------------
 def param_sets(codec: str, private: bytes) -> tuple[bytes, int]:
     """(the parameter sets as length-prefixed NALs, bytes per length) from avcC or hvcC.
@@ -577,21 +674,32 @@ def _restarts(r: Reader, block: int, codec: str, width: int) -> bool:
     return bool(kinds) and all(BLA <= k <= 20 for k in kinds)
 
 
+def _opens(r: Reader, video: Track, blocks: int, key: int) -> bool:
+    """Is this keyframe the first picture of its cluster, and does it need no other?"""
+    before = r.at(blocks, key - blocks) if key > blocks else b""
+    return next(_blocks_of(before, {video.number}), None) is None and _restarts(
+        r, key, video.codec, param_sets(video.codec, video.private)[1])
+
+
 def start_point(head: Head, index: Index, at: float) -> int:
     """The last moment (ms) at or before `at` where playing can start: a cluster that opens
     with a picture that needs no other. 0 = the film's beginning. For `Part.start`."""
-    video = head.video
-    _, width = param_sets(video.codec, video.private)
     with Reader(head.path) as r:
         for offset, ms, blocks, _ in reversed(index.clusters[1:]):
             keys = index.keys.get(offset)
-            if not keys or keys[0][0] > at:
-                continue
-            before = r.at(blocks, keys[0][1] - blocks) if keys[0][1] > blocks else b""
-            if next(_blocks_of(before, {video.number}), None) is None \
-                    and _restarts(r, keys[0][1], video.codec, width):
+            if keys and keys[0][0] <= at and _opens(r, head.video, blocks, keys[0][1]):
                 return ms
     return 0
+
+
+def next_start(head: Head, index: Index, at: float) -> tuple[int, int] | None:
+    """The first such moment whose picture shows at or after `at`: (ms, that picture's ms)."""
+    with Reader(head.path) as r:
+        for offset, ms, blocks, _ in index.clusters[1:]:
+            keys = index.keys.get(offset)
+            if keys and keys[0][0] >= at and _opens(r, head.video, blocks, keys[0][1]):
+                return ms, keys[0][0]
+    return None
 
 
 def _broken_link(h: bytes, width: int, new: bytes, used: int) -> tuple[bytes, int]:
@@ -640,6 +748,34 @@ class Echo:
         if len(out) != self.size:
             raise OSError("a film has changed since it was read")
         return bytes(out)
+
+
+def _header(tracks: list[bytes], video: int, duration: float, title: str,
+            chapters: list[tuple[int, str]], cues: list[tuple[int, int]], body: int) -> bytes:
+    """Everything in front of the clusters. `cues`: (ms, where in the `body` bytes of
+    clusters) of each keyframe."""
+    info = master(INFO, uint(0x2AD7B1, 1_000_000)
+                  + master(0x4489, struct.pack(">d", duration))
+                  + (master(0x7BA9, title.encode()) if title else b"")
+                  + master(0x4D80, b"FansCut") + master(0x5741, b"FansCut"))
+    atoms = b"".join(
+        master(0xB6, uint(0x73C4, n + 1) + uint(0x91, at * 1_000_000)
+               + master(0x80, master(0x85, name.encode()) + master(0x437C, b"und")))
+        for n, (at, name) in enumerate(chapters))
+    front = (info + master(TRACKS, b"".join(tracks))
+             + (master(CHAPTERS, master(0x45B9, atoms)) if atoms else b""))
+
+    def index(base: int) -> bytes:
+        return master(CUES, b"".join(
+            master(0xBB, uint(0xB3, at, 5)
+                   + master(0xB7, uint(0xF7, video) + uint(0xF1, base + pos, 8)))
+            for at, pos in cues))
+
+    base = len(front) + len(index(0))  # fixed-width numbers: the real one is as long
+    ebml = master(EBML, uint(0x4286, 1) + uint(0x42F7, 1) + uint(0x42F2, 4)
+                  + uint(0x42F3, 8) + master(0x4282, b"matroska")
+                  + uint(0x4287, 4) + uint(0x4285, 2))
+    return ebml + b"\x18\x53\x80\x67" + size(base + body, 8) + front + index(base)
 
 
 # generated bytes, (part, offset, length) of a film, or a track played twice
@@ -704,7 +840,12 @@ class Layout:
             shift += math.ceil(length - base) + part.gap
         self.duration = shift - parts[-1].gap
 
-        head = self._header(parts, title, chapters, cues, pos)
+        tracks: dict[int, bytes] = {}
+        for p in parts:  # every track number any part uses, or players drop its cluster
+            for t in p.head.tracks:
+                tracks.setdefault(t.number, t.raw)
+        head = _header([tracks[k] for k in sorted(tracks)], parts[0].head.video.number,
+                       self.duration, title, chapters, cues, pos)
         self.offsets = [0]
         self.pieces: list[Piece] = [head]
         at = len(head)
@@ -714,36 +855,6 @@ class Layout:
             at += _len(x)
         self.size = at
         self.generated = sum(len(x) for x in self.pieces if isinstance(x, bytes))
-
-    def _header(self, parts: list[Part], title: str, chapters: list[tuple[int, str]],
-                cues: list[tuple[int, int]], body: int) -> bytes:
-        tracks: dict[int, bytes] = {}
-        for p in parts:  # every track number any part uses, or players drop its cluster
-            for t in p.head.tracks:
-                tracks.setdefault(t.number, t.raw)
-        video = parts[0].head.video.number
-        info = master(INFO, uint(0x2AD7B1, 1_000_000)
-                      + master(0x4489, struct.pack(">d", self.duration))
-                      + (master(0x7BA9, title.encode()) if title else b"")
-                      + master(0x4D80, b"FansCut") + master(0x5741, b"FansCut"))
-        atoms = b"".join(
-            master(0xB6, uint(0x73C4, n + 1) + uint(0x91, at * 1_000_000)
-                   + master(0x80, master(0x85, name.encode()) + master(0x437C, b"und")))
-            for n, (at, name) in enumerate(chapters))
-        front = (info + master(TRACKS, b"".join(tracks[k] for k in sorted(tracks)))
-                 + (master(CHAPTERS, master(0x45B9, atoms)) if atoms else b""))
-
-        def index(base: int) -> bytes:
-            return master(CUES, b"".join(
-                master(0xBB, uint(0xB3, at, 5)
-                       + master(0xB7, uint(0xF7, video) + uint(0xF1, base + pos, 8)))
-                for at, pos in cues))
-
-        base = len(front) + len(index(0))  # fixed-width numbers: the real one is as long
-        ebml = master(EBML, uint(0x4286, 1) + uint(0x42F7, 1) + uint(0x42F2, 4)
-                      + uint(0x42F3, 8) + master(0x4282, b"matroska")
-                      + uint(0x4287, 4) + uint(0x4285, 2))
-        return ebml + b"\x18\x53\x80\x67" + size(base + body, 8) + front + index(base)
 
     def read(self, offset: int, length: int) -> Iterator[bytes]:
         """The bytes [offset, offset + length), a chunk at a time."""
@@ -845,6 +956,7 @@ def renumber(path: str, numbers: dict[int, int]) -> None:
         f.write(b)
 
 
-__all__ = ["AUDIO", "AVC", "HEVC", "SUBTITLE", "VIDEO", "Blocks", "Echo", "Head", "Index",
-           "Layout", "MkvError", "Part", "Track", "is_mkv", "param_sets", "read_blocks",
-           "read_head", "read_index", "renumber"]
+__all__ = ["AUDIO", "AVC", "HEVC", "SUBTITLE", "VIDEO", "Blocks", "Echo", "Frame", "Head",
+           "Index", "Layout", "MkvError", "Part", "Track", "is_mkv", "next_start", "param_sets",
+           "read_blocks", "read_frames", "read_head", "read_index", "renumber", "start_point",
+           "write"]

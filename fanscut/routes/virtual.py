@@ -10,7 +10,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterator
 from email.utils import formatdate
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
@@ -46,6 +46,9 @@ class FilmBody(BaseModel):
     credits: float | None = Field(default=None, gt=0, le=86_400)
     # another copy of it to play, by file name; "" = the one that fits best
     file: str = Field(default="", max_length=500)
+    # how it follows the one before it; "" = an intermission where the movie has them, the
+    # best join between episodes whose points are saved, or else straight on
+    join: Literal["", "best", "blend", "cut", "straight", "intermission"] = ""
 
 
 class ChangeBody(BaseModel):
@@ -204,6 +207,12 @@ def undrawn_intermissions(core: CoreDep, vid: str,
 def virtual_frame(core: CoreDep, vid: str, n: int, t: float = Query(ge=0)) -> FileResponse:
     """A still of its film `n` (0 = the first), from the copy that plays."""
     return FileResponse(core.virtual.frame(vid, n, t), media_type="image/jpeg")
+
+
+@router.get("/virtual/{vid}/joins/{n}/preview", dependencies=FRAME_LIMIT)
+def virtual_join(core: CoreDep, vid: str, n: int) -> FileResponse:
+    """The seconds around where its film `n` follows the one before it, as a short MP4."""
+    return FileResponse(core.virtual.preview(vid, n), media_type="video/mp4")
 
 
 @router.put("/virtual/{vid}")

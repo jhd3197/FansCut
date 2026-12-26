@@ -312,24 +312,35 @@ def _tracks(films: list[Film], out: Report) -> None:
                                 "throughout.")
 
 
-def _intermission(films: list[Film], out: Report) -> None:
+def _makeable(t: Track) -> bool:
+    """Can ffmpeg make audio that carries on where this track stops?"""
+    if t.codec == "A_AAC" and (aac(t.private)[0] != 2 or aac(t.private)[3]):
+        return False
+    return t.channels in SILENCE.get(t.codec, ("", {}))[1] and not t.encodings
+
+
+def unmade(films: list[Film], fits: list[Fit]) -> str:
+    """What about these films new pictures and sound can't match, "" = nothing. A picture
+    between two films (an intermission, a join clip) is encoded to look like theirs."""
     video = films[0].info.get("video") or {}
     if (video.get("hdr") or "SDR") != "SDR":
-        out.problem(None, "Intermissions can't be made for HDR films yet. "
-                          "Turn the intermission off to join these.")
-        return
+        return "HDR"
     if video.get("pix_fmt") not in ("yuv420p", "yuv420p10le"):
-        out.problem(None, f"Intermissions can't be made in {video.get('pix_fmt')} colour. "
-                          "Turn the intermission off to join these.")
-        return
-    for t in audio_tracks([fitted(f.head, out.fits[i]) for i, f in enumerate(films)]):
-        fine = t.channels in SILENCE.get(t.codec, ("", {}))[1] and not t.encodings
-        if t.codec == "A_AAC" and (aac(t.private)[0] != 2 or aac(t.private)[3]):
-            fine = False
-        if not fine:
-            out.problem(None, f"The intermission can't match {_name(t)} (track {t.number}). "
-                              "Turn the intermission off to join these.")
-            return
+        return f"{video.get('pix_fmt')} colour"
+    for t in audio_tracks([fitted(f.head, fit) for f, fit in zip(films, fits, strict=True)]):
+        if not _makeable(t):
+            return f"{_name(t)} (track {t.number})"
+    return ""
+
+
+def _intermission(films: list[Film], out: Report) -> None:
+    what = unmade(films, out.fits)
+    if what == "HDR":
+        what = "Intermissions can't be made for HDR films yet."
+    elif what:
+        what = f"The intermission can't match {what}."
+    if what:
+        out.problem(None, f"{what} Turn the intermission off to join these.")
 
 
 def audio_tracks(heads: list[Head]) -> list[Track]:
