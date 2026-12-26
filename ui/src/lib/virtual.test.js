@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fmtBytes, isOpen, joinLine, joinText, mountCommand, moved, nudged, placeOf, reasons, setGroups, sharedNotes, startTimes, toCheck, withSuggested } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, joinLine, joinText, mountCommand, moved, nudged, placeOf, reasons, setGroups, sharedNotes, startTimes, toCheck, withSuggested } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -49,6 +49,14 @@ describe('joins', () => {
   it('is saved with its film', () => {
     expect(choiceOf({ key: 'k', episode: 'S01E02', join: 'cut' })).toMatchObject({ episode: 'S01E02', join: 'cut' });
     expect(choiceOf({ key: 'k', join: '', start: 4 })).toEqual({ key: 'k', credits: null, file: '', start: 4 });
+  });
+});
+
+describe('fixable', () => {
+  it('names the films a copy can be made of, and the room for all', () => {
+    const f = (id, fix) => ({ id, fix });
+    expect(fixable([f('a', null), f('b', { size: 300, why: '' }), f('c', { size: null, why: 'HDR' }), f('d', { size: 20 })])).toEqual([['b', 'd'], 320]);
+    expect(fixable([f('a', null), { id: 'x' }])).toEqual([[], 0]);
   });
 });
 

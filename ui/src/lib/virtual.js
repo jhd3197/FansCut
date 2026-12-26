@@ -120,6 +120,12 @@ export const choiceOf = ({ key, episode, start, credits, file, join }) => ({
   ...(episode ? { episode, start: start || null } : {}), ...(join ? { join } : {}),
 });
 
+// The films a copy can be made of, so that they fit the others: [their ids, room at most].
+export function fixable(films) {
+  const can = films.filter((f) => f.fix?.size);
+  return [can.map((f) => f.id), can.reduce((n, f) => n + f.fix.size, 0)];
+}
+
 // How one film can lead into the next: [id, name, what it does].
 export const JOINS = [
   ['best', 'Best', 'Blends when the ending fades to one colour, else cuts.'],

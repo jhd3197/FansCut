@@ -156,7 +156,21 @@ test('join a show, pick where an episode starts and play it', async ({ page, req
   expect(probe.chapters.map((c) => c.tags.title)).toEqual(['S01E01', 'S01E02', 'S01E03', 'S02E01']);
   expect(Math.abs(Number(probe.format.duration) - 20)).toBeLessThan(1.5); // 4 + 4 + 6 + 6
 
-  await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
-  await page.getByRole('button', { name: 'Delete it? The episodes stay' }).click();
+  // as a cut file, and the same movie from it again
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save as a cut file' }).click();
+  const cut = await (await saved).path();
+  await page.goto('/virtual');
+  await page.getByTestId('cut-file').setInputFiles(cut);
+  await expect(page.getByRole('heading', { level: 1, name: `${show.title} (2)` })).toBeVisible();
+  await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/^6 s · Stops at 0:04|Stops at 0:04|stops at 0:04/i).first()).toBeVisible();
+  for (const name of [`${show.title} (2)`, show.title]) {
+    await page.goto('/virtual');
+    await page.getByRole('link', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}\\s*4 episodes`) }).click();
+    await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
+    await page.getByRole('button', { name: 'Delete it? The episodes stay' }).click();
+    await expect(page).toHaveURL(/\/virtual$/);
+  }
   await expect(page).toHaveURL(/\/virtual$/);
 });

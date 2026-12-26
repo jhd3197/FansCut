@@ -1,0 +1,190 @@
+"""A virtual movie as a cut file, made again from someone else's copies of the episodes."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fanscut.server import create_app
+from fanscut.timeline import recipe
+from fanscut.virtual import sharing
+from tests.conftest import needs_ffmpeg
+from tests.test_virtual_show import path_of, view
+
+pytestmark = needs_ffmpeg
+SHOW = "folder:Harbor Lights"
+
+
+def episode(path: Path, n: int, late: float = 0, seconds: int = 40) -> Path:
+    """An episode with a sound of its own at every moment. `late`: another release of it,
+    with that many seconds of something else in front and another size of picture."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sound = (f"aevalsrc='0.3*sin(6.283*({300 + 97 * n}+400*t/40)*t)*(0.55+0.45*sin(6.283*0.9*t))"
+             f"+0.2*sin(6.283*({900 + 61 * n}-6*t)*t)':s=48000:d={seconds}")
+    size = "192x108" if late else "160x90"
+    video = f"testsrc2=size={size}:rate=24:duration={seconds}"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", video, "-f", "lavfi", "-i",
+                    sound, "-f", "lavfi", "-i", f"color=size={size}:rate=24:duration={late or 1}",
+                    "-f", "lavfi", "-i", f"anoisesrc=amplitude=0.1:seed=3:r=48000:d={late or 1}",
+                    "-filter_complex", "[2:v][3:a][0:v][1:a]concat=n=2:v=1:a=1[v][a]" if late else
+                    "[0:v]null[v];[1:a]anull[a]", "-map", "[v]", "-map", "[a]", "-c:v", "libx264",
+                    "-preset", "ultrafast", "-g", "24", "-c:a", "ac3", "-ac", "2",
+                    "-metadata:s:a:0", "language=eng", str(path)], check=True)
+    return path
+
+
+def client_of(cfg, root: Path, where: Path) -> TestClient:
+    where.mkdir()
+    cfg = cfg.model_copy(deep=True)
+    cfg.paths.data_dir = str(where / "data")
+    cfg.library.folder.path = str(root)
+    cfg.catalogues.offline = True
+    return TestClient(create_app(cfg, where / "config.yaml", start_worker=False))
+
+
+@pytest.fixture(scope="module")
+def files(tmp_path_factory) -> tuple[Path, Path]:
+    """(one person's episodes, another release of them in someone else's library)."""
+    mine, theirs = tmp_path_factory.mktemp("mine"), tmp_path_factory.mktemp("theirs")
+    for n in (1, 2, 3, 4):
+        episode(path_of(mine, 1, n), n)
+        if n < 4:  # the last one is not there
+            episode(path_of(theirs, 1, n), n, late=3 if n < 3 else 5.5)
+    return mine, theirs
+
+
+def test_a_shared_movie_finds_the_same_places_in_other_files(cfg, files, tmp_path):
+    mine, theirs = files
+    with client_of(cfg, mine, tmp_path / "a") as a:
+        a.core = a.app.state.core
+        v = view(a, a.post("/api/virtual", json={"series": SHOW}).json())
+        films = [{"key": SHOW, "episode": f"S01E0{n}", "start": start, "credits": end, "join": join}
+                 for n, start, end, join in ((1, None, 30, ""), (2, 8, 31.5, "cut"),
+                                             (3, 9.25, 29, "straight"), (4, 7, None, ""))]
+        a.put(f"/api/virtual/{v['id']}", json={"films": films, "title": "One long night"})
+        cut = a.get(f"/api/virtual/{v['id']}/cut").json()
+        assert a.get("/api/virtual/nope/cut").status_code == 404
+    segments = cut["parts"][0]["segments"]
+    assert cut["title"] == "One long night" and cut["series"]["title"] == "Harbor Lights"
+    assert [(s["src"], s["start"], s["end"]) for s in segments[1:3]] == [
+        ("S01E02", 8, 31.5), ("S01E03", 9.25, 29)]
+    assert [s.get("transition", {}).get("style") for s in segments] == [None, "cut", None, "best"]
+    # fingerprints only where something is cut
+    assert [sorted(s.get("anchors", {})) for s in segments] == [
+        ["end"], ["end", "start"], ["end", "start"], ["start"]]
+    assert "path" not in str(cut) and str(mine) not in str(cut)
+    assert recipe.validate(cut) == cut
+
+    with client_of(cfg, theirs, tmp_path / "b") as b:
+        b.core = b.app.state.core
+        r = b.post("/api/virtual/from-cut", json={"cut": cut})
+        assert r.status_code == 201, r.text
+        assert r.json()["missing"] == ["S01E04"] and r.json()["state"] == "preparing"
+        # asked to prepare before the places are found: they are found first
+        b.post(f"/api/virtual/{r.json()['id']}/prepare")
+        v = view(b, r.json())
+        assert v["state"] == "ready", v["problems"]
+        assert v["title"] == "One long night" and v["series"] == SHOW
+        found = [(f.get("start"), f["credits"]) for f in v["films"]]
+        assert found[0] == (None, pytest.approx(33, abs=0.15))
+        assert found[1] == (pytest.approx(11, abs=0.15), pytest.approx(34.5, abs=0.15))
+        assert found[2][0] == pytest.approx(14.75, abs=0.15)
+        assert [f["join"] for f in v["films"]] == ["", "cut", "straight"]
+        assert not any(f["suggested"]["look"] for f in v["films"])
+        # the same file with the same places again: exactly where they were
+        same = b.get(f"/api/virtual/{v['id']}/cut").json()
+        again = view(b, b.post("/api/virtual/from-cut", json={"cut": same, "series": SHOW}).json())
+        assert again["title"] == "One long night (2)"
+        assert [f["credits"] for f in again["films"][:2]] == [f["credits"] for f in v["films"][:2]]
+        assert [f.get("start") for f in again["films"]] == [f.get("start") for f in v["films"]]
+
+
+def test_an_episode_without_sound_is_found_by_its_picture(cfg, files, tmp_path):
+    root = tmp_path / "quiet"
+    for n in (1, 2):
+        path_of(root, 1, n).parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(path_of(files[0], 1, n)), "-an", "-c",
+                        "copy", str(path_of(root, 1, n))], check=True)
+    with client_of(cfg, root, tmp_path / "a") as a:
+        a.core = a.app.state.core
+        v = view(a, a.post("/api/virtual/from-cut", json={"cut": cut_of()}).json())
+        cut = a.get(f"/api/virtual/{v['id']}/cut").json()
+    assert [list(m) for s in cut["parts"][0]["segments"] for m in s["anchors"].values()] == [
+        ["v"], ["v"], ["v"]]
+
+
+def cut_of(**changes) -> dict:
+    segments = [{"src": f"S01E0{n}", "start": 5, "end": 30} for n in (1, 2)]
+    return {"schema": 2, "kind": "timeline", "title": "A cut", "series": {"title": "Harbor Lights"},
+            "sources": {s["src"]: {"duration": 40} for s in segments},
+            "parts": [{"title": "All", "segments": segments}], **changes}
+
+
+def test_places_that_are_not_found_ask_to_be_checked(cfg, files, tmp_path):
+    with client_of(cfg, files[1], tmp_path / "b") as b:
+        b.core = b.app.state.core
+        # no fingerprints, and these files are longer: the times can't be right
+        v = view(b, b.post("/api/virtual/from-cut", json={"cut": cut_of()}).json())
+        assert v["state"] == "ready" and v["films"][1]["start"] == 5
+        assert "not sure" in b.core.virtual._row(v["id"])["points"][f"{SHOW}#S01E02"]["look"]
+    with client_of(cfg, files[0], tmp_path / "a") as a:
+        a.core = a.app.state.core
+        # here they are as long as the cut file says
+        v = view(a, a.post("/api/virtual/from-cut", json={"cut": cut_of()}).json())
+        assert not a.core.virtual._row(v["id"])["points"][f"{SHOW}#S01E02"]["look"]
+        # every join an intermission: one setting, not one for each
+        cut = cut_of()
+        cut["parts"][0]["segments"][1]["transition"] = {"type": "join", "style": "intermission"}
+        v = a.post("/api/virtual/from-cut", json={"cut": cut}).json()
+        assert v["intermission"] and [f["join"] for f in v["films"]] == ["", ""]
+
+
+def test_what_a_virtual_movie_cannot_play_is_refused(cfg, files, tmp_path):
+    def with_(**changes) -> dict:
+        cut = cut_of()
+        cut["parts"][0]["segments"][1] |= changes
+        return cut
+    with client_of(cfg, files[0], tmp_path / "a") as a:
+        for cut, why in ((with_(src="S01E01"), "in pieces"), (with_(speed=1.5), "changes the pic"),
+                         (with_(transition={"type": "fade"}), "changes the picture"),
+                         (cut_of(series={"title": "Nope"}), "in the library"),
+                         (cut_of(schema=1), "not a schema"),
+                         (cut_of(sources={"S01E01": {"duration": 40}, "S01E02": {"duration": 40},
+                                          "S01E09": {"duration": 40}},
+                                 parts=[{"title": "x", "segments": [
+                                     {"src": s, "start": 1, "end": 9}
+                                     for s in ("S01E01", "S01E09")]}]), "has 1 of the 2"),
+                         (cut_of(credits={"author": "x" * 400, **{
+                             f"k{i}": "y" * 500 for i in range(5000)}}), "2 MB")):
+            r = a.post("/api/virtual/from-cut", json={"cut": cut})
+            assert r.status_code == 400 and why in r.text, r.text
+        assert a.get("/api/virtual").json()["virtual"] == []
+
+
+def test_films_are_named_by_their_tmdb_id():
+    entry = sharing.Entry("Tide Pool", "x.mkv", 100, None, 90, "best", tmdb=862)
+    cut = sharing.to_cut("Both", {"title": "Both"}, [entry, sharing.Entry(
+        "Tide Pool Two", "y.mkv", 120, 3, None, "intermission", tmdb=863)])
+    assert cut["sources"]["M862"] == {"duration": 100, "kind": "movie", "tmdb": 862,
+                                      "note": "Tide Pool"}
+    first, second = cut["parts"][0]["segments"]
+    assert sharing.cuts(cut, first) == {"end": 90} and "transition" not in first
+    assert sharing.cuts(cut, second) == {"start": 3} and sharing.join_of(second) == "intermission"
+    entry.tmdb = None
+    with pytest.raises(Exception, match="TMDB"):
+        sharing.to_cut("Both", {"title": "Both"}, [entry])
+
+
+def test_a_join_is_a_plain_cut_when_a_cut_file_is_built():
+    from fanscut.timeline.render import part_segments
+    cut = cut_of()
+    cut["parts"][0]["segments"][1]["transition"] = {"type": "join"}
+    clean = recipe.validate(cut)
+    assert clean["parts"][0]["segments"][1]["transition"] == {"type": "join", "style": "best"}
+    segments, _ = part_segments(clean, 0, {s: (f"{s}.mkv", 40.0) for s in clean["sources"]}, {})
+    assert [s.fx for s in segments] == [{}, {}]
+    for bad in ({"type": "join", "style": "wipe"}, {"type": "fade", "style": "best"}):
+        cut["parts"][0]["segments"][1]["transition"] = bad
+        with pytest.raises(recipe.TimelineError, match="style"):
+            recipe.validate(cut)

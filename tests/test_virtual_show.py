@@ -55,10 +55,12 @@ def make(client, **body) -> dict:
     return view(client, r.json())
 
 
-def save(client, v: dict, **points) -> dict:
-    """Save starts and ends by episode: S01E02=(start, end)."""
+def save(client, v: dict, join: str = "straight", **points) -> dict:
+    """Save starts and ends by episode: S01E02=(start, end). They follow each other as they
+    are: what a join looks like is in test_virtual_joins.py."""
     films = [{"key": f["key"], "episode": f["episode"], "start": points.get(f["episode"], (0, 0))[0],
-              "credits": points.get(f["episode"], (0, None))[1]} for f in v["films"]]
+              "credits": points.get(f["episode"], (0, None))[1], "join": join}
+             for f in v["films"]]
     r = client.put(f"/api/virtual/{v['id']}", json={"films": films})
     assert r.status_code == 200, r.text
     return view(client, v)

@@ -124,11 +124,11 @@ def _format(films: list[Film], out: Report) -> None:
                 out.problem(i, f"it has {say(of(films[i]))}; the others have {say(usual)}")
 
 
-def _window(film: Film, to: tuple[int, int], area: Area) -> Trim | None:
+def window(size: tuple[int, int], to: tuple[int, int], area: Area) -> Trim | None:
     """What to hide of a film to leave a picture of size `to`, or None when that would cut
     into the picture itself."""
     trim: list[int] = []
-    for whole, want, first, lit in zip(_size(film), to, area[:2], area[2:], strict=True):
+    for whole, want, first, lit in zip(size, to, area[:2], area[2:], strict=True):
         spare = whole - want
         if spare < 0 or lit - want > lit * TRIM_MAX or spare % 2:
             return None
@@ -156,7 +156,7 @@ def _picture(films: list[Film], out: Report, area: Callable[[Film], Area | None]
                 continue
             fits = sizes[i][0] >= to[0] and sizes[i][1] >= to[1]
             lit = area(f) if fits else None
-            trim = _window(f, to, lit) if lit else None
+            trim = window(sizes[i], to, lit) if lit else None
             if trim is None:
                 odd.append(i)
             else:
@@ -205,9 +205,16 @@ LANGUAGES = {"eng": "English", "spa": "Spanish", "fra": "French", "deu": "German
              "cat": "Catalan", "isl": "Icelandic", "slk": "Slovak"}
 
 
-def language(t: Track) -> str:
-    code = t.language.lower().split("-")[0]
+LANGUAGE_NONE = "und"
+
+
+def language_code(text: str) -> str:
+    code = text.lower().split("-")[0]
     return CODES.get(code, code)
+
+
+def language(t: Track) -> str:
+    return language_code(t.language)
 
 
 def _spoken(code: str) -> str:

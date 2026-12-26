@@ -329,7 +329,7 @@ MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _
 # Three lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
 # (detection, syncs, lookups) and "look" (going over the whole library), one job at a time
 # in each.
-HEAVY = frozenset({"render", "timeline_render"})
+HEAVY = frozenset({"render", "timeline_render", "virtual_copies"})
 LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look"}
 
 

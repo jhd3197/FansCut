@@ -37,6 +37,11 @@ class NewBody(BaseModel):
     intermission: bool | None = None  # null = between films yes, between episodes no
 
 
+class CutBody(BaseModel):
+    cut: dict[str, Any]  # a cut file's content
+    series: str = Field(default="", max_length=300)  # the show it is of; "" = found by its name
+
+
 class FilmBody(BaseModel):
     key: str = Field(max_length=300)  # an episode's is its show's
     episode: str = Field(default="", pattern=r"^(S\d{2,4}E\d{2,5})?$")  # "S01E02"; "" = a film
@@ -49,6 +54,10 @@ class FilmBody(BaseModel):
     # how it follows the one before it; "" = an intermission where the movie has them, the
     # best join between episodes whose points are saved, or else straight on
     join: Literal["", "best", "blend", "cut", "straight", "intermission"] = ""
+
+
+class CopiesBody(BaseModel):
+    films: list[str] = Field(default_factory=list, max_length=MAX_FILMS)  # by id; empty = all
 
 
 class ChangeBody(BaseModel):
@@ -72,6 +81,14 @@ def create_virtual(core: CoreDep, body: NewBody) -> dict[str, Any]:
     the background."""
     return core.virtual.create(body.title, body.movies, body.collection, body.intermission,
                                body.series, body.seasons)
+
+
+@router.post("/virtual/from-cut", status_code=201)
+def create_from_cut(core: CoreDep, body: CutBody) -> dict[str, Any]:
+    """Make the virtual movie a cut file describes, from the files in this library. `missing`:
+    what it has that this library doesn't. Where each one starts and ends is found in the
+    background."""
+    return core.virtual.create_from_cut(body.cut, body.series)
 
 
 @router.get("/virtual/sets")
@@ -181,6 +198,13 @@ def get_virtual(core: CoreDep, vid: str) -> dict[str, Any]:
     return core.virtual.view(vid)
 
 
+@router.get("/virtual/{vid}/cut")
+def virtual_cut(core: CoreDep, vid: str) -> dict[str, Any]:
+    """Its cut file: what plays, from where to where and how it is joined, with fingerprints
+    to find the same places in other releases. No video or sound."""
+    return core.virtual.cut_file(vid)
+
+
 @router.get("/virtual/{vid}/cover")
 def virtual_cover(core: CoreDep, vid: str, style: str = Query(default="", max_length=300)
                   ) -> FileResponse:
@@ -232,6 +256,13 @@ def find_virtual_points(core: CoreDep, vid: str) -> dict[str, Any]:
     """Look (again) for where each episode's story starts and ends, in the background. The
     result is only suggested, with each film of the movie, until it is saved there."""
     return core.virtual.submit_points(vid)
+
+
+@router.post("/virtual/{vid}/copies", status_code=202)
+def make_virtual_copies(core: CoreDep, vid: str, body: CopiesBody) -> dict[str, Any]:
+    """Make copies of the films that don't fit the others, in the background: each film's
+    `fix` says how much room one takes. Then the movie is prepared again with them."""
+    return core.virtual.submit_copies(vid, body.films)
 
 
 @router.delete("/virtual/{vid}")

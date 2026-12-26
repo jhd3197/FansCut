@@ -317,11 +317,21 @@ def picture_area(ffmpeg: str, head: Head) -> tuple[int, int, int, int] | None:
             seen = _lit(ffmpeg, ["-f", "h264" if video.codec == AVC else "hevc"], "-",
                         b"".join(bytes(sets) + f for f in frames))
     if len(seen) < min(len(cues), SAMPLES) / 2 or not seen:
-        with ThreadPoolExecutor(4) as ex:
-            seen = [b for bs in ex.map(lambda i: _lit(ffmpeg, [
-                "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
-                f"{head.duration / 1000 * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], head.path),
-                range(SAMPLES)) for b in bs]
+        return lit_area(ffmpeg, head.path, head.duration / 1000)
+    return _around(seen)
+
+
+def lit_area(ffmpeg: str, path: str, seconds: float) -> tuple[int, int, int, int] | None:
+    """The same for a file of any kind: ffmpeg opens it for every moment."""
+    with ThreadPoolExecutor(4) as ex:
+        return _around([b for bs in ex.map(lambda i: _lit(ffmpeg, [
+            "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
+            f"{seconds * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], path), range(SAMPLES))
+            for b in bs])
+
+
+def _around(seen: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int] | None:
+    """The (x, y, width, height) that holds all of these."""
     seen = [b for b in seen if b[1] > b[0] and b[3] > b[2]]  # an all-black frame says nothing
     if not seen:
         return None

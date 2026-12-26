@@ -122,6 +122,7 @@ class Core:
                     "find_similar": self._job_find_similar,
                     "virtual_prepare": self.virtual.prepare,
                     "virtual_points": self.virtual.find_points,
+                    "virtual_copies": self.virtual.make_copies,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync}
         from .scenes.service import SceneService

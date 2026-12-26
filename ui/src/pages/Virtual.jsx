@@ -6,9 +6,10 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime, parseTime } from '../lib/time.js';
-import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fmtBytes, isOpen, mountCommand, moved, placeOf, seasonName, sharedNotes, startTimes } from '../lib/virtual.js';
+import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, mountCommand, moved, placeOf, seasonName, sharedNotes, startTimes } from '../lib/virtual.js';
 import { ArtPoster, Crumbs, Poster, Section, Seg, enc, hm } from '../components/kit.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
+import { downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { useScenes } from '../lib/intermissions/useScenes.js';
@@ -23,7 +24,7 @@ export const nounOf = (v) => (v.series ? 'episode' : 'film');
 
 // -- status ---------------------------------------------------------------------------
 
-function Status({ v, onRetry, busy, save }) {
+function Status({ v, onRetry, busy, save, fix }) {
   if (v.state === 'preparing') {
     return (
       <div className="virt-status" role="status">
@@ -46,13 +47,19 @@ function Status({ v, onRetry, busy, save }) {
     // about one film (shown on its row too), or about all of them (film: null)
     const which = new Set(v.problems.filter((p) => p.film != null).map((p) => p.film));
     const odd = which.size;
+    const [ids, room] = fixable(v.films);
     return (
       <div className="virt-status">
         <span className="state state-look">{odd ? `${plural(odd, nounOf(v))} can’t be joined as ${odd === 1 ? 'it is' : 'they are'}` : `These ${nounOf(v)}s can’t be joined like this`}</span>
         {v.problems.filter((p) => p.film == null).map((p) => <span key={p.text}>{p.text}</span>)}
         {v.served && <span className="tiny muted">The last version that worked still plays.</span>}
+        {ids.length > 0 && !['queued', 'running'].includes(v.copying?.status) && (
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => fix(ids)}>
+            {ids.length === 1 ? 'Make a copy that fits' : `Make copies that fit of ${ids.length}`}, up to {fmtBytes(room)}
+          </button>
+        )}
         {odd > 1 && v.films.length - odd > 1 && (
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy}
+          <button type="button" className={`btn btn-sm${ids.length ? '' : ' btn-primary'}`} disabled={busy}
             onClick={() => save({ films: picks(v.films.filter((_, i) => !which.has(i))) })}>Leave them out</button>
         )}
         {again}
@@ -63,6 +70,26 @@ function Status({ v, onRetry, busy, save }) {
     <div className="virt-status">
       <span className="state state-look">{v.state === 'failed' ? v.job?.message || 'Preparing it failed' : `${v.series ? 'An episode' : 'A film'} changed since it was prepared`}</span>
       {again}
+    </div>
+  );
+}
+
+// How far FansCut is with the copies of the films that don't fit.
+function Copying({ v, onFix, busy }) {
+  if (!v.copying) return null;
+  if (v.copying.status === 'failed') {
+    return v.state !== 'blocked' ? null : (
+      <div className="virt-status">
+        <span className="state state-look">{v.copying.message || 'Making the copies failed'}</span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onFix([])}>Try again</button>
+      </div>
+    );
+  }
+  return (
+    <div className="virt-status" role="status">
+      <Progress value={v.copying.progress} />
+      <span className="muted">{v.copying.message || 'Waiting to make the copies'}</span>
+      <span className="tiny muted">The {nounOf(v)}s’ own files stay as they are.</span>
     </div>
   );
 }
@@ -88,7 +115,7 @@ export function Looking({ v, onLook, busy }) {
 
 // -- films ----------------------------------------------------------------------------
 
-function FilmRow({ v, f, i, save, busy }) {
+function FilmRow({ v, f, i, save, busy, fix }) {
   const nav = useNavigate();
   const last = i === v.films.length - 1;
   const problem = v.problems.find((p) => p.film === i);
@@ -115,6 +142,7 @@ function FilmRow({ v, f, i, save, busy }) {
           {[f.year, f.duration && hm(f.duration / 60)].filter(Boolean).join(' · ')} · {f.episode ? episodeLine(f, i === 0, last, v.credits_seconds) : endLine(f, last, v.credits_seconds)}
         </span>
         {problem && <span className="tiny c-warn">{problem.text.replace(/^./, (c) => c.toUpperCase())}.</span>}
+        {f.fix?.why && <span className="tiny muted">No copy of it can be made to fit: {f.fix.why}.</span>}
         {notes.map((n) => <span key={n.text} className="tiny muted">{n.text}</span>)}
       </span>
       {problem && v.films.length > 2
@@ -123,6 +151,7 @@ function FilmRow({ v, f, i, save, busy }) {
           : <Link className="btn btn-sm" to={to} aria-label={`${f.credits == null ? 'Pick' : 'Change'} where the credits of ${f.title} start`}>{f.credits == null ? 'Pick credits' : 'Change'}</Link>}
       <span className="more">
         <MoreMenu className="btn btn-sm btn-quiet" items={[
+          f.fix?.size && [`Make a copy that fits, up to ${fmtBytes(f.fix.size)}`, () => fix([f.id]), { disabled: busy }],
           f.episode && f.on_disk && ['Pick where it starts', () => nav(`/virtual/${enc(v.id)}/start/${i + 1}`)],
           f.episode && f.on_disk && !last && ['Pick where it ends', () => nav(to)],
           ['Move up', () => reorder(-1), { disabled: busy || i === 0 }],
@@ -339,12 +368,34 @@ function Watch({ v }) {
   );
 }
 
+// -- how to share it --------------------------------------------------------------------
+
+function Share({ v, act, busy }) {
+  const [making, setMaking] = useState(false);
+  const save = () => act(async () => {
+    setMaking(true);
+    try { downloadJson(recipeFileName(v.title), await api(`/virtual/${enc(v.id)}/cut`)); } finally { setMaking(false); }
+  }, 'Saved the cut file');
+  return (
+    <>
+      <span className="muted">
+        A cut file says which {nounOf(v)}s play, from where to where, and how they are joined. It holds no video.
+        Someone else can make the same movie from their own files: their FansCut finds the same places, whatever release they have.
+      </span>
+      <div className="row wrap">
+        <button type="button" className="btn btn-sm" disabled={busy || making} onClick={save}>{making ? 'Reading each cut' : 'Save as a cut file'}</button>
+        {making && <span className="muted" role="status">About a minute for a long show, the first time.</span>}
+      </div>
+    </>
+  );
+}
+
 // -- the page -------------------------------------------------------------------------
 
 export function useVirtual(id) {
   const q = useApi(`/virtual/${enc(id)}`);
-  const looking = ['queued', 'running'].includes(q.data?.looking?.status);
-  usePoll(q.reload, q.data?.state === 'preparing' ? 1500 : 4000, looking || q.data?.state === 'preparing');
+  const going = [q.data?.looking, q.data?.copying].some((job) => ['queued', 'running'].includes(job?.status));
+  usePoll(q.reload, q.data?.state === 'preparing' ? 1500 : 4000, going || q.data?.state === 'preparing');
   return q;
 }
 
@@ -362,8 +413,10 @@ export function VirtualPage() {
   const save = (body) => act(async () => { await put(id, body); await q.reload(); });
   const retry = () => act(async () => { await api(`/virtual/${enc(id)}/prepare`, { method: 'POST' }); await q.reload(); });
   const remove = () => act(async () => { await api(`/virtual/${enc(id)}`, { method: 'DELETE' }); nav('/virtual'); }, `Deleted ${v.title}`);
+  const fix = (films) => act(async () => { await api(`/virtual/${enc(id)}/copies`, { method: 'POST', body: { films } }); await q.reload(); });
   const look = () => act(async () => { await api(`/virtual/${enc(id)}/points`, { method: 'POST' }); await q.reload(); });
   const todo = v.series ? -1 : v.films.findIndex((f, i) => f.credits == null && f.on_disk && i < v.films.length - 1);
+  const converted = v.films.filter((f) => f.converted).length;
   const open = v.series ? v.films.filter(isOpen).length : 0;
   return (
     <div className="page virt">
@@ -372,7 +425,7 @@ export function VirtualPage() {
         <a className="pst virt-cover" href="#v-cover" aria-label="Change the cover"><img src={coverUrl(v)} alt="" /></a>
         <div>
           <h1>{v.title}</h1>
-          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. Nothing is copied.</span>
+          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. {converted ? `${converted} of them from a converted copy.` : 'Nothing is copied.'}</span>
         </div>
         {todo >= 0 && v.state !== 'blocked' && <Link className="btn btn-primary" to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
         {v.series && <Link className="btn" to={`/virtual/${enc(id)}/joins`}>Joins</Link>}
@@ -380,7 +433,8 @@ export function VirtualPage() {
       </header>
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={q.error} onRetry={q.reload} />
-      <Status v={v} onRetry={retry} busy={busy} save={save} />
+      <Status v={v} onRetry={retry} busy={busy} save={save} fix={fix} />
+      <Copying v={v} onFix={fix} busy={busy} />
       <Looking v={v} onLook={look} busy={busy} />
       {v.warnings.length > 0 && (
         <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{v.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
@@ -388,7 +442,7 @@ export function VirtualPage() {
 
       <Section id="v-films" title={v.series ? 'Episodes' : 'Films'} count={v.films.length}
         end={v.series ? <AddEpisode v={v} save={save} busy={busy} /> : <AddFilm v={v} save={save} busy={busy} />}>
-        <Films v={v} save={save} busy={busy} />
+        <Films v={v} save={save} busy={busy} fix={fix} />
       </Section>
       <Section id="v-between" title={`Between ${nounOf(v)}s`}><Options key={v.title} v={v} save={save} drawing={drawing} /></Section>
       <Section id="v-cover" title="Cover">
@@ -400,6 +454,7 @@ export function VirtualPage() {
         <Cover v={v} save={save} busy={busy} />
       </Section>
       {v.served && <Section id="v-watch" title="Watch it"><Watch v={v} /></Section>}
+      {v.served && <Section id="v-share" title="Share it"><Share v={v} act={act} busy={busy} /></Section>}
       <div><ConfirmButton className="btn btn-danger" confirmText={`Delete it? The ${nounOf(v)}s stay`} disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
     </div>
   );
