@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.7
 
 Virtual movies play several films as one, with a short intermission between
