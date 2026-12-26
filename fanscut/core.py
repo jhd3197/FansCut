@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
@@ -120,6 +121,7 @@ class Core:
                     "timeline_render": self._job_timeline_render,
                     "find_similar": self._job_find_similar,
                     "virtual_prepare": self.virtual.prepare,
+                    "virtual_points": self.virtual.find_points,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync}
         from .scenes.service import SceneService
@@ -596,20 +598,24 @@ class Core:
                                   {"series_key": key, "season": season})
 
     def _job_detect(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
-        key, season = payload["series_key"], payload["season"]
+        found = self.detect_season(payload["series_key"], payload["season"], ctx.progress)
+        hits = sum(1 for v in found.values() if v)
+        return {"episodes": len(found),
+                "message": f"Opening or ending found in {hits} of {len(found)} episodes",
+                "found": {k: {t: list(r) for t, r in v.items()} for k, v in found.items()}}
+
+    def detect_season(self, key: str, season: int, progress: Callable[[float], None]
+                      ) -> dict[str, dict[str, tuple[float, float]]]:
+        """Find and keep the openings, credits and recaps of a season: {episode: ranges}."""
         eps = [e for e in self.library.episodes(key)
                if e.season == season and e.file and e.duration]
         if len(eps) < 2:
             raise AppError("need at least two episodes with files in the season")
         files = [(e.id, e.file or "", e.duration or 0.0) for e in eps]
-        found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg,
-                                     lambda p: ctx.progress(p),
+        found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg, progress,
                                      cache=FingerprintCache(self.db))
         self.store_detected(key, found)
-        hits = sum(1 for v in found.values() if v)
-        return {"episodes": len(eps),
-                "message": f"Opening or ending found in {hits} of {len(eps)} episodes",
-                "found": {k: {t: list(r) for t, r in v.items()} for k, v in found.items()}}
+        return {e.id: found.get(e.id, {}) for e in eps}
 
     def store_detected(self, key: str, found: dict[str, dict[str, tuple[float, float]]]) -> None:
         """Replace auto trims; anything the user has touched stays as they left it."""

@@ -36,6 +36,9 @@ const TimelineEdit = lazy(() => import('./pages/TimelineEdit.jsx').then((m) => (
 const VirtualPage = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ default: m.VirtualPage })));
 const VirtualLibrary = lazy(() => import('./pages/VirtualLibrary.jsx').then((m) => ({ default: m.VirtualLibrary })));
 const VirtualCredits = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ default: m.VirtualCredits })));
+const VirtualStart = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ default: m.VirtualStart })));
+const VirtualPoints = lazy(() => import('./pages/VirtualShow.jsx').then((m) => ({ default: m.VirtualPoints })));
+const JoinShow = lazy(() => import('./pages/VirtualShow.jsx').then((m) => ({ default: m.JoinShow })));
 const VirtualIntermission = lazy(() => import('./pages/VirtualIntermission.jsx').then((m) => ({ default: m.VirtualIntermission })));
 const VirtualPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.VirtualPoster })));
 const CollectionPosterPage = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.CollectionPosterPage })));
@@ -208,6 +211,7 @@ export function App() {
           <Route path="/series/:key/match" element={<MatchPage />} />
           <Route path="/series/:key/season/:season" element={<SeasonPage />} />
           <Route path="/series/:key/episode/:eid" element={<EpisodePage />} />
+          <Route path="/series/:key/join" element={<JoinShow />} />
           <Route path="/series/:key/cut" element={<OldCut />} />
           <Route path="/series/:key/timelines/:tid" element={<OldTimeline />} />
           <Route path="/cuts/:id" element={<CutDetail />} />
@@ -219,6 +223,8 @@ export function App() {
           <Route path="/virtual" element={<VirtualLibrary />} />
           <Route path="/virtual/:id" element={<VirtualPage />} />
           <Route path="/virtual/:id/credits/:n" element={<VirtualCredits />} />
+          <Route path="/virtual/:id/start/:n" element={<VirtualStart />} />
+          <Route path="/virtual/:id/points" element={<VirtualPoints />} />
           <Route path="/virtual/:id/intermission" element={<VirtualIntermission />} />
           <Route path="/virtual/:id/cover" element={<VirtualPoster />} />
           <Route path="/collections/:id/poster" element={<CollectionPosterPage />} />

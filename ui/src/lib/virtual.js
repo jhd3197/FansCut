@@ -79,17 +79,24 @@ export function byGroup(styles) {
 
 const tenth = (t) => Math.round(t * 10) / 10;
 
-// Times every COARSE seconds over the film's last `back` seconds, oldest first.
-export function coarseTimes(duration, back = LOOK) {
+// Times every `step` seconds over the film's last `back` seconds, oldest first.
+export function coarseTimes(duration, back = LOOK, step = COARSE) {
   const out = [];
-  for (let t = duration - COARSE; t >= Math.max(0, duration - back); t -= COARSE) out.unshift(tenth(t));
+  for (let t = duration - step; t >= Math.max(0, duration - back); t -= step) out.unshift(tenth(t));
   return out;
 }
 
-// Times every FINE seconds from the coarse frame before `near` up to just past it.
-export function fineTimes(near, duration) {
+// And over its first `reach` seconds.
+export function startTimes(duration, reach, step) {
   const out = [];
-  for (let t = Math.max(0, near - COARSE); t <= Math.min(near + FINE, duration - 1); t += FINE) out.push(tenth(t));
+  for (let t = 0; t < Math.min(reach, duration - 1); t += step) out.push(t);
+  return out;
+}
+
+// Times every `step` seconds from the coarse frame before `near` up to just past it.
+export function fineTimes(near, duration, before = COARSE, step = FINE) {
+  const out = [];
+  for (let t = Math.max(0, near - before); t <= Math.min(near + step, duration - 1); t += step) out.push(tenth(t));
   return out;
 }
 
@@ -98,6 +105,63 @@ export function endLine(film, last, creditsSeconds) {
   if (last) return 'Plays to its end';
   if (film.credits == null) return 'Plays its full credits';
   return `Stops at ${fmtTime(film.credits + creditsSeconds)}, ${creditsSeconds ? `${creditsSeconds} s into the credits` : 'as the credits start'}`;
+}
+
+// "Starts at 1:24 · stops at 21:28": how an episode plays, from what is saved.
+export function episodeLine(f, first, last, creditsSeconds) {
+  const start = f.start ? `Starts at ${fmtTime(f.start)}` : first ? 'Plays from its beginning' : 'Plays its opening';
+  if (last) return `${start} · to its end`;
+  return `${start} · ${f.credits == null ? 'and its full credits' : `stops at ${fmtTime(f.credits + creditsSeconds)}`}`;
+}
+
+// What the server needs of an entry of a virtual movie, a film or an episode, to save it.
+export const choiceOf = ({ key, episode, start, credits, file }) => ({
+  key, credits: credits ?? null, file: file || '', ...(episode ? { episode, start: start || null } : {}),
+});
+
+const near = (a, b) => (a == null || b == null ? (a ?? null) === (b ?? null) : Math.abs(a - b) < 0.05);
+
+// An episode's own points with the empty ones filled in from what FansCut suggests.
+export function withSuggested(f) {
+  const s = f.suggested;
+  return s ? { ...f, start: f.start || s.start, credits: f.credits ?? s.credits } : f;
+}
+
+// Would accepting the suggestions change it?
+export const isOpen = (f) => {
+  const to = withSuggested(f);
+  return !near(to.start || null, f.start || null) || !near(to.credits, f.credits);
+};
+
+// Whether the user should look at this one before the others: something is odd, and they
+// have not picked points of their own.
+export const toCheck = (f) => f.moved || Boolean(f.suggested?.look
+  && (!f.start || near(f.start, f.suggested.start)) && (f.credits == null || near(f.credits, f.suggested.credits)));
+
+// A show's episodes as [season, [[episode, its place in the movie]]], in playing order.
+export function bySeason(films) {
+  const out = [];
+  films.forEach((f, i) => {
+    if (out.at(-1)?.[0] !== f.season) out.push([f.season, []]);
+    out.at(-1)[1].push([f, i]);
+  });
+  return out;
+}
+
+// Notes that most episodes have, said once: [text, how many have it].
+export function sharedNotes(notes, episodes) {
+  const count = new Map();
+  for (const n of notes) count.set(n.text, (count.get(n.text) || 0) + 1);
+  return [...count].filter(([, n]) => n > 3 && n > episodes / 2);
+}
+
+export const seasonName = (n) => (n === 0 ? 'Specials' : `Season ${n}`);
+
+// Where an episode belongs among others: specials come last.
+export function placeOf(films, episode) {
+  const rank = (id) => (/^S0+E/.test(id) ? `T${id}` : id);
+  const at = films.findIndex((f) => f.episode && rank(f.episode) > rank(episode));
+  return at < 0 ? films.length : at;
 }
 
 export function fmtBytes(n) {

@@ -1,7 +1,8 @@
 # Virtual movies
 
 A virtual movie plays several films as one: all of a series back to back, with a
-short intermission between them. Nothing is rendered and nothing is copied. A
+short intermission between them. A [whole show](#a-whole-show) can be one too.
+Nothing is rendered and nothing is copied. A
 player sees one long file, and FansCut fills it from your own films while it
 plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
 
@@ -19,12 +20,45 @@ plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
    15 seconds after that point and the intermission starts.
 
 A film without a picked point plays in full, and so does the last film. FansCut
-does not guess where credits start: a wrong guess would cut off an ending.
+does not guess where a film's credits start: a wrong guess would cut off an ending.
 Scenes after the credits are not shown once you pick a point.
 
 Order, films, the seconds of credits and the intermission can change at any
 time. FansCut prepares the movie again in a few seconds, and the last version
 keeps playing meanwhile.
+
+## A whole show
+
+On a show's page choose **Join into one movie** and pick the seasons. The
+episodes follow each other without an intermission, and each is a chapter. At
+first they play in full.
+
+FansCut then looks for where each episode's story starts and ends. It listens for
+the openings and credits that a season's episodes share, and looks at the picture
+around them for the fade most shows have there. This takes a few minutes for a
+long show, and runs in the background. The result is a suggestion:
+
+1. Choose **Leave out openings and credits**. You see the first and the last
+   picture that would play of every episode. The ones worth checking come first,
+   with the reason.
+2. Click a picture to choose another point, from one frame every 10 seconds and
+   then one every second.
+3. Choose **Use these points**. It fills in what is still empty; a point you
+   picked stays as it is.
+
+The first episode keeps its opening and the last its credits. An opening that
+comes after a first scene is left in, because leaving it out would skip the
+scene. Openings and credits you corrected on a season's page are used as they are.
+
+A player can only begin at certain pictures, so an episode can start a few
+seconds earlier than the point and stop a few seconds later. It never starts
+later or stops earlier. When a start has to be more than 6 seconds early, the
+episode's row says so.
+
+Episodes that don't fit the others are named, and **Leave them out** makes the
+movie without them. When an episode's file is replaced, FansCut prepares the
+movie again by itself the next time you play it. If the new file has another
+length, that episode plays in full until you check its points again.
 
 ## Between the films
 
@@ -102,14 +136,15 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 - HDR films, and audio that is not AC3, E-AC3, DTS, AAC or MP3, join only with
   the intermission off.
 - When a film's file is replaced, the movie stops until you choose **Check
-  again**.
+  again**. A show does that by itself.
+- One movie has at most 500 films or episodes.
 
 ## API
 
 | Request | What it does |
 | --- | --- |
 | `GET /api/virtual` | List them |
-| `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}` |
+| `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}`, or a show with `{"series": "…", "seasons": [1, 2]}` |
 | `GET /api/virtual/{id}` | Films, settings, state and problems |
 | `PUT /api/virtual/{id}` | Change `title`, `films`, `credits_seconds`, `intermission`, `intermission_seconds`, `style` or `cover` |
 | `GET /api/virtual/{id}/cover` | The cover; `?style=` shows another one |
@@ -120,5 +155,6 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/sets` | Film series in your library and which can be joined |
 | `POST /api/virtual/sets/look` | Look again |
 | `POST /api/virtual/{id}/prepare` | Check the films again |
+| `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |

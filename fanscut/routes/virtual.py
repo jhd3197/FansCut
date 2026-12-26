@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..virtual import drawings
+from ..virtual.service import MAX_FILMS
 from . import MAX_COVER, CoreDep, body_of, save_body
 from .library import FRAME_LIMIT
 
@@ -29,13 +30,18 @@ RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 class NewBody(BaseModel):
     title: str = Field(default="", max_length=200)  # empty: the collection's name
-    movies: list[str] = Field(default_factory=list, max_length=50)  # keys, in playing order
+    movies: list[str] = Field(default_factory=list, max_length=MAX_FILMS)  # in playing order
     collection: str = Field(default="", max_length=300)  # or a whole collection, by id
-    intermission: bool = True
+    series: str = Field(default="", max_length=300)  # or a show's episodes, by its key
+    seasons: list[int] | None = Field(default=None, max_length=200)  # null = all but specials
+    intermission: bool | None = None  # null = between films yes, between episodes no
 
 
 class FilmBody(BaseModel):
-    key: str = Field(max_length=300)
+    key: str = Field(max_length=300)  # an episode's is its show's
+    episode: str = Field(default="", pattern=r"^(S\d{2,4}E\d{2,5})?$")  # "S01E02"; "" = a film
+    # where it starts, in seconds, from the last point before that a player can start at
+    start: float | None = Field(default=None, ge=0, le=86_400)
     # where its end credits start, in seconds; null = the film plays to its end
     credits: float | None = Field(default=None, gt=0, le=86_400)
     # another copy of it to play, by file name; "" = the one that fits best
@@ -44,7 +50,7 @@ class FilmBody(BaseModel):
 
 class ChangeBody(BaseModel):
     title: str | None = Field(default=None, max_length=200)
-    films: list[FilmBody] | None = Field(default=None, max_length=50)
+    films: list[FilmBody] | None = Field(default=None, max_length=MAX_FILMS)
     credits_seconds: int | None = Field(default=None, ge=0, le=600)
     intermission: bool | None = None
     style: str | None = Field(default=None, max_length=40)  # which one: "plain" or a scene
@@ -59,8 +65,10 @@ def list_virtual(core: CoreDep) -> dict[str, Any]:
 
 @router.post("/virtual", status_code=201)
 def create_virtual(core: CoreDep, body: NewBody) -> dict[str, Any]:
-    """Join films (or a whole collection) into one movie; prepares it in the background."""
-    return core.virtual.create(body.title, body.movies, body.collection, body.intermission)
+    """Join films, a whole collection or a show's episodes into one movie; prepares it in
+    the background."""
+    return core.virtual.create(body.title, body.movies, body.collection, body.intermission,
+                               body.series, body.seasons)
 
 
 @router.get("/virtual/sets")
@@ -208,6 +216,13 @@ def change_virtual(core: CoreDep, vid: str, body: ChangeBody) -> dict[str, Any]:
 def prepare_virtual(core: CoreDep, vid: str) -> dict[str, Any]:
     """Look at the films again (one was replaced, or the last try failed)."""
     return core.virtual.submit(vid)
+
+
+@router.post("/virtual/{vid}/points", status_code=202)
+def find_virtual_points(core: CoreDep, vid: str) -> dict[str, Any]:
+    """Look (again) for where each episode's story starts and ends, in the background. The
+    result is only suggested, with each film of the movie, until it is saved there."""
+    return core.virtual.submit_points(vid)
 
 
 @router.delete("/virtual/{vid}")

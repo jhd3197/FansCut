@@ -105,7 +105,7 @@ function Chooser({ v, styles, reload }) {
           <h2>{name}</h2>
           <label className="lab" htmlFor="scene-film">Shown before</label>
           <select id="scene-film" className="inp" value={title} onChange={(e) => setTitle(e.target.value)}>
-            {next.map((f) => <option key={f.key} value={f.title}>{f.title}</option>)}
+            {next.map((f) => <option key={f.id} value={f.title}>{f.title}</option>)}
           </select>
           {done != null ? (
             <div role="status" className="scene-drawing">
@@ -140,17 +140,17 @@ export function VirtualIntermission() {
   const known = useApi('/virtual/intermissions');
   const crumb = useCrumbRoot(['Virtual movies', '/virtual']);
   const v = q.data;
-  usePageTitle(v ? `Between the films of ${v.title}` : null);
+  usePageTitle(v ? `Between the ${v.series ? 'episodes' : 'films'} of ${v.title}` : null);
   if (!v || !known.data) {
     const failed = q.error ? q : known.error ? known : null;
     return <div className="page">{failed ? <ErrorBox error={failed.error} onRetry={failed.reload} /> : <Loading />}</div>;
   }
   return (
     <div className="page virt">
-      <Crumbs items={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Between films']]} />
+      <Crumbs items={[crumb.root, [v.title, `/virtual/${enc(id)}`], [`Between ${v.series ? 'episodes' : 'films'}`]]} />
       <header className="virt-head">
         <div>
-          <h1>Between the films</h1>
+          <h1>Between the {v.series ? 'episodes' : 'films'}</h1>
           <span className="muted">Twelve quiet seconds with the name of the film that comes next.</span>
         </div>
       </header>

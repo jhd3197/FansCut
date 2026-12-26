@@ -22,7 +22,7 @@ function Mine({ v }) {
       <span className="pst"><img src={coverUrl(v)} alt="" loading="lazy" decoding="async" /></span>
       <span className="cap">
         <b className="cap-title">{v.title}</b>
-        <span className="meta">{[`${v.films.length} films`, v.duration && hm(v.duration / 60)].filter(Boolean).join(' · ')}</span>
+        <span className="meta">{[`${v.films.length} ${v.series ? 'episodes' : 'films'}`, v.duration && hm(v.duration / 60)].filter(Boolean).join(' · ')}</span>
         {text !== 'Ready to play' && <span className={cls}>{text}</span>}
       </span>
     </Link>
@@ -103,7 +103,7 @@ export function VirtualLibrary() {
       <header className="virt-head">
         <div>
           <h1>Virtual movies</h1>
-          <span className="muted">A film series played as one long movie, straight from the films you have. Nothing is copied.</span>
+          <span className="muted">A film series or a show played as one long movie, straight from the files you have. Nothing is copied.</span>
         </div>
         <button type="button" className="btn" disabled={busy || active || !q.data} onClick={look}>{active ? 'Checking' : 'Check my library again'}</button>
       </header>
@@ -113,7 +113,7 @@ export function VirtualLibrary() {
       {mine.data && (
         <Section id="v-mine" title="Yours" count={own.length}>
           {own.length ? <div className="grid">{own.map((v) => <Mine key={v.id} v={v} />)}</div>
-            : <span className="muted">None yet. Join one of the series below, or any films from a collection’s page.</span>}
+            : <span className="muted">None yet. Join one of the series below, any films from a collection’s page, or a whole show from its own page.</span>}
         </Section>
       )}
 

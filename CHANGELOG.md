@@ -13,6 +13,11 @@ now. Fifty drawn intermissions name the film that comes next, and a poster
 editor with seven designs makes the cover, or upload your own. See
 `docs/virtual-movies.md`.
 
+A show can be a virtual movie too, with its seasons played as one file. FansCut
+suggests where each episode's story starts and ends, and leaves out the openings
+and credits once you accept them. A virtual movie can now start a film in the
+middle and hold up to 500 of them.
+
 Categories are FansCut's own film lists, 56 of them, from Magic to Studio
 Ghibli, made from Wikidata. Switch one on and it is kept as a collection in Plex
 and a box set in Jellyfin, with a poster, and updated every night. Make your own
