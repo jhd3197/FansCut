@@ -114,7 +114,7 @@ test('its page shows what was written, and runs none of it', async () => {
   const r = await ask('GET', `/${id}`);
   assert.equal(r.status, 200);
   assert.match(r.headers.get('Content-Security-Policy'), /default-src 'none'/);
-  assert.ok(!/<script|<img|<b>/.test(r.words));
+  assert.ok(!/<script|<img|<b>/i.test(r.words));
   assert.match(r.words, /8 films in one, 18 h/);
   assert.match(r.words, /127\.0\.0\.1:6464\/community\//);
   assert.equal((await ask('GET', '/nobody')).status, 404);

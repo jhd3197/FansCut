@@ -102,7 +102,8 @@ def join(c, title="All the Tides") -> str:
     assert r.status_code == 201, r.text
     vid = r.json()["id"]
     films = [{"key": keys[0], "credits": 3.0}, {"key": keys[1]}]
-    assert c.put(f"/api/virtual/{vid}", json={"films": films, "credits_seconds": 0}).is_success
+    r = c.put(f"/api/virtual/{vid}", json={"films": films, "credits_seconds": 0})
+    assert r.is_success
     c.core.worker.run_pending()
     return vid
 
@@ -176,14 +177,16 @@ def test_a_shared_movie_is_made_again_by_someone_else(people, service):
     assert got["title"] == "Tides" and got["state"] == "ready"
     assert [f["credits"] for f in got["films"]] == [3.0, None]
     # once is enough, and it is not his to share
-    assert ben.post("/api/community/tides/add").json()["id"] == got["id"]
+    r = ben.post("/api/community/tides/add")
+    assert r.json()["id"] == got["id"]
     assert ben.get("/api/community").json()["cuts"][0]["here"]["id"] == got["id"]
     in_plex(ben, got["id"])
     assert ben.get("/api/community").json()["asks"] == []
     assert "came from" in ben.get(f"/api/community/mine/virtual/{got['id']}").json()["wrong"]
     r = ben.post(f"/api/community/mine/virtual/{got['id']}", json={"name": "Mine"})
     assert r.status_code == 400
-    assert ben.delete("/api/community/tides").status_code == 404
+    r = ben.delete("/api/community/tides")
+    assert r.status_code == 404
 
 
 @needs_ffmpeg
@@ -258,7 +261,8 @@ def test_changing_it_and_taking_it_down(people, service):
 
     ana.delete(f"/api/virtual/{vid}")  # her own is gone: the shared one can still be taken down
     assert ana.get("/api/community").json()["cuts"][0]["mine"]
-    assert ana.delete("/api/community/tides").status_code == 200
+    r = ana.delete("/api/community/tides")
+    assert r.status_code == 200
     assert not service.cuts and ana.get("/api/community").json()["cuts"] == []
 
 
@@ -282,10 +286,12 @@ def test_not_now_is_not_asked_again(people, service):
     ana = people("ana")
     vid = join(ana)
     in_plex(ana, vid)
-    assert ana.post(f"/api/community/mine/virtual/{vid}/later").json() == {"ok": True}
+    r = ana.post(f"/api/community/mine/virtual/{vid}/later")
+    assert r.json() == {"ok": True}
     assert ana.get("/api/community").json()["asks"] == []
     assert not ana.get(f"/api/community/mine/virtual/{vid}").json()["wrong"]  # still possible
-    assert ana.post("/api/community/mine/virtual/nope/later").status_code == 404
+    r = ana.post("/api/community/mine/virtual/nope/later")
+    assert r.status_code == 404
 
 
 @needs_ffmpeg
@@ -367,9 +373,11 @@ def test_the_service_goes_away_halfway(people, service):
     service.down = False
     assert share(ana, "virtual", vid)["shared"]["id"] == "tides"
     service.down = True
-    assert ana.delete("/api/community/tides").status_code == 400
+    r = ana.delete("/api/community/tides")
+    assert r.status_code == 400
     assert ana.get(f"/api/community/mine/virtual/{vid}").json()["shared"]  # not lost
-    assert ana.post("/api/community/nobody/add").status_code == 404
+    r = ana.post("/api/community/nobody/add")
+    assert r.status_code == 404
 
 
 def test_turned_off(people):
@@ -458,9 +466,12 @@ def test_with_the_real_service(people):
             assert {c["id"]: c["status"] for c in cuts} == {"tides": "ready",
                                                            "tide-scenes": "ready"}
             for cid in ("tides", "tide-scenes"):
-                assert ben.post(f"/api/community/{cid}/add").status_code == 201
-                assert ben.delete(f"/api/community/{cid}").status_code == 404
-                assert ana.delete(f"/api/community/{cid}").status_code == 200
+                r = ben.post(f"/api/community/{cid}/add")
+                assert r.status_code == 201
+                r = ben.delete(f"/api/community/{cid}")
+                assert r.status_code == 404
+                r = ana.delete(f"/api/community/{cid}")
+                assert r.status_code == 200
             assert ana.get("/api/community").json()["cuts"] == []
         finally:
             run.kill()
