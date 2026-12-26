@@ -128,9 +128,9 @@ class Posters:
         return p if p.is_file() else None
 
     def state(self, tid: str) -> dict[str, Any]:
-        meta = self._meta(tid)
-        with self._lock:
+        with self._lock:  # first: a take is "done" only after its poster is chosen
             task = dict(self._tasks.get(tid) or {})
+        meta = self._meta(tid)
         return {
             "takes": [{"name": n, **(meta.get(n) or {})} for n in self.takes(tid)],
             "chosen": meta.get("chosen") if self.chosen(tid) else None,
