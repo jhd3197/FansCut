@@ -183,7 +183,7 @@ export function VirtualLibrary() {
 
       {ready.length > 0 && (
         <Section id="v-made" title="Ready-made" count={ready.length}>
-          <span className="muted">Cut and checked already: where every film or episode starts and ends is found in your own files.</span>
+          <span className="muted">Cut and checked already: where every film or episode starts and ends is found in your own files. One that doesn’t fit the others gets a converted copy first.</span>
           <div className="grid">{ready.map((r) => <ReadyTile key={r.id} r={r} join={join} busy={joining} plex={toPlex} />)}</div>
         </Section>
       )}

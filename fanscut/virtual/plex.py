@@ -172,6 +172,9 @@ class InPlex:
     # -- the job ----------------------------------------------------------------------
     def add(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         vid = payload["virtual_id"]
+        if self.core.virtual.coming(vid):  # a ready-made one is prepared in two steps
+            self.submit(vid)  # behind the one that is waiting or on
+            return {"message": "Waits until the movie is prepared"}
         row = self.core.virtual._row(vid)
         if not row["built"].get("parts"):
             raise AppError(f"{row['title']} can't play yet. Its page says why.")
