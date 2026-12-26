@@ -119,6 +119,9 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
   You can leave it out.
 - Black bars in the file are the exception: a film with them fits films without,
   because FansCut tells the player to hide them. It never cuts into the picture.
+- Dolby Vision is extra data on top of an HDR10 picture. When only some of the films
+  have it, or they have different kinds, the movie leaves it out and plays in HDR10.
+  Films with Dolby Vision and no HDR10 picture (profile 5) join only with each other.
 - Audio and subtitle tracks are matched by language, whatever order a film has
   them in. A film without one of the languages plays its own audio on that
   track, and the page says so.

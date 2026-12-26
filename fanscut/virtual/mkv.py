@@ -23,7 +23,7 @@ import zlib
 from array import array
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import BinaryIO
 
 from marcarr.common.errors import AppError
@@ -146,6 +146,41 @@ class Track:
     channels: int = 0
     rate: float = 0.0
     encodings: bytes = b""  # compression inside the file (mkvmerge's zlib or header stripping)
+
+
+# What a track says about data next to its frames, and the kinds that are Dolby Vision's:
+# its settings, and those of the second picture that discs carry for it.
+MAPPING, DOLBY = 0x41E4, {b"dvcC", b"dvvC", b"dvwC"}
+DOLBY_ALL = DOLBY | {b"hvcE", b"avcE"}
+
+
+def _inside(entry: bytes) -> list[tuple[int, bytes, bytes]]:
+    return list(children(next(d for _, d, _ in children(entry))))
+
+
+def _mapping(data: bytes) -> tuple[bytes, bytes]:
+    """(kind, settings) of the data next to the frames."""
+    found = {i: d for i, d, _ in children(data)}
+    return found.get(0x41E7, b"").lstrip(b"\0"), found.get(0x41ED, b"")
+
+
+def dolby(t: Track) -> tuple[int, int] | None:
+    """(profile, what the picture is without it: 0 = nothing a player can show) of a
+    track's Dolby Vision, or None when it has none."""
+    for i, data, _ in _inside(t.raw):
+        if i == MAPPING:
+            kind, settings = _mapping(data)
+            if kind in DOLBY and len(settings) > 4:
+                return settings[2] >> 1, settings[4] >> 4
+    return None
+
+
+def _without_dolby(t: Track) -> Track:
+    """The track, saying nothing of Dolby Vision. The frames keep their data for it, which
+    players then skip."""
+    return replace(t, raw=master(0xAE, b"".join(
+        whole for i, data, whole in _inside(t.raw)
+        if i != MAPPING or _mapping(data)[0] not in DOLBY_ALL)))
 
 
 @dataclass
@@ -584,10 +619,20 @@ class Echo:
 Piece = bytes | tuple[int, int, int] | Echo
 
 
+def _one_label(parts: list[Part]) -> list[Part]:
+    """The joined file has one label for all of it: Dolby Vision only when every film (what
+    has a chapter) has the same."""
+    if len({dolby(p.head.video) for p in parts if p.chapter}) < 2:
+        return parts
+    return [replace(p, head=replace(p.head, tracks=[
+        _without_dolby(t) if t.kind == VIDEO else t for t in p.head.tracks])) for p in parts]
+
+
 class Layout:
     """The joined file: where every byte comes from."""
 
     def __init__(self, parts: list[Part], title: str = ""):
+        parts = _one_label(parts)
         self.paths = [p.head.path for p in parts]
         self.moves = [p.moves for p in parts]
         self.starts: list[float] = []  # ms, where each part begins

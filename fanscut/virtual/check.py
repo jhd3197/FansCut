@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .fit import Fit, Trim, fitted
-from .mkv import AUDIO, AVC, HEVC, SUBTITLE, Head, MkvError, Track
+from .mkv import AUDIO, AVC, HEVC, SUBTITLE, Head, MkvError, Track, dolby
 
 TRIM_MAX = 0.02  # how much of the real picture may go to make sizes equal (800 or 804 lines)
 Area = tuple[int, int, int, int]  # x, y, width and height of what is not black bars
@@ -98,6 +98,20 @@ def _size(f: Film) -> tuple[int, int]:
     return _video(f).get("width") or 0, _video(f).get("height") or 0
 
 
+def _hdr(films: list[Film]) -> dict[int, str]:
+    """How each film is to be shown, by `id`. Dolby Vision is something extra on top of a
+    picture that plays without it: when the films don't all have the same, none is said to."""
+    kinds = [dolby(f.head.video) for f in films]
+    out = {}
+    for f, kind in zip(films, kinds, strict=True):
+        name = str(_video(f).get("hdr") or "SDR")
+        if len(set(kinds)) > 1:
+            # profile 5 has no such picture: without its data the colours are wrong
+            name = name.removeprefix("DV+") if kind is None or kind[1] else "only Dolby Vision"
+        out[id(f)] = name
+    return out
+
+
 def _format(films: list[Film], out: Report) -> None:
     for i, f in enumerate(films):
         if f.head.video.codec not in (AVC, HEVC):
@@ -108,11 +122,12 @@ def _format(films: list[Film], out: Report) -> None:
                            "remux it with a current mkvmerge")
     if out.problems:
         return
+    shown = _hdr(films)
     facts: list[tuple[Callable[[Film], Any], Callable[[Any], str]]] = [
         (lambda f: f.head.video.number, lambda v: f"video on track {v}"),
         (lambda f: f.head.video.codec, lambda v: f"{CODEC_NAMES[v]} video"),
         (lambda f: _video(f).get("pix_fmt"), lambda v: f"{v} colour"),
-        (lambda f: _video(f).get("hdr") or "SDR", str),
+        (lambda f: shown[id(f)], str),
         (lambda f: round(_video(f).get("fps") or 0, 2), lambda v: f"{v:g} frames a second"),
     ]
     flagged: set[int] = set()
@@ -122,6 +137,11 @@ def _format(films: list[Film], out: Report) -> None:
             if i not in flagged:  # one reason per film is enough
                 flagged.add(i)
                 out.problem(i, f"it has {say(of(films[i]))}; the others have {say(usual)}")
+    if not out.problems:
+        for i, f in enumerate(films):
+            if shown[id(f)] != (_video(f).get("hdr") or "SDR"):
+                out.note(i, "Its Dolby Vision is left out, because not every film has the same. "
+                            f"It plays in {shown[id(f)]}, like the others.")
 
 
 def _window(film: Film, to: tuple[int, int], area: Area) -> Trim | None:

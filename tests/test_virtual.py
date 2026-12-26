@@ -234,6 +234,55 @@ def test_language_changes_and_missing_tracks_are_warnings(tmp_path):
 
 
 # -- making a film fit ------------------------------------------------------------------
+HDR10 = (*X265[:-1], "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc")
+
+
+def with_dolby(path: Path, profile: int, without: int) -> Path:
+    """The film again, labelled as Dolby Vision the way mkvmerge does it. `without`: what its
+    picture is without that data (1 or 6 = HDR10, 0 = nothing to be shown)."""
+    p = part(path)
+    settings = bytes((1, 0, profile << 1, 6 << 3 | 0b101, without << 4)).ljust(24, b"\0")
+    label = mkv.master(0x41E4, mkv.master(0x41E7, b"dvcC" if profile < 8 else b"dvvC")
+                       + mkv.master(0x41ED, settings))
+    entry = next(d for _, d, _ in mkv.children(p.head.video.raw))
+    p.head.tracks = [replace(t, raw=mkv.master(0xAE, entry + label)) if t is p.head.video else t
+                     for t in p.head.tracks]
+    return write(mkv.Layout([p]), path.with_name(f"dolby-{profile}-{path.name}"))
+
+
+def hdr(path: Path) -> str:
+    return probe(CFG, str(path))["video"]["hdr"]
+
+
+@needs_ffmpeg
+def test_films_with_and_without_dolby_vision_play_in_hdr10(tmp_path):
+    kw = {"video": HDR10, "pix": "yuv420p10le"}
+    plain = film(tmp_path / "plain.mkv", **kw)
+    other = film(tmp_path / "other.mkv", tone=700, **kw)
+    web, disc, only = with_dolby(other, 8, 1), with_dolby(other, 7, 6), with_dolby(other, 5, 0)
+    assert [hdr(x) for x in (plain, web, disc)] == ["HDR10", "DV+HDR10", "DV+HDR10"]
+
+    def joined(*paths: Path) -> Path:
+        return write(mkv.Layout([part(x, chapter=x.stem) for x in paths]), tmp_path / "out.mkv")
+    said = ("Its Dolby Vision is left out, because not every film has the same. "
+            "It plays in HDR10, like the others.")
+    r = check([as_film(web), as_film(disc), as_film(plain)], False)
+    assert r.problems == [] and r.notes == [{"film": 0, "text": said}, {"film": 1, "text": said}]
+    out = joined(web, disc, plain)
+    assert hdr(out) == "HDR10"
+    assert frames(out) == frames(other) * 2 + frames(plain)
+    # two kinds are not the same thing either
+    assert len(check([as_film(web), as_film(disc)], False).notes) == 2
+    assert hdr(joined(web, disc)) == "HDR10"
+    # the same in all of them stays
+    r = check([as_film(web), as_film(web)], False)
+    assert r.problems == [] and r.notes == [] and hdr(joined(web, web)) == "DV+HDR10"
+    # one that has no HDR10 picture fits its own kind only
+    r = check([as_film(only), as_film(web), as_film(plain)], False)
+    assert r.problems == [{"film": 0, "text": "it has only Dolby Vision; the others have HDR10"}]
+    assert check([as_film(only), as_film(only)], False).problems == []
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("codec, pix, extra", [
     (X264, "yuv420p", ()),

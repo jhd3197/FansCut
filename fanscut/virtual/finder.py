@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
-CHECK_VERSION = 1  # raise when the checks change: every set is looked at again
+CHECK_VERSION = 2  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
 
