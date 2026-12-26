@@ -262,9 +262,9 @@ class VirtualService:
 
     def create(self, title: str, movies: list[str], collection: str = "",
                intermission: bool | None = None, series: str = "",
-               seasons: list[int] | None = None) -> dict[str, Any]:
+               seasons: list[int] | None = None, copies: bool = False) -> dict[str, Any]:
         """From films, a whole collection, or a show's episodes (all but the specials, or
-        the `seasons` asked for)."""
+        the `seasons` asked for). `copies`: make a copy that fits of each one that doesn't."""
         if collection:
             name, found = self.core._collection_movies(collection)
             title, movies = title or name, movies or [m.key for m in found if m.file]
@@ -279,7 +279,7 @@ class VirtualService:
             doc["films"] = self._films([{"key": k} for k in movies])
             doc["style"] = scene_for(f["tmdb"] for f in doc["films"])
         vid = self._insert(title, doc)
-        self.submit(vid)
+        self.submit(vid, copies)
         if series:
             self.submit_points(vid)
         return self.view(vid)
@@ -546,17 +546,32 @@ class VirtualService:
         return out
 
     # -- preparing ------------------------------------------------------------------------
-    def submit(self, vid: str) -> dict[str, Any]:
+    def submit(self, vid: str, copies: bool = False) -> dict[str, Any]:
+        """Prepare it, making `copies` of what doesn't fit when that was asked for."""
         row = self._row(vid)
         if row["doc"].get("cut"):  # made from a cut file: its places come first
             return self.submit_points(vid)
+        if copies or self.copying(vid):  # with the renders, and after the one that is on
+            return self.core.worker.submit(KIND, f"Prepare {row['title']}", {
+                "virtual_id": vid, "copies": True}, lane="heavy")
         return self.core.worker.submit(KIND, f"Prepare {row['title']}", {"virtual_id": vid})
+
+    def coming(self, vid: str) -> bool:
+        """Is it still to be prepared, or on the way?"""
+        return self._busy(vid) or bool(
+            self._row(vid)["doc"].get("cut") and self._busy(vid, POINTS))
+
+    def copying(self, vid: str) -> bool:
+        """Is it being prepared with copies? What has to come after that waits with it."""
+        job = self._job(vid)
+        return bool(job and job["status"] in ("queued", "running")
+                    and job["payload"].get("copies"))
 
     def prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         with self._cleaned(payload["virtual_id"]):
-            return self._prepared(payload["virtual_id"], ctx)
+            return self._prepared(payload["virtual_id"], ctx, bool(payload.get("copies")))
 
-    def _prepared(self, vid: str, ctx: JobContext) -> dict[str, Any]:
+    def _prepared(self, vid: str, ctx: JobContext, copies: bool = False) -> dict[str, Any]:
         while True:
             row = self._row(vid)
             built = self._prepare(row, ctx)
@@ -566,7 +581,21 @@ class VirtualService:
                     continue  # changed on the page meanwhile: prepare what is there now
                 self.core.db.execute("UPDATE virtuals SET built = ? WHERE id = ?",
                                      (dumps(built), vid))
-            break
+            fixes = built.get("fixes", [])
+            # here and not in a job of its own: adding it to Plex waits for this one
+            if not (copies and fixes and all(f["size"] for f in fixes)):
+                break
+            copies = False
+            places = {ident(f): i for i, f in enumerate(row["doc"]["films"])}
+            _, failed = self._convert(vid, [i for i, n in places.items() if any(
+                f["film"] == n for f in fixes)], ctx)
+            if failed:  # the page says of which film, and why
+                for f in fixes:
+                    why = next((w for i, w in failed.items() if places[i] == f["film"]), "")
+                    f |= {"size": None, "why": why} if why else {}
+                self.core.db.execute("UPDATE virtuals SET built = ? WHERE id = ?",
+                                     (dumps(built), vid))
+                break
         if built["problems"]:
             what = "episodes" if row["doc"].get("series") else "films"
             return {"message": f"These {what} don't fit together yet. Open it to see why.",
@@ -601,7 +630,9 @@ class VirtualService:
                       for f, path, copies in zip(doc["films"], picked.paths, picked.copies,
                                                  strict=True)]}
         if report.problems:
-            return {**out, "fixes": self._fixes(picked)}
+            _, left, why = self.sift([(f["title"], m, f.get("file", "")) for f, m in zip(
+                doc["films"], found, strict=True)], bool(_carded(doc)), picked, ctx.check)
+            return {**out, "problems": why, "fixes": self.fixes(picked, left)}
 
         parts: list[dict[str, Any]] = []
         sides: list[joins.Side] = []
@@ -910,7 +941,8 @@ class VirtualService:
                         f["length"] = at_["length"]
             self.core.db.execute("UPDATE virtuals SET doc = ?, points = ? WHERE id = ?",
                                  (dumps(doc), dumps(places), vid))
-        self.submit(vid)
+        # one that comes with FansCut is meant to be whole
+        self.submit(vid, copies=bool(doc.get("ready")))
         sure_of = sum(1 for p in places.values() if not p["look"])
         return {"message": f"Found the places of {sure_of} of {len(places)} in your files",
                 "found": sure_of, "episodes": len(places)}
@@ -1156,10 +1188,31 @@ class VirtualService:
     def _source(self, title: str, path: str) -> converting.Source:
         return converting.Source(title, path, os.stat(path).st_size, self.core.prober(path))
 
-    def _alike(self, picked: Picked
+    def sift(self, wanted: list[tuple[str, Any, str]], intermission: bool, picked: Picked,
+             alive: Callable[[], None] = lambda: None, library: Any = None
+             ) -> tuple[Picked, list[int], list[dict[str, Any]]]:
+        """Leave out what doesn't fit until the others do: (those, their places among the
+        `wanted`, and what is wrong with each of the rest). A check says one thing about a
+        film and stops there, so a second one can find what the first did not get to."""
+        left = list(range(len(wanted)))
+        why: list[dict[str, Any]] = []
+        while picked.report.problems:
+            why += [{**p, "film": None if p["film"] is None else left[p["film"]]}
+                    for p in picked.report.problems]
+            odd = {p["film"] for p in why if p["film"] is not None}
+            if not odd & set(left):
+                break  # it is about all of them
+            left = [n for n in left if n not in odd]
+            if len(left) < 2:
+                break
+            picked = self.pick([wanted[n] for n in left], intermission, alive, library)
+        return picked, left, why
+
+    def _alike(self, picked: Picked, left: list[int]
                ) -> tuple[dict[int, converting.Source], converting.Source | None]:
-        """(the films that don't fit, by place; the film to make their copies like)."""
-        odd = {p["film"] for p in picked.report.problems if p["film"] is not None}
+        """(the films that don't fit, by place; the film to make their copies like). `left`:
+        the places of those that do."""
+        odd = {i for i in range(len(picked.paths)) if i not in left}
         sources: dict[int, converting.Source] = {}
         for i, path in enumerate(picked.paths):
             try:
@@ -1172,10 +1225,10 @@ class VirtualService:
         return ({i: s for i, s in sources.items() if i in odd},
                 converting.usual(good) if good else None)
 
-    def _fixes(self, picked: Picked) -> list[dict[str, Any]]:
-        """For each film that doesn't fit: how much room a copy that does takes, or why there
-        can't be one."""
-        odd, like = self._alike(picked)
+    def fixes(self, picked: Picked, left: list[int]) -> list[dict[str, Any]]:
+        """For each film that is not among those `left`: how much room a copy that fits takes,
+        or why there can't be one."""
+        odd, like = self._alike(picked, left)
         out = []
         for i, film in odd.items():
             try:
@@ -1204,21 +1257,36 @@ class VirtualService:
             return self._copied(payload["virtual_id"], payload["films"], ctx)
 
     def _copied(self, vid: str, wanted: list[str], ctx: JobContext) -> dict[str, Any]:
+        made, failed = self._convert(vid, wanted, ctx)
+        if made:
+            self.submit(vid)
+        if failed:
+            titles = {ident(f): f["title"] for f in self._row(vid)["doc"]["films"]}
+            raise AppError("; ".join(f"{titles.get(i, i)}: {why}" for i, why in failed.items()))
+        return {"message": f"Made {made} {'copy' if made == 1 else 'copies'} that fit",
+                "made": made}
+
+    def _convert(self, vid: str, wanted: list[str], ctx: JobContext
+                 ) -> tuple[int, dict[str, str]]:
+        """Make a copy that fits of each of these films: (how many were made, why the others
+        were not)."""
         doc = self._row(vid)["doc"]
         ctx.phase(1, len(wanted) + 1, "Looking at what doesn't fit")
         found, offline = self._files(doc)
         if offline:
             raise AppError(f"the library can't be read: {offline}")
-        picked = self.pick([(f["title"], m, f.get("file", "")) for f, m in zip(
-            doc["films"], found, strict=True)], bool(_carded(doc)), ctx.check)
-        odd, like = self._alike(picked)
+        films = [(f["title"], m, f.get("file", "")) for f, m in zip(
+            doc["films"], found, strict=True)]
+        picked = self.pick(films, bool(_carded(doc)), ctx.check)
+        _, left, _ = self.sift(films, bool(_carded(doc)), picked, ctx.check)
+        odd, like = self._alike(picked, left)
         todo = [(i, s) for i, s in odd.items() if ident(doc["films"][i]) in wanted]
         made: dict[str, str] = {}
-        failed: list[str] = []
+        failed: dict[str, str] = {}
         folder = self.converted.folder
         folder.mkdir(parents=True, exist_ok=True)
-        for left in folder.glob("*.part"):  # of a copy that was interrupted
-            left.unlink(missing_ok=True)
+        for part in folder.glob("*.part"):  # of a copy that was interrupted
+            part.unlink(missing_ok=True)
         for n, (i, film) in enumerate(todo):
             ctx.phase(n + 2, len(wanted) + 1, "Making a copy that fits", film.title)
             try:
@@ -1232,20 +1300,14 @@ class VirtualService:
                 made[ident(doc["films"][i])] = out.name
             except (converting.CopyError, mkv.MkvError, OSError) as exc:
                 log.warning("no copy of %s: %s", film.path, exc)
-                failed.append(f"{film.title}: {exc}")
+                failed[ident(doc["films"][i])] = str(exc)
         with self.core.db.transaction():  # one whose file was picked by hand: this one now
             doc = self._row(vid)["doc"]
             if any(f.get("file") and ident(f) in made for f in doc["films"]):
-                films = [{**f, "file": made.get(ident(f), f["file"])} if f.get("file") else f
-                         for f in doc["films"]]
-                self.core.db.execute("UPDATE virtuals SET doc = ? WHERE id = ?",
-                                     (dumps({**doc, "films": films}), vid))
-        if made:
-            self.submit(vid)
-        if failed:
-            raise AppError("; ".join(failed))
-        return {"message": f"Made {len(made)} {'copy' if len(made) == 1 else 'copies'} that fit",
-                "made": len(made)}
+                self.core.db.execute("UPDATE virtuals SET doc = ? WHERE id = ?", (dumps(
+                    {**doc, "films": [{**f, "file": made.get(ident(f), f["file"])}
+                                      if f.get("file") else f for f in doc["films"]]}), vid))
+        return len(made), failed
 
     def _joined(self, vid: str, doc: dict[str, Any], sides: list[joins.Side],
                 picked: list[tuple[float | None, float]], parts: list[dict[str, Any]],

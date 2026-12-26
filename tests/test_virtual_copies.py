@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 
 from fanscut.render.ffmpeg import probe
-from fanscut.virtual import copies
+from fanscut.virtual import copies, mkv
 from fanscut.virtual.fit import lit_area
 from tests.conftest import needs_ffmpeg
 from tests.test_virtual import CFG, X264, film, frames, packets
 from tests.test_virtual_show import SHOW, client, episodes, make, path_of, play, shows, view
+from tests.test_virtual_soundtracks import by_clock, late, noisy
 
 __all__ = ["client", "episodes", "shows"]  # fixtures
 pytestmark = needs_ffmpeg
@@ -175,6 +176,26 @@ def test_the_picture_keeps_its_shape(tmp_path, own, to, lit):
     made = area(source(out))
     assert all(abs(x - y) <= 2 for x, y in zip(made, lit, strict=True)), made
     assert len(frames(out)) == 50
+
+
+@pytest.mark.parametrize("codec", ["aac", "ac3"])
+def test_the_sound_of_a_copy_is_on_time(tmp_path, codec):
+    """Encoders start late and ffmpeg says by how much. A joined file can say it only once for
+    all films, so in a copy the sound is simply where it belongs."""
+    like = noisy(tmp_path / "like.mkv", 1, (codec, 2, "Main"))
+    mkv.no_delay(str(like))  # as mkvmerge writes them
+    whole = noisy(tmp_path / "odd.mkv", 2, ("flac", 2, "Main"))
+    film, fits = source(whole), source(like)
+    how = copies.plan(film, fits, area)
+    out = tmp_path / "copy.mkv"
+    copies.make(CFG, out, film, fits, how, None, lambda _: None)
+    assert probe(CFG, str(out))["audio_tracks"][0]["codec"] == codec
+    assert all(0x56AA not in {i: d for i, d, _ in mkv._inside(t.raw) if any(d)}
+               for t in mkv.read_head(str(out)).tracks)
+
+    def heard(p: Path):  # by its times alone
+        return by_clock(p, 0, 1.0, 4.0)
+    assert abs(late(heard(whole), heard(out))) <= 48  # a millisecond: an MKV's times are whole
 
 
 def test_a_copy_that_did_not_work_is_not_kept(tmp_path, monkeypatch):

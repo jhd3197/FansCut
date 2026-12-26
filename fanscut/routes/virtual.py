@@ -35,6 +35,7 @@ class NewBody(BaseModel):
     series: str = Field(default="", max_length=300)  # or a show's episodes, by its key
     seasons: list[int] | None = Field(default=None, max_length=200)  # null = all but specials
     intermission: bool | None = None  # null = between films yes, between episodes no
+    copies: bool = False  # make copies that fit of the films that don't, before it is ready
 
 
 class CutBody(BaseModel):
@@ -81,7 +82,7 @@ def create_virtual(core: CoreDep, body: NewBody) -> dict[str, Any]:
     """Join films, a whole collection or a show's episodes into one movie; prepares it in
     the background."""
     return core.virtual.create(body.title, body.movies, body.collection, body.intermission,
-                               body.series, body.seasons)
+                               body.series, body.seasons, body.copies)
 
 
 @router.post("/virtual/from-cut", status_code=201)

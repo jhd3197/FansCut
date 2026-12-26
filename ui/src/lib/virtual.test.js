@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, nudged, placeOf, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, needsCopies, nudged, placeOf, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -136,11 +136,16 @@ describe('series in the library', () => {
       set('Grown', 'ready', [film('L', 'l'), film('M', 'm'), film('N', 'n')], { joined: { id: 'y', title: 'Grown', films: 2 } }),
       set('Whole', 'ready', [film('F', 'f'), film('G', 'g')]),
       set('Files', 'blocked', [film('H', 'h'), film('I', 'i')]),
+      set('Large', 'blocked', [film('O', 'o'), film('P', 'p')], { copies: { films: ['p'], size: 9e9 } }),
+      set('Small', 'blocked', [film('Q', 'q'), film('R', 'r')], { copies: { films: ['q'], size: 2e9 } }),
       set('New', 'unchecked', [film('J', 'j'), film('K', 'k')]),
     ];
     const g = setGroups(sets);
     expect(g.ready.map((s) => s.name)).toEqual(['Grown', 'Whole', 'Gaps']);
     expect([g.some.length, g.blocked.length, g.unchecked.length]).toEqual([0, 1, 1]);
+    expect(g.copy.map((s) => s.name)).toEqual(['Small', 'Large']);
+    expect(needsCopies(g.copy[0].copies)).toBe('1 film needs a copy that fits, up to 2.0 GB');
+    expect(needsCopies({ films: ['a', 'b'], size: 9.14e9 })).toBe('2 films need a copy that fits, up to 9.1 GB');
     expect(setGroups(sets, ' f ').ready.map((s) => s.name)).toEqual(['Whole']);
   });
 

@@ -11,7 +11,9 @@ plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
 1. Open **Virtual movies** in the menu. FansCut looks for film series in your
    library and shows which ones can be joined. Choose **Join**. A collection's
    page has the same thing as **Join into one movie**, and a merge on Discover
-   as **Join without a new file**.
+   as **Join without a new file**. A series with films that don't fit the others
+   says so: tick **With a copy that fits**, or find it under **With a copy**, and
+   FansCut [converts those first](#a-copy-that-fits).
 2. FansCut checks that the films fit together, then reads where everything is
    in each one. That happens once per film and takes about half a minute for a
    large film on a network drive.
@@ -41,7 +43,8 @@ shows the ones your library has films or episodes for:
 **Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
 finds where each film or episode starts and ends in your own files, so your
 release can be another one. Places it isn't sure of are marked, and what you
-don't have is left out and named. You can change everything after that, like in
+don't have is left out and named. A file that doesn't fit the others gets
+[a copy that does](#a-copy-that-fits). You can change everything after that, like in
 any virtual movie.
 
 The first time takes a while, because FansCut reads where everything is in the
@@ -114,8 +117,9 @@ too, once you picked where the credits start. HDR films can't.
 
 One episode in another size, frame rate or format would stop the whole show.
 **Make a copy that fits** converts just that one to what the others have, and
-says first how much room it takes at most. What already matches is copied as it
-is: a file with the right picture and sound is only packed another way. An
+says first how much room it takes at most. The Virtual movies page does the same
+for a film series, in one go with joining it and adding it to Plex. What already
+matches is copied as it is: a file with the right picture and sound is only packed another way. An
 episode of 25 minutes takes about two minutes on a fast processor, less with
 `ffmpeg.nvenc` on.
 
@@ -258,6 +262,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
   again when it matches.
 - Codec, bit depth, frame rate, HDR and picture size must match. The page names the
   film that is different and why. You can leave it out or make a copy that fits.
+  23.98 and 24 frames a second count as the same: each film keeps its own speed.
 - Sound can be in different formats when one of the films has AC3, E-AC3, DTS or AAC:
   FansCut [makes the track that is missing](#when-the-sound-is-in-another-format).
 - Black bars in the file are the exception: a film with them fits films without,
@@ -281,7 +286,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | Request | What it does |
 | --- | --- |
 | `GET /api/virtual` | List them |
-| `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}`, or a show with `{"series": "…", "seasons": [1, 2]}` |
+| `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}`, or a show with `{"series": "…", "seasons": [1, 2]}`. `"copies": true` first makes copies of the films that don't fit |
 | `GET /api/virtual/{id}` | Films, settings, state and problems |
 | `PUT /api/virtual/{id}` | Change `title`, `films`, `credits_seconds`, `intermission`, `intermission_seconds`, `style` or `cover` |
 | `GET /api/virtual/{id}/cover` | The cover; `?style=` shows another one |
@@ -289,7 +294,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/intermissions` | The drawn intermissions |
 | `GET /api/virtual/{id}/undrawn` | The films whose intermission is not drawn yet |
 | `PUT /api/virtual/intermissions/{style}?title=` | Keep a drawn one: 288 JPEGs of 1920 x 816, one after the other |
-| `GET /api/virtual/sets` | Film series in your library and which can be joined |
+| `GET /api/virtual/sets` | Film series in your library and which can be joined. `copies`: the films that need a copy for all of them to fit, and the bytes these take at most |
 | `POST /api/virtual/sets/look` | Look again |
 | `POST /api/virtual/{id}/prepare` | Check the films again |
 | `GET /api/virtual/{id}/joins/{n}/preview` | The seconds around where film `n` follows the one before it, as an MP4 |

@@ -392,7 +392,7 @@ export function VirtualPage() {
         <a className="pst virt-cover" href="#v-cover" aria-label="Change the cover"><img src={coverUrl(v)} alt="" /></a>
         <div>
           <h1>{v.title}</h1>
-          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. {converted ? `${converted} of them from a converted copy.` : 'Nothing is copied.'}</span>
+          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. {converted > 0 && `${converted} of them from a converted copy.`}{!converted && v.state === 'ready' && 'Nothing is copied.'}</span>
         </div>
         <PlexButton v={v} plex={plex} />
         {todo >= 0 && v.state !== 'blocked' && <Link className={plex.state?.ready ? 'btn' : 'btn btn-primary'} to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
