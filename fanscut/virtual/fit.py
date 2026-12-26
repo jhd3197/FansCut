@@ -12,10 +12,10 @@ Two things in the joined file's own bytes can say something else than the film d
 from __future__ import annotations
 
 import re
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
+from .. import procs
 from .mkv import (
     AVC,
     BLOCK,
@@ -285,11 +285,11 @@ def _keyframe(r: Reader, head: Head, cue: tuple[int, int, int, int | None], code
 def _lit(ffmpeg: str, before: list[str], source: str, data: bytes | None = None
          ) -> list[tuple[int, int, int, int]]:
     """What isn't black in each frame ffmpeg reads: (left, right, top, bottom)."""
-    r = subprocess.run(
+    r = procs.run(
         [ffmpeg, *([] if data else ["-nostdin"]), "-hide_banner", *before, "-i", source,
          "-map", "0:v:0", "-fps_mode", "passthrough",
          "-vf", "cropdetect=limit=0.094:round=2:skip=0:reset=1", "-f", "null", "-"],
-        input=data, capture_output=True, timeout=180, check=False)
+        timeout=180, input=data)
     return [(int(m[1]), int(m[2]), int(m[3]), int(m[4])) for m in re.finditer(
         r"x1:(-?\d+) x2:(-?\d+) y1:(-?\d+) y2:(-?\d+)", r.stderr.decode(errors="replace"))]
 

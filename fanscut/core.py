@@ -109,10 +109,12 @@ class Core:
         self.jobs = schema.job_store(db)
         self.renders = RenderStore(db)
         from .virtual.finder import SetFinder
+        from .virtual.plex import InPlex
         from .virtual.service import VirtualService
 
         self.virtual = VirtualService(self)
         self.virtual_sets = SetFinder(self)
+        self.in_plex = InPlex(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -120,9 +122,10 @@ class Core:
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
                     "find_similar": self._job_find_similar,
-                    "virtual_prepare": self.virtual.prepare,
+                    "virtual_prepare": self._job_virtual_prepare,
                     "virtual_points": self.virtual.find_points,
                     "virtual_copies": self.virtual.make_copies,
+                    "virtual_plex": self.in_plex.add,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync}
         from .scenes.service import SceneService
@@ -169,6 +172,12 @@ class Core:
                 _pinned.state = _pinned.core = None
         return run
 
+    def _job_virtual_prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        done = self.virtual.prepare(payload, ctx)
+        if not done.get("problems"):
+            self.in_plex.changed(payload["virtual_id"])
+        return done
+
     def _job_finished(self, job: dict[str, Any]) -> None:
         notify.job_finished(self._live.cfg.notify, job)
 
@@ -179,6 +188,7 @@ class Core:
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
             library.not_series = self.categories.in_plex
+            library.own_files = self.in_plex.files
             art.CACHE_REMOTE = cfg.art.cache_remote
             store = ArtStore(library, cfg.data_dir / "art",
                              max_bytes=max(16, cfg.art.cache_mb) * 1024 * 1024,

@@ -20,6 +20,7 @@
 .vset { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .vset .cap { flex: 1; }
 .vset .btn { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.vset-do { display: flex; flex-wrap: wrap; gap: 6px; }
 .vset-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--raised); }
 .vset-list li { display: grid; grid-template-columns: minmax(140px, 260px) minmax(0, 1fr); gap: 4px 16px; padding: 9px 0; border-bottom: 1px solid var(--raised); }
 .virt-find { max-width: 320px; }
@@ -139,3 +140,6 @@
   .pick-save .inp { flex: 1 1 80px; width: 80px; }
   .pick-save .btn { padding: 0 10px; }
 }
+
+.virt-plex { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+.virt-plex .inp { flex: 1 1 200px; min-width: 0; }

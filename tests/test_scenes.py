@@ -362,6 +362,10 @@ def _fake_ai(monkeypatch, first_end=10.0):
                  "why": "presents", "confidence": 0.6}]
 
     def look(cfg, sheet, title, cand, tags, cast, signals=None):
+        # Marcarr 0.3.7 also shows it the rest of the scene, where there is no Christmas
+        if cand["end"] > first_end + 1:
+            return SimpleNamespace(match=False, tags=[], seen=[], people=[], summary="",
+                                   confidence=0.0, first_tile=1, last_tile=1)
         return SimpleNamespace(match=True, tags=["christmas"], seen=["wrapped presents"], people=["Harry"],
                                summary="Presents by the tree", confidence=0.6, first_tile=1, last_tile=6)
 

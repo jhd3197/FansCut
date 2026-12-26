@@ -32,7 +32,11 @@ function Preview({ style, title, seconds }) {
   useEffect(() => {
     if (!draw || !canvas.current) return undefined;
     const paint = () => (style === 'plain' ? drawPlain(canvas.current, at.current, title, seconds) : draw(canvas.current, style, at.current, title));
-    if (!playing) { paint(); return undefined; }
+    if (!playing) {
+      if (at.current < 1) at.current = STILL; // scenes fade in from black
+      paint();
+      return undefined;
+    }
     let frame;
     let last = performance.now();
     const length = style === 'plain' ? seconds : 12;

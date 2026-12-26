@@ -1,6 +1,7 @@
 """Virtual movies: MKVs joined without a copy, checked frame by frame with ffmpeg."""
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -388,6 +389,11 @@ def test_tracks_move_to_where_the_other_films_have_them(tmp_path):
     assert packets(out, "0:a:1") == first + packets(usual, "0:a:1") + packets(swapped, "0:a:0")
     frames(out, "0:a:1")
     assert len(packets(out, "0:s:0")) == 3
+    # what plays in between has a track 3 too, with no language: the films name it
+    card = film(tmp_path / "card.mkv", seconds=1, langs=("und", "und"), subs=False)
+    named = write(mkv.Layout([replace(fit_part(only, r.fits[0]), chapter="Only"), part(card),
+                              part(usual, chapter="Usual")]), tmp_path / "named.mkv")
+    assert [t["language"] for t in probe(CFG, str(named))["audio_tracks"]] == ["eng", "spa"]
     assert frames(out) == frames(only) + frames(usual) + frames(swapped)
     whole = out.read_bytes()  # a range that starts or ends inside a moved block is right too
     echo = next(i for i, x in enumerate(layout.pieces) if isinstance(x, mkv.Echo))

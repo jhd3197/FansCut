@@ -236,3 +236,13 @@ export function moved(list, i, by) {
   [out[i], out[j]] = [out[j], out[i]];
   return out;
 }
+
+// Where a virtual movie stands with Plex, from GET /virtual/{id}/plex.
+export function plexStep(s) {
+  if (!s) return '';
+  if (['queued', 'running'].includes(s.job?.status)) return 'adding';
+  if (s.added) return s.old ? 'old' : 'added';
+  return s.job?.status === 'failed' ? 'failed' : 'new';
+}
+
+export const wingetCommand = (id) => `winget install --exact --id ${id}`;

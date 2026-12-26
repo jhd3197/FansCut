@@ -1,7 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { test, expect } from './fixtures.js';
 
-test.describe.configure({ mode: 'serial' }); // both join the same films
+test.describe.configure({ mode: 'serial' }); // they join the same films
+
+// what a failed try left behind would be in the way of the next one
+test.beforeEach(async ({ request }) => {
+  const { virtual } = await (await request.get('/api/virtual')).json();
+  for (const { id } of virtual) await request.delete(`/api/virtual/${id}`);
+});
 
 test('join films, leave out the odd one, pick credits and play it', async ({ page, request, baseURL }) => {
   const { movies } = await (await request.get('/api/library/movies')).json();
@@ -69,7 +75,7 @@ test('draws an intermission for the film that comes next', async ({ page, reques
   await page.goto(`/virtual/${id}/intermission`);
   await expect(page.getByRole('button', { name: /^Plain card/ })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Neon Rain', exact: true }).click();
-  // the preview is drawn, not blank
+  // the preview is drawn, not blank; it starts black, so it must play for a moment before the pause
   const preview = page.getByRole('img', { name: 'Preview of the intermission before Tide Pool Two' });
   await expect.poll(() => preview.evaluate((c) => new Set(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).size)).toBeGreaterThan(20);
   await page.getByRole('button', { name: 'Pause' }).click();
@@ -92,6 +98,9 @@ test('finds a film series in the library and joins the films that fit', async ({
   await expect(page).toHaveURL(/\/virtual\/.+/);
   await expect(page.getByRole('heading', { name: 'Toy Story', level: 1 })).toBeVisible();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
+  // no Plex here: the page says so, and offers no button that can't work
+  await expect(page.getByRole('link', { name: 'Connect it in Settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /to Plex/ })).toHaveCount(0);
   await page.goto('/virtual');
   await expect(page.getByRole('heading', { name: 'Yours' })).toBeVisible();
   await expect(join).toHaveCount(0); // already done

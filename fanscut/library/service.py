@@ -21,7 +21,7 @@ from ..config import Config
 from ..jellyfin import JellyfinClient
 from ..models import Episode, Movie, Series
 from . import scan
-from .paths import map_path
+from .paths import map_path, tail
 
 # Seconds a listing is fresh. Older ones are still served while a background
 # refresh runs (see cache.SourceCache), so these only bound how stale a page can be.
@@ -46,6 +46,8 @@ class Library:
         self._clients: dict[tuple[str, str, str, float], Any] = {}
         # Plex collections that are not film series: FansCut's own categories
         self.not_series: Callable[[], set[str]] = set
+        # tail() of the virtual movies' files: Plex lists them, but they are not films
+        self.own_files: Callable[[], set[str]] = set
 
     # -- plumbing -----------------------------------------------------------
     def _cached(self, key: str, fn: Callable[[], Any]) -> Any:
@@ -210,6 +212,8 @@ class Library:
                            self._cached(f"movies:{src}", partial(self._movies_of, src)))
             except ClientError as exc:
                 errors[src] = str(exc)
+        if own := self.own_files():
+            out = [m for m in out if not (m.source == "plex" and m.file and tail(m.file) in own)]
         if hidden := self.not_series():
             for m in out:
                 m.collections = [c for c in m.collections if c not in hidden]

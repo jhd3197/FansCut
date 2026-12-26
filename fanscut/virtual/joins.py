@@ -26,6 +26,7 @@ from typing import IO, Any
 import numpy as np
 from marcarr.common.errors import FFmpegError
 
+from .. import procs
 from ..config import FFmpegCfg
 from ..render import ffmpeg
 from . import cards, mkv, sounds
@@ -266,13 +267,14 @@ class _Pipe:
     def __init__(self, cmd: list[str], work: Path, write: bool = False):
         self._errors: IO[bytes] = tempfile.TemporaryFile(dir=work)  # noqa: SIM115 - see close
         try:
-            self.p = subprocess.Popen(
+            self._run = procs.start(
                 cmd, stdin=subprocess.PIPE if write else subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL if write else subprocess.PIPE, stderr=self._errors)
         except FileNotFoundError as exc:
             self._errors.close()
             raise FFmpegError(f"{cmd[0]} not found") from exc
-        self._timer = threading.Timer(PATIENCE, self.p.kill)
+        self.p = self._run.proc
+        self._timer = threading.Timer(PATIENCE, self._run.stop)
         self._timer.start()
 
     def read(self, n: int) -> bytes:
@@ -307,8 +309,10 @@ class _Pipe:
             if s:
                 with contextlib.suppress(OSError):
                     s.close()
-        self.p.kill()
+        if self.p.poll() is None:
+            self._run.stop()
         self.p.wait()
+        self._run.close()
         self._errors.close()
 
     def __enter__(self) -> _Pipe:

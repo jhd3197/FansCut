@@ -6,13 +6,14 @@ that is decided there.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from marcarr.common.clients import PlexClient
 from marcarr.common.errors import ClientError
+
+from ..library.paths import tail
 
 if TYPE_CHECKING:
     from ..core import Core
@@ -21,11 +22,6 @@ if TYPE_CHECKING:
 LABEL = "FansCut"  # on every Plex collection FansCut makes
 MANY = 100  # the most items to name in one call: they all go in the address
 COLLECTION = 18  # Plex's number for one
-
-
-def tail(path: str) -> str:
-    """A file by its folder and name: what stays the same between two computers."""
-    return "/".join(re.split(r"[\\/]+", path)[-2:]).lower()
 
 
 def _parts(items: list[str]) -> Iterable[list[str]]:
@@ -63,6 +59,27 @@ class Shelf(Protocol):
     def cover(self, place: Place, box: str, jpeg: bytes) -> None: ...
     def home(self, place: Place, box: str, on: bool, first: bool) -> None: ...
     def delete(self, box: str) -> None: ...
+
+
+def _metadata(plex: PlexClient, path: str, **params: Any) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = (plex.request("GET", path, params=params).get(
+        "MediaContainer") or {}).get("Metadata") or []
+    return found
+
+
+def send_poster(plex: PlexClient, item: str, jpeg: bytes) -> None:
+    """Give a Plex item this picture and make it the one that shows."""
+    path = f"/library/metadata/{item}/posters"
+    before = {str(p.get("ratingKey")) for p in _metadata(plex, path)}
+    plex.request("POST", path, data=jpeg, headers={"Content-Type": "image/jpeg"}, expect="none")
+    mine = [p for p in _metadata(plex, path)
+            if str(p.get("ratingKey", "")).startswith("upload://")]
+    new = [p for p in mine if str(p["ratingKey"]) not in before]
+    # the same picture sent again is not a new one: then the one that is there already
+    pick = next(iter(new or [p for p in mine if p.get("selected")] or mine[-1:]), None)
+    if pick and not pick.get("selected"):
+        plex.request("PUT", f"/library/metadata/{item}/poster", expect="none",
+                     params={"url": pick["ratingKey"]})
 
 
 class PlexShelf:
@@ -103,9 +120,7 @@ class PlexShelf:
         return out
 
     def _list(self, path: str, **params: Any) -> list[dict[str, Any]]:
-        found: list[dict[str, Any]] = (self.plex.request("GET", path, params=params).get(
-            "MediaContainer") or {}).get("Metadata") or []
-        return found
+        return _metadata(self.plex, path, **params)
 
     def _uri(self, items: list[str]) -> str:
         return (f"server://{self._machine}/com.plexapp.plugins.library/library/metadata/"
@@ -147,17 +162,7 @@ class PlexShelf:
         self._edit(place, box, **{"title.value": name, "title.locked": 1})
 
     def cover(self, place: Place, box: str, jpeg: bytes) -> None:
-        path = f"/library/metadata/{box}/posters"
-        before = {str(p.get("ratingKey")) for p in self._list(path)}
-        self.plex.request("POST", path, data=jpeg, headers={"Content-Type": "image/jpeg"},
-                          expect="none")
-        mine = [p for p in self._list(path) if str(p.get("ratingKey", "")).startswith("upload://")]
-        new = [p for p in mine if str(p["ratingKey"]) not in before]
-        # the same picture sent again is not a new one: then the one that is there already
-        pick = next(iter(new or [p for p in mine if p.get("selected")] or mine[-1:]), None)
-        if pick and not pick.get("selected"):
-            self.plex.request("PUT", f"/library/metadata/{box}/poster", expect="none",
-                              params={"url": pick["ratingKey"]})
+        send_poster(self.plex, box, jpeg)
         self._edit(place, box, **{"thumb.locked": 1})
 
     def home(self, place: Place, box: str, on: bool, first: bool) -> None:

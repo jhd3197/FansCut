@@ -269,4 +269,5 @@ def make_virtual_copies(core: CoreDep, vid: str, body: CopiesBody) -> dict[str, 
 def delete_virtual(core: CoreDep, vid: str) -> dict[str, bool]:
     """Forget the virtual movie. The films are not touched."""
     core.virtual.delete(vid)
+    core.in_plex.forget(vid)
     return {"ok": True}

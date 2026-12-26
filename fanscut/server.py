@@ -34,6 +34,7 @@ from .routes import (
     system,
     timeline,
     virtual,
+    virtual_plex,
     webhooks,
 )
 from .schema import Database
@@ -155,11 +156,13 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
         if start_worker:
             core.worker.start()
             core.scheduler.start()
+            core.in_plex.drive.revive()
             core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
         yield
         core.scheduler.stop()
         core.worker.stop()
+        core.in_plex.drive.close()
         core.scenes.close()
         core.db.close()
 
@@ -213,7 +216,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
 
     for r in (auth.router, system.router, library.router, cut.router, jobs.router, fillers.router,
               renders.router, webhooks.router, timeline.router, suggestions.router,
-              browse.router, plex.router, scenes.router, virtual.router,
+              browse.router, plex.router, scenes.router, virtual_plex.router, virtual.router,
               categories.router):
         app.include_router(r)
 

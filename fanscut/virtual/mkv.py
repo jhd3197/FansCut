@@ -841,7 +841,9 @@ class Layout:
         self.duration = shift - parts[-1].gap
 
         tracks: dict[int, bytes] = {}
-        for p in parts:  # every track number any part uses, or players drop its cluster
+        # every track number any part uses, or players drop its cluster; films first: what
+        # plays between them does not say which language a track is in
+        for p in sorted(parts, key=lambda p: not p.chapter):
             for t in p.head.tracks:
                 tracks.setdefault(t.number, t.raw)
         head = _header([tracks[k] for k in sorted(tracks)], parts[0].head.video.number,

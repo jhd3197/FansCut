@@ -16,6 +16,7 @@ import numpy as np
 from marcarr.common.db import Database, dumps
 from marcarr.common.errors import FFmpegError, JobCancelled
 
+from .. import procs
 from ..config import FFmpegCfg
 
 STDERR_TAIL = 6
@@ -32,7 +33,7 @@ def run_capture(cmd: list[str], timeout: float | None = 300) -> bytes:
 def run_piped(cmd: list[str], data: bytes | None, timeout: float | None = 300) -> bytes:
     """What it writes, when it is given `data` to read (None = our own input, untouched)."""
     try:
-        proc = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout, check=False)
+        proc = procs.run(cmd, timeout, data)
     except FileNotFoundError as exc:
         raise FFmpegError(f"{cmd[0]} not found") from exc
     except subprocess.TimeoutExpired as exc:
@@ -205,10 +206,10 @@ def detect_crop(cfg: FFmpegCfg, path: str, start: float, duration: float) -> str
     The black limit is relative (24/255) so 10-bit HDR, whose black sits at
     64/1023, is judged like 8-bit video.
     """
-    proc = subprocess.run(
+    proc = procs.run(
         [cfg.binary, "-v", "info", "-ss", f"{max(start, 0):.3f}", "-t", f"{duration:.3f}",
          "-i", path, "-vf", "cropdetect=limit=0.094:round=16:reset=0", "-f", "null", "-"],
-        capture_output=True, text=True, errors="replace", timeout=300, check=False)
+        timeout=300, text=True, errors="replace")
     crop = None
     for m in re.finditer(r"crop=(\d+:\d+:\d+:\d+)", proc.stderr):
         crop = m.group(1)
@@ -236,34 +237,30 @@ def run_with_progress(
 ) -> None:
     """Run ffmpeg (cmd must already hold `-progress pipe:1`), reporting 0..1."""
     try:
-        proc = subprocess.Popen(
+        running = procs.start(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace"
         )
     except FileNotFoundError as exc:
         raise FFmpegError(f"{cmd[0]} not found") from exc
+    proc = running.proc
     assert proc.stdout is not None and proc.stderr is not None
     err_lines: list[str] = []
     drain = threading.Thread(target=lambda: err_lines.extend(proc.stderr or []), daemon=True)
     drain.start()
-    def stop() -> None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
 
-    try:
-        for line in proc.stdout:
-            if cancel is not None and cancel.is_set():
-                raise JobCancelled("render cancelled")
-            key, _, val = line.strip().partition("=")
-            numeric = val.lstrip("-").isdigit()
-            if key in ("out_time_us", "out_time_ms") and numeric and total_seconds:
-                on_progress(min(max(int(val) / 1_000_000 / total_seconds, 0.0), 1.0))
-    except BaseException:  # cancelled, or on_progress raised: never leave ffmpeg running
-        stop()
-        raise
-    proc.wait()
+    with running:
+        try:
+            for line in proc.stdout:
+                if cancel is not None and cancel.is_set():
+                    raise JobCancelled("render cancelled")
+                key, _, val = line.strip().partition("=")
+                numeric = val.lstrip("-").isdigit()
+                if key in ("out_time_us", "out_time_ms") and numeric and total_seconds:
+                    on_progress(min(max(int(val) / 1_000_000 / total_seconds, 0.0), 1.0))
+        except BaseException:  # cancelled, or on_progress raised: never leave ffmpeg running
+            running.stop()
+            raise
+        proc.wait()
     drain.join(timeout=2)
     if cancel is not None and cancel.is_set():
         raise JobCancelled("render cancelled")
