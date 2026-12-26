@@ -106,7 +106,7 @@ def test_many_cuts_between_frames_do_not_drift(tmp_path, clips, kind):
 @needs_ffmpeg
 @pytest.mark.parametrize("kind", ["xfade", "dissolve"])
 def test_crossfade_keeps_sound_that_sits_earlier_in_the_file(tmp_path, clips, kind):
-    """ffmpeg's acrossfade throws both sounds away if the second one is read out first."""
+    """The second sound is read out first there; both have to be heard all the same."""
     kinds = [kind] * COUNT
     check(tmp_path, timeline(clips, kinds, backwards=True), kinds)
 
@@ -116,6 +116,23 @@ def test_every_kind_of_join_in_one_cut(tmp_path, clips):
     kinds = [list(FX)[k % len(FX)] for k in range(COUNT)]
     kinds = ["plain" if x == "hold" and k % 2 else x for k, x in enumerate(kinds)]
     check(tmp_path, timeline(clips, kinds), kinds)
+
+
+@needs_ffmpeg
+def test_crossfades_longer_than_a_short_scene(tmp_path, clips):
+    """A scene shorter than the crossfades around it still keeps the cut's length."""
+    segs = [Segment("A", clips[1], 1, 3), Segment("B", clips[1], 5, 5.25, xfade_ms=400),
+            Segment("C", clips[1], 8, 10, xfade_ms=400)]
+    for name, fx in (("plain", {}), ("edited", {"video": {"mirror": True}})):
+        segs[0].fx = fx
+        out = tmp_path / f"{name}.mkv"
+        rp = plan.build_plan(CutPlan(segs, [], [], 0, 4.25, CutOptions()), FF, out, tmp_path,
+                             lambda f: ffmpeg.probe(FF, f), mode="encode")
+        run.execute(rp, tmp_path, lambda _p: None)
+        pcm = np.abs(ffmpeg.decode_audio(FF, str(out), 0, 600, 48000))
+        assert len(pcm) / 48000 == pytest.approx(4.25, abs=0.05)
+        loud = pcm[4800:len(pcm) // 4800 * 4800 - 4800].reshape(-1, 480).max(axis=1)  # per 10 ms
+        assert loud.min() > loud.max() * 0.4  # the tone never drops out at a join
 
 
 def test_frame_ends_follow_the_plan_without_adding_up():

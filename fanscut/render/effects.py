@@ -14,7 +14,7 @@ frames can't push picture and sound apart, however many there are:
 * dissolve into k (duration x): segment k-1's video runs x past its cut,
   taken from the source when it has room (else the last frame is held), and
   xfade overlaps it: the overlap and the extension cancel out. Audio does the
-  same with acrossfade (see CROSSFADE_PAD).
+  same (see join_sounds).
 * J-cut on k (j): k's audio starts j early (from before its in-point) and
   k-1's audio stops j early. L-cut (l): k-1's audio runs l late, k's starts
   l late.
@@ -34,10 +34,6 @@ from ..models import Segment
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter-SemiBold.ttf"
 DECLICK = 0.01
 RATE = 48000  # output sample rate
-# acrossfade drops both its inputs if the second one ends before the first, which happens
-# whenever that sound sits earlier in the file. Endless silence after it prevents that;
-# the joined sound is trimmed to its planned length instead.
-CROSSFADE_PAD = "apad"
 
 
 # HDR (PQ / HLG) to SDR BT.709 per segment, for 1080p "fast" builds: linear light,
@@ -96,6 +92,42 @@ def exact_frames(n: int) -> str:
 def exact_samples(n: int) -> str:
     """Filters that make a sound n samples long: cut, or filled with silence."""
     return f"apad,atrim=end_sample={n}"
+
+
+def join_sounds(samples: list[int], overlap: list[int]) -> list[str]:
+    """Filters that join the sounds [a0], [a1]... into [a].
+
+    Sound k is samples[k] long, and its first overlap[k] samples fade in over the last
+    ones of the sound before it. The overlap is cut out, faded and mixed on its own.
+    ffmpeg's acrossfade is not used: where it puts the overlap depends on the ffmpeg
+    version, and it can drop both sounds when the second one sits earlier in the file.
+    """
+    lines: list[str] = []
+    order: list[str] = []
+    for k, size in enumerate(samples):
+        head = overlap[k]
+        tail = overlap[k + 1] if k + 1 < len(samples) else 0
+        parts = [(f"[a{k}h]", 0, head, "in"), (f"[a{k}b]", head, size - tail, ""),
+                 (f"[a{k}t]", size - tail, size, "out")]
+        parts = [p for p in parts if p[2] > p[1]]
+        if head:
+            lines.append(f"[a{k - 1}t][a{k}h]amix=inputs=2:duration=longest:normalize=0,"
+                         f"{exact_samples(head)}[x{k}];")
+            order.append(f"[x{k}]")
+        if len(parts) == 1:
+            order.append(f"[a{k}]")
+            continue
+        lines.append(f"[a{k}]asplit={len(parts)}"
+                     + "".join(f"[a{k}s{i}]" for i in range(len(parts))) + ";")
+        for i, (name, start, end, fade) in enumerate(parts):
+            f = f",afade=t={fade}:ss=0:ns={end - start}:curve=tri" if fade else ""
+            lines.append(f"[a{k}s{i}]atrim=start_sample={start}:end_sample={end},"
+                         f"asetpts=N/SR/TB{f}{name};")
+            if not fade:
+                order.append(name)
+    lines.append(f"{''.join(order)}concat=n={len(order)}:v=0:a=1[a]" if len(order) > 1
+                 else f"{order[0]}anull[a]")
+    return lines
 
 
 def _grade(g: dict[str, float]) -> list[str]:
@@ -203,7 +235,7 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
 
     # audio pieces
     lead = [0.0] * n     # extra audio before the in-point (J-cut on k)
-    tail = [0.0] * n     # extra audio after the out-point (L-cut on k+1, crossfades)
+    tail = [0.0] * n     # extra audio after the out-point (L-cut on k+1)
     cut_head = [0.0] * n
     cut_tail = [0.0] * n
     axf = [0.0] * n      # crossfade into k
@@ -216,14 +248,17 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
         tail[k - 1] += ll
         cut_head[k] += ll
         axf[k] = max(segs[k].xfade_ms / 1000, xd[k] / fps)
-        tail[k - 1] += axf[k]  # the crossfade overlap, taken from real content
-    a_end = [round((ends[k] / fps + tail[k] - cut_tail[k]) * RATE) for k in range(n)]
+    samples = [round((ends[k] / fps + tail[k] - cut_tail[k]) * RATE)
+               - round((starts[k] / fps + cut_head[k] - lead[k]) * RATE) for k in range(n)]
+    # a sound can't take longer to fade in than it lasts
+    overlap = [min(round(x * RATE), size) for x, size in zip(axf, samples, strict=True)]
+    # the overlap is real sound from after the out-point
+    samples = [size + x for size, x in zip(samples, [*overlap[1:], 0], strict=True)]
     for k, s in enumerate(segs):
         f = fx[k]
         a = f.get("audio") or {}
         sp = f.get("speed", 1.0)
-        samples = a_end[k] - round((starts[k] / fps + cut_head[k] - lead[k]) * RATE)
-        length = samples / RATE
+        length = samples[k] / RATE
         if a.get("src") and s.audio_file and bridge[k] is not None:
             b_in, b_off = bridge[k]  # type: ignore[misc]
             a0 = a.get("start", 0.0) - lead[k] + cut_head[k]
@@ -240,7 +275,7 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
             if sp != 1.0:
                 chain.append(atempo(sp))
         chain += [f"aresample={RATE}", "aformat=sample_fmts=fltp:channel_layouts=stereo",
-                  exact_samples(samples)]
+                  exact_samples(samples[k])]
         if a.get("volume") is not None:
             chain.append(f"volume={a['volume']:.4f}")
         fi = max(a.get("fade_in", 0.0), DECLICK if not axf[k] else 0.0)
@@ -254,17 +289,6 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
             chain.append(f"afade=t=in:st=0:d={min(fi, length):.3f}")
         if fo:
             chain.append(f"afade=t=out:st={max(length - fo, 0):.3f}:d={min(fo, length):.3f}")
-        if axf[k]:
-            chain.append(CROSSFADE_PAD)
         lines.append(f"{src}{','.join(chain)}[a{k}];")
-    cur = "[a0]"
-    for k in range(1, n):
-        nxt = f"[aj{k}]"
-        if axf[k]:
-            lines.append(f"{cur}[a{k}]acrossfade=d={axf[k]:.6f}:c1=tri:c2=tri,"
-                         f"atrim=end_sample={a_end[k]}{nxt};")
-        else:
-            lines.append(f"{cur}[a{k}]concat=n=2:v=0:a=1{nxt};")
-        cur = nxt
-    lines.append(f"{cur}anull[a]")
+    lines += join_sounds(samples, overlap)
     return "\n".join(lines) + "\n", files

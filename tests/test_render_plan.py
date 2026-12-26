@@ -91,7 +91,7 @@ def test_encode_filter_script_trims_each_segment_and_concats():
     assert f.count("atrim=start=") == 3
     assert "[1:v:0]trim=start=5.000:end=95.000" in f  # file b is the second input
     assert "concat=n=3:v=1:a=0[v]" in f  # video concats in one go
-    assert "[a0][a1]concat=n=2:v=0:a=1[ac1]" in f  # audio chains pairwise
+    assert "[a0][a1][a2]concat=n=3:v=0:a=1[a]" in f  # and so does the sound
     assert "scale=1280:720" in f and "fade" not in f
     assert plan.command.count("-i") == 3  # two media files + the chapter metadata
 
@@ -102,7 +102,7 @@ def test_xfade_extends_previous_audio_and_crossfades():
     plan = build(segs, mode="encode")
     f = plan.files["filter.txt"]
     assert "atrim=start=0.000:end=40.400" in f  # outgoing audio runs 0.4 s past its video cut
-    assert "acrossfade=d=0.400" in f
+    assert "afade=t=in:ss=0:ns=19200" in f  # 0.4 s of overlap, mixed on its own
     with pytest.raises(ValueError, match="crossfade"):
         build(segs, mode="copy")
     # without the probe durations there's no room info, so no extension

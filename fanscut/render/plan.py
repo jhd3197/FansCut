@@ -18,7 +18,7 @@ from typing import Any, Literal
 from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
-from .effects import CROSSFADE_PAD, RATE, TONEMAP, exact_frames, exact_samples, frame_ends
+from .effects import RATE, TONEMAP, exact_frames, exact_samples, frame_ends, join_sounds
 
 FADE = 0.5
 Mode = Literal["auto", "copy", "encode"]
@@ -221,31 +221,34 @@ def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
                    tonemap: frozenset[str] = frozenset()) -> str:
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
-    lines, vlabels, alabels = [], [], []
+    lines, vlabels = [], []
     # Picture and sound of a segment get the same length, counted from the planned start
     # and end: edges between frames would otherwise move them apart a little at each cut.
     f_end = frame_ends([s.duration for s in segs], fps)
     f_start = [0, *f_end[:-1]]
     # A crossfade lets the outgoing audio run d seconds past its video cut (silence once
     # the source file ends), so audio and video stay in sync.
-    ext = [s.xfade_ms / 1000 for s in segs[1:]] + [0.0]
-    a_end = [round((e / fps + x) * RATE) for e, x in zip(f_end, ext, strict=True)]
+    # A sound can't take longer to fade in than it lasts.
+    lengths = [round(e / fps * RATE) - round(s / fps * RATE)
+               for s, e in zip(f_start, f_end, strict=True)]
+    overlap = [min(round(s.xfade_ms / 1000 * RATE), size) if k else 0
+               for k, (s, size) in enumerate(zip(segs, lengths, strict=True))]
+    sound = [size + x for size, x in zip(lengths, [*overlap[1:], 0], strict=True)]
     for k, s in enumerate(segs):
         n, off = at[k]  # the segment's (seeked) input: its times are file time - off
         a_idx = (audio_map or {}).get(s.file, 0)
         tm = f"{TONEMAP}," if s.file in tonemap else ""
         frames = f_end[k] - f_start[k]
         dur = frames / fps
-        samples = a_end[k] - round(f_start[k] / fps * RATE)
         vf = (f"[{n}:v:0]trim=start={s.start - off:.3f}:end={s.end - off:.3f},"
               f"setpts=PTS-STARTPTS,{tm}"
               f"fps={fps},{exact_frames(frames)},"
               f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format={pix_fmt}")
         af = (f"[{n}:a:{a_idx}]atrim=start={s.start - off:.3f}:"
-              f"end={s.start + samples / RATE - off:.6f},"
+              f"end={s.start + sound[k] / RATE - off:.6f},"
               f"asetpts=PTS-STARTPTS,aresample={RATE},"
-              f"aformat=sample_fmts=fltp:channel_layouts=stereo,{exact_samples(samples)}")
+              f"aformat=sample_fmts=fltp:channel_layouts=stereo,{exact_samples(sound[k])}")
         if fade:
             d = round(min(FADE, dur / 2), 3)
             starts = k > 0 and segs[k - 1].episode_id != s.episode_id
@@ -256,30 +259,14 @@ def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
             if ends:
                 vf += f",fade=t=out:st={dur - d:.3f}:d={d}"
                 af += f",afade=t=out:st={dur - d:.3f}:d={d}"
-        if s.xfade_ms > 0 and k:
-            af += f",{CROSSFADE_PAD}"
         lines.append(f"{vf}[v{k}];")
         vlabels.append(f"[v{k}]")
         if audio:
             lines.append(f"{af}[a{k}];")
-            alabels.append((f"[a{k}]", s.xfade_ms))
     lines.append(f"{''.join(vlabels)}concat=n={len(segs)}:v=1:a=0[v];")
     if not audio:
         return "\n".join(lines)[:-1] + "\n"
-    # audio chain: pairwise concat for hard cuts, acrossfade where asked
-    cur = alabels[0][0]
-    for k, (label, xfade) in enumerate(alabels[1:], start=1):
-        nxt = f"[ac{k}]"
-        if xfade > 0:
-            lines.append(f"{cur}{label}acrossfade=d={xfade / 1000:.6f},"
-                         f"atrim=end_sample={a_end[k]}{nxt};")
-        else:
-            lines.append(f"{cur}{label}concat=n=2:v=0:a=1{nxt};")
-        cur = nxt
-    if len(alabels) == 1:
-        lines.append(f"{alabels[0][0]}anull[a]")
-    else:
-        lines.append(f"{cur}anull[a]")
+    lines += join_sounds(sound, overlap)
     return "\n".join(lines) + "\n"
 
 
