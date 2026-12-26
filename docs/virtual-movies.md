@@ -46,6 +46,13 @@ release can be another one. Places it isn't sure of are marked, and what you
 don't have is left out and named. You can change everything after that, like in
 any virtual movie.
 
+A film or episode that doesn't fit the others gets [a copy that does](#a-copy-that-fits)
+by itself, before the movie is prepared and added to Plex. The page says first how
+many need one and how much room they take at most, once FansCut has looked at your
+files. When a copy fails, for example because the disk is full, the movie's page says
+which one and why; **Check again** tries it once more. A movie you put together
+yourself always asks before it makes copies.
+
 The first time takes a while, because FansCut reads where everything is in the
 films. On a network drive the eight Harry Potter films (75 GB) took 7 minutes, and
 three 4K Lord of the Rings films (180 GB) 42. After that, changes take seconds.
@@ -117,7 +124,8 @@ too, once you picked where the credits start. HDR films can't.
 One episode in another size, frame rate or format would stop the whole show.
 **Make a copy that fits** converts just that one to what the others have, and
 says first how much room it takes at most. The Virtual movies page does the same
-for a film series, in one go with joining it and adding it to Plex. What already
+for a film series, in one go with joining it and adding it to Plex, and a
+[ready-made](#ready-made) movie gets its copies without asking. What already
 matches is copied as it is: a file with the right picture and sound is only packed another way. An
 episode of 25 minutes takes about two minutes on a fast processor, less with
 `ffmpeg.nvenc` on.
@@ -296,7 +304,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `POST /api/virtual/{id}/copies` | Make copies of the films that don't fit; `{"films": ["…"]}` for some of them. Each film's `fix` has the size |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
 | `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "harry-potter"}` |
-| `GET /api/virtual/ready` | The ready-made cuts that your library has something for |
+| `GET /api/virtual/ready` | The ready-made cuts that your library has something for. `copies`: as for the film series, once they were `checked` |
 | `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |

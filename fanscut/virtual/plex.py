@@ -146,6 +146,8 @@ class InPlex:
             raise AppError(f"Install {names} first")
         if not now["ready"]:
             raise AppError("Say which folder the drive is on the computer that runs Plex")
+        if not self.core.virtual.coming(vid):
+            self.core.virtual.mend(vid)  # a ready-made one that still needs copies
         return self.core.worker.submit(KIND, f"Add {row['title']} to Plex", {"virtual_id": vid},
                                        lane="heavy" if self.core.virtual.copying(vid) else None)
 
@@ -172,6 +174,9 @@ class InPlex:
     # -- the job ----------------------------------------------------------------------
     def add(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         vid = payload["virtual_id"]
+        if self.core.virtual.coming(vid):  # a ready-made one is prepared in two steps
+            self.submit(vid)  # behind the one that is waiting or on
+            return {"message": "Waits until the movie is prepared"}
         row = self.core.virtual._row(vid)
         if not row["built"].get("parts"):
             raise AppError(f"{row['title']} can't play yet. Its page says why.")

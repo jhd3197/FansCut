@@ -472,6 +472,8 @@ class VirtualService:
             "covers": [*([{"id": covers.OWN, "name": "Your own"}] if doc.get("own_cover") else []),
                        *({"id": k, "name": v} for k, v in covers.STYLES.items())],
             "served": bool(built.get("parts")),  # the last good version plays meanwhile
+            # Add to Plex makes the copies it needs first
+            "mends": bool(current and doc.get("ready") and self._fixable(built)),
         }
         for fix in built.get("fixes", []) if current else []:
             out["films"][fix["film"]]["fix"] = {k: fix[k] for k in ("size", "why")}
@@ -556,15 +558,41 @@ class VirtualService:
                 "virtual_id": vid, "copies": True}, lane="heavy")
         return self.core.worker.submit(KIND, f"Prepare {row['title']}", {"virtual_id": vid})
 
+    def coming(self, vid: str) -> bool:
+        """Is it still to be prepared, or on the way?"""
+        return self._busy(vid) or bool(
+            self._row(vid)["doc"].get("cut") and self._busy(vid, POINTS))
+
     def copying(self, vid: str) -> bool:
         """Is it being prepared with copies? What has to come after that waits with it."""
         job = self._job(vid)
         return bool(job and job["status"] in ("queued", "running")
                     and job["payload"].get("copies"))
 
+    @staticmethod
+    def _fixable(built: dict[str, Any]) -> bool:
+        """Is all that is wrong with it films that a copy can be made of?"""
+        can = {f["film"] for f in built.get("fixes", []) if f["size"]}
+        return bool(can) and can == {p["film"] for p in built["problems"]}
+
+    def mend(self, vid: str) -> bool:
+        """Make the copies that one that comes with FansCut needs, without asking: it is meant
+        to be whole. False = it needs none, can't have them, or the user put it together."""
+        row = self._row(vid)
+        if not row["doc"].get("ready") or not self._fixable(row["built"]):
+            return False
+        self.submit(vid, copies=True)
+        return True
+
     def prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
-        with self._cleaned(payload["virtual_id"]):
-            return self._prepared(payload["virtual_id"], ctx, bool(payload.get("copies")))
+        vid, copies = payload["virtual_id"], bool(payload.get("copies"))
+        with self._cleaned(vid):
+            done = self._prepared(vid, ctx, copies)
+            # in a job with the renders, so that quick ones don't wait. Once: that one has
+            # `copies`, and what fails there is not tried again by itself
+            if done.get("problems") and not copies and self.mend(vid):
+                done["message"] = "What doesn't fit gets a copy first"
+            return done
 
     def _prepared(self, vid: str, ctx: JobContext, copies: bool = False) -> dict[str, Any]:
         while True:
@@ -576,10 +604,10 @@ class VirtualService:
                     continue  # changed on the page meanwhile: prepare what is there now
                 self.core.db.execute("UPDATE virtuals SET built = ? WHERE id = ?",
                                      (dumps(built), vid))
-            fixes = built.get("fixes", [])
             # here and not in a job of its own: adding it to Plex waits for this one
-            if not (copies and fixes and all(f["size"] for f in fixes)):
+            if not (copies and self._fixable(built)):
                 break
+            fixes = built["fixes"]
             copies = False
             places = {ident(f): i for i, f in enumerate(row["doc"]["films"])}
             _, failed = self._convert(vid, [i for i, n in places.items() if any(
@@ -807,22 +835,39 @@ class VirtualService:
         return (series if len(shows) == len(segments) else "",
                 [m if m is not None and m.file else None for m in found])
 
+    def _ready_here(self) -> Iterator[tuple[str, dict[str, Any], str, list[Any]]]:
+        """The cuts that come with FansCut and that this library has something for: (id, what
+        is known of it, its show, the library's entry for each segment)."""
+        for rid, x in readymade.known().items():
+            try:
+                series, here = self._of_cut(x["cut"])
+            except AppError:  # not that show, or its app is away: other cuts may be there
+                continue
+            if sum(m is not None for m in here) > 1:
+                yield rid, x, series, here
+
+    def ready_films(self, movies: list[Movie]
+                    ) -> Iterator[tuple[str, str, list[tuple[str, Any, str]], bool]]:
+        """(id, title, the films it would be made of, with intermissions?) of each of them."""
+        for rid, x, _, here in self._ready_here():
+            cut = x["cut"]
+            yield rid, cut["title"], [
+                (m.title, m, self._version(m, movies, cut["sources"][s["src"]].get("duration")))
+                for s, m in zip(cut["parts"][0]["segments"], here, strict=True)
+                if m is not None], sharing.all_cards(cut)
+
     def ready_made(self) -> list[dict[str, Any]]:
-        """The cuts that come with FansCut and that this library has something for."""
+        """The cuts that come with FansCut and that this library has something for. `copies`:
+        what has to be converted for one, once that was looked at in the background."""
         made = {doc["ready"]: {"id": r["id"], "title": r["title"]} for r in self.core.db.query(
             "SELECT id, title, doc FROM virtuals ORDER BY updated_at")
             if (doc := json.loads(r["doc"])).get("ready")}
         out = []
-        for rid, x in readymade.known().items():
+        for rid, x, series, here in self._ready_here():
             cut = x["cut"]
-            try:
-                series, here = self._of_cut(cut)
-            except AppError:  # not that show, or its app is away: other cuts may be there
-                continue
             segments = cut["parts"][0]["segments"]
             have = [(s, m) for s, m in zip(segments, here, strict=True) if m is not None]
-            if len(have) < 2:
-                continue
+            seen = self.core.virtual_sets.known(finder.READY + rid, [m for _, m in have])
             art = [art_ref(self.core.library.get_series(series))] if series else [
                 art_ref(m) for _, m in have]
             out.append({
@@ -833,6 +878,7 @@ class VirtualService:
                 - have[-1][0]["start"],
                 "missing": [cut["sources"][s["src"]].get("note") or s["src"]
                             for s, m in zip(segments, here, strict=True) if m is None],
+                "checked": bool(seen), "copies": seen.get("copies"),
                 "joined": made.get(rid)})
         return out
 
@@ -875,8 +921,10 @@ class VirtualService:
 
     def _version(self, m: Any, movies: list[Movie], length: float | None) -> str:
         """The name of the copy of a film that a cut file was made for: the extended version
-        has other places than the one in cinemas. "" = there is only one file."""
-        own = [] if isinstance(m, EpisodeFile) else self.copies(m, movies)
+        has other places than the one in cinemas. "" = there is only one file, and a copy
+        that was made of it to fit."""
+        own = [] if isinstance(m, EpisodeFile) else [
+            p for p in self.copies(m, movies) if not self.converted.is_one(p)]
         if len(own) < 2:
             return ""
         alike = [p for p in own if length
@@ -936,7 +984,8 @@ class VirtualService:
                         f["length"] = at_["length"]
             self.core.db.execute("UPDATE virtuals SET doc = ?, points = ? WHERE id = ?",
                                  (dumps(doc), dumps(places), vid))
-        self.submit(vid)
+        # one that comes with FansCut is meant to be whole
+        self.submit(vid, copies=bool(doc.get("ready")))
         sure_of = sum(1 for p in places.values() if not p["look"])
         return {"message": f"Found the places of {sure_of} of {len(places)} in your files",
                 "found": sure_of, "episodes": len(places)}

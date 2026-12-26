@@ -146,6 +146,7 @@ describe('series in the library', () => {
     expect(g.copy.map((s) => s.name)).toEqual(['Small', 'Large']);
     expect(needsCopies(g.copy[0].copies)).toBe('1 film needs a copy that fits, up to 2.0 GB');
     expect(needsCopies({ films: ['a', 'b'], size: 9.14e9 })).toBe('2 films need a copy that fits, up to 9.1 GB');
+    expect(needsCopies({ films: ['a', 'a'], size: 1.2e9 }, 'episode')).toBe('2 episodes need a copy that fits, up to 1.2 GB');
     expect(setGroups(sets, ' f ').ready.map((s) => s.name)).toEqual(['Whole']);
   });
 

@@ -83,6 +83,7 @@ function ReadyTile({ r, join, busy, plex }) {
         <span className="meta">{haveOf(r)} · {hm(r.duration / 60)}</span>
         <span className="tiny muted">{r.about}</span>
         {r.missing.length > 0 && <span className="tiny muted" title={r.missing.join('\n')}>{leftOut(r.missing, 2)}</span>}
+        {r.copies && !r.joined && <span className="tiny">{needsCopies(r.copies, r.episodes ? 'episode' : 'film')}</span>}
       </div>
       {r.joined
         ? <Link className="btn btn-sm" to={`/virtual/${enc(r.joined.id)}`} state={from}>Open {r.joined.title}</Link>
@@ -109,8 +110,8 @@ function Tiles({ id, title, note, sets, join, busy, plex }) {
   );
 }
 
-// Looks once by itself when there are series nobody has checked yet.
-function useFinder() {
+// Looks once by itself when there are series, or ready-made cuts, nobody has checked yet.
+function useFinder(unchecked) {
   const q = useApi('/virtual/sets');
   const { act, msg, busy, clear } = useAct();
   const asked = useRef(false);
@@ -119,7 +120,7 @@ function useFinder() {
   usePoll(q.reload, 2500, active);
   const { reload } = q;
   const look = () => act(async () => { await api('/virtual/sets/look', { method: 'POST' }); await reload(); });
-  const fresh = Boolean(q.data) && !active && !['failed', 'cancelled'].includes(job?.status) && q.data.sets.some((s) => s.state === 'unchecked');
+  const fresh = Boolean(q.data) && !active && !['failed', 'cancelled'].includes(job?.status) && (unchecked || q.data.sets.some((s) => s.state === 'unchecked'));
   useEffect(() => {
     if (!fresh || asked.current) return;
     asked.current = true;
@@ -153,9 +154,14 @@ function FromCut({ act, join, busy }) {
 export function VirtualLibrary() {
   usePageTitle('Virtual movies');
   const mine = useApi('/virtual');
-  const { q, job, active, look, act, msg, busy, clear } = useFinder();
+  const made = useApi('/virtual/ready', { quiet: true });
+  const ready = made.data?.ready || [];
+  const unchecked = ready.some((r) => !r.checked);
+  const { q, job, active, look, act, msg, busy, clear } = useFinder(unchecked);
+  const { reload: reloadMade } = made;
+  usePoll(reloadMade, 5000, active && unchecked); // until it is known what each one takes
+  useEffect(() => { if (unchecked && !active) reloadMade(); }, [unchecked, active, reloadMade]);
   const { join, msg: joinMsg, busy: joining, clear: clearJoin } = useJoinFilms();
-  const ready = useApi('/virtual/ready', { quiet: true }).data?.ready || [];
   const toPlex = Boolean(useApi('/virtual/plex', { quiet: true }).data?.ready);
   const [find, setFind] = useState('');
   const own = mine.data?.virtual || [];
@@ -183,7 +189,7 @@ export function VirtualLibrary() {
 
       {ready.length > 0 && (
         <Section id="v-made" title="Ready-made" count={ready.length}>
-          <span className="muted">Cut and checked already: where every film or episode starts and ends is found in your own files.</span>
+          <span className="muted">Cut and checked already: where every film or episode starts and ends is found in your own files. One that doesn’t fit the others gets a converted copy first.</span>
           <div className="grid">{ready.map((r) => <ReadyTile key={r.id} r={r} join={join} busy={joining} plex={toPlex} />)}</div>
         </Section>
       )}
