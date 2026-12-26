@@ -22,7 +22,7 @@ from marcarr.common.errors import FFmpegError
 from ..config import FFmpegCfg
 from ..render import ffmpeg
 from . import cards, mkv
-from .check import LANGUAGE_NONE, Area, Film, check, language_code, window
+from .check import LANGUAGE_NONE, Area, Film, check, language_code, pace, window
 from .sounds import CODECS
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ class Source:
         """What the pictures of all films must have in common, besides their size."""
         v = self.video
         hdr = (v.get("hdr") or "SDR").removeprefix("DV+")  # plays without: check.py
-        return v.get("codec"), v.get("pix_fmt"), hdr, round(v.get("fps") or 0, 2)
+        return v.get("codec"), v.get("pix_fmt"), hdr, pace(v.get("fps") or 0)
 
 
 @dataclass

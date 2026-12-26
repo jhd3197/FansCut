@@ -101,6 +101,13 @@ def _video(f: Film) -> dict[str, Any]:
     return f.info.get("video") or {}
 
 
+def pace(fps: float) -> float:
+    """Frames a second, with 23.98 the same as 24 and 29.97 as 30. Each frame says itself when
+    it is shown, so such films follow each other as they are: nobody sees a thousandth."""
+    whole = round(fps)
+    return whole if abs(fps - whole) <= whole * 0.0015 else round(fps, 2)
+
+
 def _size(f: Film) -> tuple[int, int]:
     return _video(f).get("width") or 0, _video(f).get("height") or 0
 
@@ -130,20 +137,23 @@ def _format(films: list[Film], out: Report) -> None:
     if out.problems:
         return
     shown = _hdr(films)
-    facts: list[tuple[Callable[[Film], Any], Callable[[Any], str]]] = [
-        (lambda f: f.head.video.number, lambda v: f"video on track {v}"),
-        (lambda f: f.head.video.codec, lambda v: f"{CODEC_NAMES[v]} video"),
-        (lambda f: _video(f).get("pix_fmt"), lambda v: f"{v} colour"),
-        (lambda f: shown[id(f)], str),
-        (lambda f: round(_video(f).get("fps") or 0, 2), lambda v: f"{v:g} frames a second"),
+    # (what has to be the same, how to say what a film has)
+    facts: list[tuple[Callable[[Film], Any], Callable[[Film], str]]] = [
+        (lambda f: f.head.video.number, lambda f: f"video on track {f.head.video.number}"),
+        (lambda f: f.head.video.codec, lambda f: f"{CODEC_NAMES[f.head.video.codec]} video"),
+        (lambda f: _video(f).get("pix_fmt"), lambda f: f"{_video(f).get('pix_fmt')} colour"),
+        (lambda f: shown[id(f)], lambda f: shown[id(f)]),
+        (lambda f: pace(_video(f).get("fps") or 0),
+         lambda f: f"{round(_video(f).get('fps') or 0, 2):g} frames a second"),
     ]
     flagged: set[int] = set()
     for of, say in facts:
         usual, odd = _odd_ones(films, of)
+        like = next(f for f in films if of(f) == usual)
         for i in odd:
             if i not in flagged:  # one reason per film is enough
                 flagged.add(i)
-                out.problem(i, f"it has {say(of(films[i]))}; the others have {say(usual)}")
+                out.problem(i, f"it has {say(films[i])}; the others have {say(like)}")
     if not out.problems:
         for i, f in enumerate(films):
             if shown[id(f)] != (_video(f).get("hdr") or "SDR"):

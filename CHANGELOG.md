@@ -44,6 +44,11 @@ MP4 films can be in a virtual movie, with each other and with MKVs, and nothing
 is copied for them either. FansCut reads where everything is from the MP4's own
 index, so they are ready faster than MKVs.
 
+A film series whose films don't all fit together gets a button on the Virtual
+movies page too. It says how much room the copies take, then makes them, joins
+all the films and adds the movie to Plex in one go. Films at 23.98 and 24 frames a
+second need no copy.
+
 Films whose sound is in different formats can be one virtual movie, also when it
 is AAC in stereo in one and in 5.1 in another. FansCut makes the track a film
 lacks from its own sound, and plays it next to the untouched file: about 1 GB for

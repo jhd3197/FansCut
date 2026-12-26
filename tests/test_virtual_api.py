@@ -364,6 +364,9 @@ def test_series_in_the_library_are_found_and_checked(client, library, series, mo
     assert checked and s["state"] == "some"
     assert s["fits"] == [f["key"] for f in s["films"][:2]]
     assert s["problems"][0]["film"] == 2
+    third = [f["key"] for f in s["films"]][2]
+    assert s["copies"]["films"] == [third] and s["copies"]["size"] > 10_000
+    assert s["copies"]["duration"] > s["duration"] + 5
 
     v = make(client, title=s["name"], movies=s["fits"])
     assert v["state"] == "ready"
@@ -382,6 +385,32 @@ def test_every_reason_is_named_when_no_two_films_fit(client, library, series):
     assert s["state"] == "blocked" and s["fits"] == []
     assert "AVI" in s["problems"][0]["text"] and s["problems"][0]["film"] == 0
     assert any("picture" in p["text"] and p["film"] in (1, 2) for p in s["problems"][1:])
+    # both reasons are known at once, so one go makes all the copies it takes
+    assert len(s["copies"]["films"]) == 2
+    v = make(client, copies=True)
+    assert v["state"] == "ready" and v["problems"] == []
+    assert sorted(f["id"] for f in v["films"] if f["converted"]) == sorted(s["copies"]["films"])
+    assert sum(f["converted"] for f in v["films"]) == 2
+    assert [j for j in client.core.jobs.list(limit=50) if j["kind"] == service.COPIES] == []
+
+
+def test_copies_are_made_only_when_asked_for(client, library, monkeypatch):
+    film(library / NAMES[1] / "film.mkv", video=("-c:v", "libx265", "-preset", "ultrafast",
+                                                 "-x265-params", "log-level=error"))
+    v = make(client)
+    assert v["state"] == "blocked" and "HEVC" in v["problems"][0]["text"]
+    assert v["films"][1]["fix"]["size"] and not any(f["converted"] for f in v["films"])
+
+    def full(_folder):
+        return shutil._ntuple_diskusage(10**9, 10**9, 0)
+    with monkeypatch.context() as m:
+        m.setattr(service.shutil, "disk_usage", full)
+        other = make(client, copies=True)
+    assert other["state"] == "blocked"  # and its page says what went wrong with which film
+    assert "not enough free space" in other["films"][1]["fix"]["why"]
+    client.post(f"/api/virtual/{other['id']}/prepare")
+    client.core.worker.run_pending()
+    assert client.get(f"/api/virtual/{other['id']}").json()["films"][1]["fix"]["size"]
 
 
 def test_missing_films_are_named(client, library, series):

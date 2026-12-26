@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
-CHECK_VERSION = 3  # raise when the checks change: every set is looked at again
+CHECK_VERSION = 4  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
 
@@ -167,6 +167,7 @@ class SetFinder:
                 "id": f.series.id, "name": f.series.name, "films": films,
                 "state": result.get("state", "unchecked"),
                 **{k: result.get(k, []) for k in ("problems", "warnings", "notes", "fits")},
+                "copies": result.get("copies"),
                 "duration": result.get("duration"),
                 "intermission": result.get("intermission", True),
                 "joined": next(({"id": v["id"], "title": v["title"],
@@ -238,28 +239,30 @@ class SetFinder:
 
     def _check(self, movies: list[Movie], library: list[Movie],
                alive: Callable[[], None]) -> dict[str, Any]:
-        """Do they fit, and if not: which ones would without the odd ones out?"""
-        def pick(films: list[Movie], card: bool) -> Any:
-            return self.core.virtual.pick([(m.title, m, "") for m in films], card, alive, library)
-        card, picked = True, pick(movies, True)
-        if picked.report.problems and all(p["film"] is None for p in picked.report.problems):
-            plain = pick(movies, False)  # only the intermission is in the way
-            if not plain.report.problems:
-                card, picked = False, plain
-        out = {"problems": picked.report.problems, "warnings": picked.report.warnings,
-               "notes": picked.report.notes, "intermission": card, "fits": []}
-        if not picked.report.problems:
-            total = sum(self.core.virtual.length(p) or 0 for p in picked.paths)
-            return {**out, "state": "ready", "duration": total}
-        left = list(range(len(movies)))
-        why = out["problems"] = []  # of every round: the next one finds what the last one hid
-        while picked.report.problems:
-            why += [{**p, "film": None if p["film"] is None else left[p["film"]]}
-                    for p in picked.report.problems]
-            odd = {p["film"] for p in picked.report.problems if p["film"] is not None}
-            left = [n for i, n in enumerate(left) if i not in odd]
-            if not odd or len(left) < 2:
-                return {**out, "state": "blocked"}
-            picked = pick([movies[n] for n in left], card)
+        """Do they fit, and if not: which ones would without the odd ones out, and how much
+        room do copies take that make all of them fit?"""
+        virtual = self.core.virtual
+        films = [(m.title, m, "") for m in movies]
+        card, picked = True, virtual.pick(films, True, alive, library)
+        rest, left, why = virtual.sift(films, card, picked, alive, library)
+        if any(p["film"] is None for p in why):  # the intermission is in the way too
+            plain = virtual.pick(films, False, alive, library)
+            found = virtual.sift(films, False, plain, alive, library)
+            if len(found[1]) >= len(left):
+                card, picked, (rest, left, why) = False, plain, found
+        out = {"problems": why, "warnings": picked.report.warnings,
+               "notes": picked.report.notes, "intermission": card, "fits": [], "copies": None}
+        if not why:
+            return {**out, "state": "ready", "duration": self._long(picked.paths)}
+        fixes = [] if any(p["film"] is None for p in why) else virtual.fixes(picked, left)
+        if len(fixes) == len(movies) - len(left) and all(f["size"] for f in fixes):
+            out["copies"] = {"films": [movies[f["film"]].key for f in fixes],
+                             "size": sum(f["size"] for f in fixes),
+                             "duration": self._long(picked.paths)}
+        if rest.report.problems:
+            return {**out, "state": "blocked"}
         return {**out, "state": "some", "fits": [movies[n].key for n in left],
-                "duration": sum(self.core.virtual.length(p) or 0 for p in picked.paths)}
+                "duration": self._long(rest.paths)}
+
+    def _long(self, paths: list[str]) -> float:
+        return sum(self.core.virtual.length(p) or 0 for p in paths)
