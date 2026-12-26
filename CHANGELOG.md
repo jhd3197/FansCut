@@ -49,6 +49,8 @@ movies page too. It says how much room the copies take, then makes them, joins
 all the films and adds the movie to Plex in one go. Films at 23.98 and 24 frames a
 second need no copy.
 
+A folder that only holds a film's sample no longer counts as having the film.
+
 Films whose sound is in different formats can be one virtual movie, also when it
 is AAC in stereo in one and in 5.1 in another. FansCut makes the track a film
 lacks from its own sound, and plays it next to the untouched file: about 1 GB for

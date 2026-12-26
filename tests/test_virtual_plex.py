@@ -163,6 +163,18 @@ def test_one_button_from_nothing_to_a_movie_in_plex(client, plex):
     assert plex.posters["100"][0].startswith(b"\xff\xd8")
 
 
+def test_one_button_when_a_film_needs_a_copy(client, plex, movies):
+    d = next(d for d in sorted(movies.iterdir()) if "Tide" in d.name)
+    film(d / "film.mkv", size="320x240")
+    vid = make(client, copies=True)
+    assert client.post(f"/api/virtual/{vid}/plex", json={}).status_code == 202
+    assert client.core.worker.run_pending("light") == 0  # not before the copy is there
+    assert client.core.worker.run_pending("heavy") == 2
+    now = client.get(f"/api/virtual/{vid}/plex").json()
+    assert now["job"]["status"] == "done" and now["added"], now["job"]
+    assert sum(f["converted"] for f in client.get(f"/api/virtual/{vid}").json()["films"]) == 1
+
+
 def test_the_movie_in_plex_is_not_taken_for_a_film(client, plex):
     before = client.get("/api/library/movies").json()["movies"]
     add(client, make(client))

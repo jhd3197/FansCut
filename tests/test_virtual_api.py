@@ -394,6 +394,26 @@ def test_every_reason_is_named_when_no_two_films_fit(client, library, series):
     assert [j for j in client.core.jobs.list(limit=50) if j["kind"] == service.COPIES] == []
 
 
+def test_a_change_while_copies_are_made_waits_for_them(client, library, monkeypatch):
+    film(library / NAMES[1] / "film.mkv", size="320x240")
+    r = client.post("/api/virtual", json={"title": "All the Tides", "movies": keys(client),
+                                          "copies": True})
+    vid = r.json()["id"]
+    work, real = client.core.worker, client.core.virtual._convert
+
+    def convert(*a):
+        assert client.put(f"/api/virtual/{vid}", json={"credits_seconds": 5}).status_code == 200
+        return real(*a)
+    monkeypatch.setattr(client.core.virtual, "_convert", convert)
+    assert work.run_pending("light") == 0  # it goes with the renders: quick jobs don't wait
+    assert client.get(f"/api/virtual/{vid}").json()["state"] == "preparing"
+    assert work.run_pending("heavy") == 2 and work.run_pending("light") == 0
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, True, False]
+    client.put(f"/api/virtual/{vid}", json={"credits_seconds": 9})
+    assert work.run_pending("light") == 1  # nothing to copy any more
+
+
 def test_copies_are_made_only_when_asked_for(client, library, monkeypatch):
     film(library / NAMES[1] / "film.mkv", video=("-c:v", "libx265", "-preset", "ultrafast",
                                                  "-x265-params", "log-level=error"))
@@ -428,7 +448,7 @@ def test_looking_waits_while_a_movie_is_getting_ready(client, series, monkeypatc
 
     def jobs(**kw):
         asked.append(1)
-        running = [{"kind": "virtual_prepare", "status": "running"}] if len(asked) < 4 else []
+        running = [{"kind": "virtual_prepare", "status": "running", "payload": {}}] if len(asked) < 4 else []
         return running + real(**kw)
 
     def update(*a, **kw):

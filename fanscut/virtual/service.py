@@ -551,8 +551,16 @@ class VirtualService:
         row = self._row(vid)
         if row["doc"].get("cut"):  # made from a cut file: its places come first
             return self.submit_points(vid)
-        return self.core.worker.submit(KIND, f"Prepare {row['title']}", {
-            "virtual_id": vid, **({"copies": True} if copies else {})})
+        if copies or self.copying(vid):  # with the renders, and after the one that is on
+            return self.core.worker.submit(KIND, f"Prepare {row['title']}", {
+                "virtual_id": vid, "copies": True}, lane="heavy")
+        return self.core.worker.submit(KIND, f"Prepare {row['title']}", {"virtual_id": vid})
+
+    def copying(self, vid: str) -> bool:
+        """Is it being prepared with copies? What has to come after that waits with it."""
+        job = self._job(vid)
+        return bool(job and job["status"] in ("queued", "running")
+                    and job["payload"].get("copies"))
 
     def prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         with self._cleaned(payload["virtual_id"]):

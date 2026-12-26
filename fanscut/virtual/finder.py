@@ -219,9 +219,10 @@ class SetFinder:
                 "ready": ready}
 
     def _make_way(self, ctx: JobContext, at: float) -> None:
-        """Wait while a movie is being joined: both read whole films, often from one disk."""
+        """Wait while a movie is being joined: both read whole films, often from one disk.
+        Not for one that needs copies: that takes long, and most of it is not reading."""
         while any(j["kind"] == "virtual_prepare" and j["status"] == "running"
-                  for j in self.core.jobs.list(limit=50)):
+                  and not j["payload"].get("copies") for j in self.core.jobs.list(limit=50)):
             ctx.progress(at, "Paused while a movie is getting ready")
             ctx.check()
             time.sleep(1)
