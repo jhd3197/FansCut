@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
+READY = "ready:"  # before the id of a cut that comes with FansCut, in virtual_sets
 CHECK_VERSION = 4  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
@@ -143,6 +144,18 @@ class SetFinder:
                 return job
         return None
 
+    @staticmethod
+    def _result(row: Any, movies: list[Any]) -> dict[str, Any]:
+        """What was found out about these films; {} = not looked at, or it was other files."""
+        if row is None or json.loads(row["films"]) != [[m.key, m.file] for m in movies]:
+            return {}
+        found: dict[str, Any] = json.loads(row["result"])
+        return found
+
+    def known(self, sid: str, movies: list[Any]) -> dict[str, Any]:
+        return self._result(self.core.db.one("SELECT * FROM virtual_sets WHERE id = ?", (sid,)),
+                            movies)
+
     def view(self) -> dict[str, Any]:
         """The sets and what is known about them; touches no film."""
         movies = self._movies()
@@ -151,10 +164,7 @@ class SetFinder:
         sets = []
         for f in find(movies):
             mine = f.movies
-            r = checked.get(f.series.id)
-            result: dict[str, Any] = {}
-            if r is not None and json.loads(r["films"]) == [[m.key, m.file] for m in mine]:
-                result = json.loads(r["result"])
+            result = self._result(checked.get(f.series.id), mine)
             keys = {m.key for m in mine} | {t for m in mine if (t := tmdb_of(m))}
             films: list[dict[str, Any]] = []
             for i, (tmdb, title, year) in enumerate(f.series.films):
@@ -191,29 +201,34 @@ class SetFinder:
         sets = sorted(find(movies), key=lambda f: sum(
             not str(m.file).lower().endswith((".mkv", ".mp4", ".m4v"))
             for m in f.movies) / len(f.movies))
+        # the cuts that come with FansCut go first: what one takes is said before it is made
+        todo: list[tuple[str, str, list[tuple[str, Any, str]], bool | None]] = [
+            (READY + rid, title, films, card)
+            for rid, title, films, card in self.core.virtual.ready_films(movies)]
+        todo += [(f.series.id, f.series.name, [(m.title, m, "") for m in f.movies], None)
+                 for f in sets]
         known_sets = {r["id"]: r for r in self.core.db.query("SELECT * FROM virtual_sets")}
         ready = 0
-        for i, f in enumerate(sets):
-            def step(at: float = i / len(sets), name: str = f.series.name) -> None:
+        for i, (sid, name, films, card) in enumerate(todo):
+            def step(at: float = i / len(todo), name: str = name) -> None:
                 self._make_way(ctx, at)
                 ctx.progress(at, f"Checking {name}")
                 ctx.check()
 
             step()
-            films = [[m.key, m.file] for m in f.movies]
-            sig = self._signature(f.movies, movies)
-            r = known_sets.get(f.series.id)
-            if r is not None and r["sig"] == sig and json.loads(r["films"]) == films:
-                result = json.loads(r["result"])
-            else:
-                result = self._check(f.movies, movies, step)
+            entries = [m for _, m, _ in films]
+            sig = self._signature(entries, movies)
+            r = known_sets.get(sid)
+            result = self._result(r, entries) if r is not None and r["sig"] == sig else {}
+            if not result:
+                result = self._check(films, movies, step, card)
                 self.core.db.execute(
                     "INSERT OR REPLACE INTO virtual_sets (id, films, sig, result, checked_at)"
-                    " VALUES (?,?,?,?,?)", (f.series.id, dumps(films), sig, dumps(result),
+                    " VALUES (?,?,?,?,?)", (sid, dumps([[m.key, m.file] for m in entries]), sig,
+                                            dumps(result),
                                             _dt.datetime.now().isoformat(timespec="seconds")))
-            ready += result["state"] == "ready"
-        gone = set(known_sets) - {f.series.id for f in sets}
-        for sid in gone:
+            ready += result["state"] == "ready" and not sid.startswith(READY)
+        for sid in set(known_sets) - {t[0] for t in todo}:
             self.core.db.execute("DELETE FROM virtual_sets WHERE id = ?", (sid,))
         return {"message": f"{ready} of {len(sets)} sets can be joined", "sets": len(sets),
                 "ready": ready}
@@ -227,7 +242,7 @@ class SetFinder:
             ctx.check()
             time.sleep(1)
 
-    def _signature(self, movies: list[Movie], library: list[Movie]) -> str:
+    def _signature(self, movies: list[Any], library: list[Movie]) -> str:
         facts: list[Any] = [CHECK_VERSION, mkv.INDEX_VERSION]
         for m in movies:
             for path in self.core.virtual.copies(m, library):
@@ -238,15 +253,16 @@ class SetFinder:
                     facts.append([path, None, None])
         return hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:20]
 
-    def _check(self, movies: list[Movie], library: list[Movie],
-               alive: Callable[[], None]) -> dict[str, Any]:
+    def _check(self, films: list[tuple[str, Any, str]], library: list[Movie],
+               alive: Callable[[], None], intermission: bool | None = None) -> dict[str, Any]:
         """Do they fit, and if not: which ones would without the odd ones out, and how much
-        room do copies take that make all of them fit?"""
-        virtual = self.core.virtual
-        films = [(m.title, m, "") for m in movies]
-        card, picked = True, virtual.pick(films, True, alive, library)
+        room do copies take that make all of them fit? `films`: as for VirtualService.pick.
+        `intermission`: None = with one if that can be."""
+        virtual, movies = self.core.virtual, [m for _, m, _ in films]
+        card = intermission is not False
+        picked = virtual.pick(films, card, alive, library)
         rest, left, why = virtual.sift(films, card, picked, alive, library)
-        if any(p["film"] is None for p in why):  # the intermission is in the way too
+        if intermission is None and any(p["film"] is None for p in why):  # it is in the way too
             plain = virtual.pick(films, False, alive, library)
             found = virtual.sift(films, False, plain, alive, library)
             if len(found[1]) >= len(left):

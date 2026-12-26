@@ -146,6 +146,8 @@ class InPlex:
             raise AppError(f"Install {names} first")
         if not now["ready"]:
             raise AppError("Say which folder the drive is on the computer that runs Plex")
+        if not self.core.virtual.coming(vid):
+            self.core.virtual.mend(vid)  # a ready-made one that still needs copies
         return self.core.worker.submit(KIND, f"Add {row['title']} to Plex", {"virtual_id": vid},
                                        lane="heavy" if self.core.virtual.copying(vid) else None)
 

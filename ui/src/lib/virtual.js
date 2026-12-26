@@ -59,7 +59,7 @@ export function reasons(s) {
 }
 
 // "2 films need a copy that fits, up to 9.1 GB": what all of a series takes.
-export const needsCopies = ({ films, size }) => `${films.length} ${films.length === 1 ? 'film needs' : 'films need'} a copy that fits, up to ${fmtBytes(size)}`;
+export const needsCopies = ({ films, size }, noun = 'film') => `${films.length} ${films.length === 1 ? `${noun} needs` : `${noun}s need`} a copy that fits, up to ${fmtBytes(size)}`;
 
 // The found series by what can be done with them; `find` narrows by series or film name.
 // One that is joined already is left out, unless it could have more films now.
