@@ -1,0 +1,16 @@
+/* Categories, and one of them. Shares .virt-head and .vset with the virtual movies. */
+.cat-tools { justify-content: space-between; gap: 12px; }
+.cat-tools form { flex: 0 1 360px; }
+.cat-tools form .inp { min-width: 0; }
+.cat-tools form .btn { flex: none; }
+.cat-few { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.cat-switches { display: flex; flex-wrap: wrap; gap: 14px 32px; margin-top: 10px; }
+.cat-switch { display: flex; align-items: flex-start; gap: 10px; max-width: 360px; }
+.cat-switch > span { display: flex; flex-direction: column; gap: 3px; padding-top: 2px; }
+.cat-add { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: min(300px, 70vw); }
+.cat-add ul { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; left: 0; list-style: none; margin: 0; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); box-shadow: var(--shadow-hover); }
+.cat-add li .btn { width: 100%; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; background: none; border-color: transparent; text-align: left; }
+.cat-add li .btn:hover { background: var(--well); }
+@media (max-width: 640px) {
+  .cat-tools > * { flex: 1 1 100%; }
+}

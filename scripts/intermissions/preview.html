@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Intermissions · FansCut</title>
+<style>
+@font-face{font-family:Outfit;font-weight:100 900;src:url(FONT(Outfit))}
+@font-face{font-family:Mono;font-weight:500;src:url(FONT(DMMono-500))}
+@font-face{font-family:Oswald;font-weight:700;src:url(FONT(Oswald-700))}
+*{box-sizing:border-box}
+body{background:#07141a;color:#f5fafc;font:16px Outfit,sans-serif;margin:0}
+main{width:min(1140px,92vw);margin:0 auto;padding:4vh 0}
+header,footer,.controls,nav{display:flex;align-items:center;gap:18px}
+header{margin-bottom:24px;flex-wrap:wrap}
+header svg{width:116px;height:auto}
+h1{font-size:22px;font-weight:500;margin:0;border-left:1px solid #44697a;padding-left:20px}
+small,output,label{color:#b6ccd6;font:500 13px Mono,monospace}
+small{margin-left:auto}
+canvas{width:100%;display:block;background:black}
+canvas:fullscreen{height:100%;object-fit:contain}
+.controls{background:#10252e;padding:12px 16px}
+button,input{font:inherit;color:inherit;cursor:pointer}
+button{background:none;border:none;padding:5px}
+button:hover{color:#7fd6f7}
+button svg{width:20px;height:20px;display:block;fill:currentColor}
+input[type=range]{flex:1;min-width:0;accent-color:#00aeef}
+footer{margin-top:24px;justify-content:space-between;flex-wrap:wrap}
+nav{gap:8px;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));flex:1}
+nav button{font-size:15px;font-weight:500;background:#10252e;border:1px solid #234453;padding:10px 2px;border-radius:7px}
+nav button[aria-pressed=true]{color:#04202c;background:#36c2f6;border-color:transparent}
+label{display:flex;gap:12px;align-items:center}
+input[type=text]{cursor:text;border:1px solid #36525e;background:#0c1e26;border-radius:6px;color:white;padding:10px 14px;font:16px Outfit;width:248px}
+@media(min-width:1201px) and (max-height:870px){main{padding:14px 0}header{margin-bottom:14px}footer{margin-top:14px}nav button{padding:7px 2px}}
+@media(max-width:1110px){nav{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:870px){small{display:none}nav{grid-template-columns:repeat(3,1fr)}nav button{padding:10px 2px;font-size:14px}.controls{gap:8px;padding:9px}h1{font-size:18px}header svg{width:92px}label{margin-left:auto}}
+@media(max-width:660px){label{width:100%}input[type=text]{flex:1;min-width:0}}
+</style>
+<main>
+  <header><h1>Intermissions</h1><small>1920 × 816 · 23.976 fps</small>
+    <label>Up next <input type="text" value="The Last Transmission" maxlength="120"></label>
+  </header>
+  <canvas width="1920" height="816" aria-label="Intermission preview"></canvas>
+  <div class="controls">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 20 20"><path/></svg></button>
+    <input aria-label="Time in seconds" type="range" min="0" max="12" step=".01">
+    <output>00:00 / 00:12</output>
+    <button id="full" aria-label="Fullscreen"><svg viewBox="0 0 20 20"><path d="M1 1h7v2H3v5H1zM19 1v7h-2V3h-5V1zM1 19v-7h2v5h5v2zm18 0h-7v-2h5v-5h2z"/></svg></button>
+  </div>
+  <footer>
+    <nav aria-label="Style">
+      <button value="slipstream" aria-pressed="true">Slipstream</button>
+      <button value="orbit" aria-pressed="false">Orbit</button>
+      <button value="leader" aria-pressed="false">35 mm</button>
+      <button value="spellbound" aria-pressed="false">Spellbound</button>
+      <button value="firefly" aria-pressed="false">Firefly</button>
+      <button value="dragonfire" aria-pressed="false">Dragonfire</button>
+      <button value="jumpgate" aria-pressed="false">Jumpgate</button>
+      <button value="neon" aria-pressed="false">Neon Rain</button>
+      <button value="helix" aria-pressed="false">Helix</button>
+      <button value="silhouette" aria-pressed="false">Silhouette</button>
+      <button value="brass" aria-pressed="false">Brass</button>
+      <button value="dossier" aria-pressed="false">Dossier</button>
+      <button value="vespers" aria-pressed="false">Vespers</button>
+      <button value="cutaway" aria-pressed="false">Cutaway</button>
+      <button value="threshold" aria-pressed="false">Threshold</button>
+      <button value="halftone" aria-pressed="false">Halftone</button>
+      <button value="nightwatch" aria-pressed="false">Nightwatch</button>
+      <button value="ascendant" aria-pressed="false">Ascendant</button>
+      <button value="secondwind" aria-pressed="false">Second Wind</button>
+      <button value="ronin" aria-pressed="false">Ronin</button>
+      <button value="skyrail" aria-pressed="false">Skyrail</button>
+      <button value="saddle" aria-pressed="false">Saddle Up</button>
+      <button value="outlaw" aria-pressed="false">Outlaw</button>
+      <button value="paintedsky" aria-pressed="false">Painted Sky</button>
+      <button value="landfall" aria-pressed="false">Landfall</button>
+      <button value="blacksail" aria-pressed="false">Black Sail</button>
+      <button value="sunvault" aria-pressed="false">Sun Vault</button>
+      <button value="nightrun" aria-pressed="false">Night Run</button>
+      <button value="apex" aria-pressed="false">Apex</button>
+      <button value="fastback" aria-pressed="false">Fastback</button>
+      <button value="velvet" aria-pressed="false">Velvet</button>
+      <button value="admitone" aria-pressed="false">Admit One</button>
+      <button value="vinyl" aria-pressed="false">Side B</button>
+      <button value="fold" aria-pressed="false">Paper Fold</button>
+      <button value="splitflap" aria-pressed="false">Split Flap</button>
+      <button value="marquee" aria-pressed="false">Marquee</button>
+      <button value="daybreak" aria-pressed="false">Daybreak</button>
+      <button value="popcorn" aria-pressed="false">Popcorn</button>
+      <button value="prism" aria-pressed="false">Prism</button>
+      <button value="tide" aria-pressed="false">Low Tide</button>
+      <button value="house" aria-pressed="false">House Lights</button>
+      <button value="aperture" aria-pressed="false">Aperture</button>
+      <button value="atrium" aria-pressed="false">Atrium</button>
+      <button value="bluehour" aria-pressed="false">Blue Hour</button>
+      <button value="afterglow" aria-pressed="false">Afterglow</button>
+      <button value="ribbons" aria-pressed="false">Ribbons</button>
+      <button value="hush" aria-pressed="false">Hush</button>
+      <button value="northlight" aria-pressed="false">Northlight</button>
+      <button value="timepiece" aria-pressed="false">Timepiece</button>
+      <button value="windowseat" aria-pressed="false">Window Seat</button>
+    </nav>
+  </footer>
+</main>
+<script>
+/* CARDS */
+const svg = /* BRAND */;
+const draw = createCards(svg);
+document.querySelector('header').insertAdjacentHTML('afterbegin',svg);
+const canvas = document.querySelector('canvas'), range = document.querySelector('input[type=range]');
+const play = document.querySelector('#play'), next = document.querySelector('input[type=text]');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let style = 'slipstream', t = reduced ? 3.5 : 0, start, playing = false, animation;
+function paint() {
+  range.value = t;
+  document.querySelector('output').value = '00:' + String(Math.floor(t)).padStart(2,'0') + ' / 00:12';
+  draw(canvas,style,t,next.value);
+}
+function loop() {
+  t = ((performance.now() - start) / 1000) % 12;
+  paint();
+  animation = requestAnimationFrame(loop);
+}
+function playback(active) {
+  playing = active;
+  cancelAnimationFrame(animation);
+  play.setAttribute('aria-label', active ? 'Pause' : 'Play');
+  play.querySelector('path').setAttribute('d', active ? 'M4 2h4v16H4zM12 2h4v16h-4z' : 'M4 2L18 10L4 18Z');
+  start = performance.now() - t*1000;
+  if (playing) loop(); else paint();
+}
+play.onclick = canvas.onclick = () => playback(!playing);
+document.querySelector('#full').onclick = () => canvas.requestFullscreen();
+range.oninput = () => {t = Number(range.value); playback(false)};
+next.oninput = paint;
+for (const button of document.querySelectorAll('nav button')) button.onclick = () => {
+  document.querySelector('nav [aria-pressed=true]').setAttribute('aria-pressed','false');
+  button.setAttribute('aria-pressed','true');
+  style = button.value;
+  if (playing || t < .5 || t > 11.35) t = .65;
+  playback(playing);
+};
+const initial = document.querySelector('nav button[value="' + CSS.escape(location.hash.slice(1)) + '"]');
+if (initial) initial.click();
+Promise.all(['600 32px Outfit','500 14px Mono','700 69px Oswald'].map(font=>document.fonts.load(font)))
+  .then(() => playback(!reduced));
+</script>
+</html>

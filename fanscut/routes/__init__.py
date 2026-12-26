@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, Request, Response
+from marcarr.common.errors import AppError
 
 from ..core import Core
 
@@ -13,6 +15,30 @@ def get_core(request: Request) -> Core:
 
 
 CoreDep = Annotated[Core, Depends(get_core)]
+
+
+MAX_COVER = 25_000_000  # bytes of a picture that is sent in
+
+
+async def save_body(request: Request, path: Path, most: int) -> None:
+    """Write what was sent to a file, up to `most` bytes."""
+    size = 0
+    with open(path, "wb") as f:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > most:
+                raise AppError(f"that is more than {most // 1_000_000} MB")
+            f.write(chunk)
+
+
+async def body_of(request: Request, most: int) -> bytes:
+    """What was sent, up to `most` bytes."""
+    out = bytearray()
+    async for chunk in request.stream():
+        out += chunk
+        if len(out) > most:
+            raise AppError(f"that is more than {most // 1_000_000} MB")
+    return bytes(out)
 
 
 def deprecate(sunset: str, link: str = "") -> Any:

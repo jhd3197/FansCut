@@ -295,9 +295,10 @@ def collection(core: Core, ref: str) -> dict[str, Any]:
     sugg = [s for s in core.suggestions()["suggestions"]
             if s["kind"] in ("collection_merge", "watch_order") and set(s.get("keys", [])) & keys]
     shows = _show_members(core, [name]).get(name, [])
-    keys = {s.key for s in shows}
+    film_keys, keys = keys, {s.key for s in shows}
     cuts = [c for c in all_cuts(core)["cuts"]
-            if tmdbs & set(c.get("tmdb_ids", [])) or c["series_key"] in keys]
+            if tmdbs & set(c.get("tmdb_ids", [])) or c["series_key"] in keys
+            or film_keys & set(c.get("keys", []))]
     probes = _probes(core, members)
     return {"id": collection_ids(ms)[name], "name": name,
             "films": [movie_row(m, health, probes) for m in members],
@@ -326,7 +327,8 @@ def movie(core: Core, key: str) -> dict[str, Any]:
                          "shows": [show_row(s) for s in show_sets.get(c, [])],
                          "films": [movie_row(x, health, probes) for x in sorted(
             (x for x in ms if c in _collections_of(x)), key=lambda x: (x.year or 0, x.title))]})
-    cuts = [c for c in all_cuts(core)["cuts"] if m.tmdb_id and m.tmdb_id in c["tmdb_ids"]]
+    cuts = [c for c in all_cuts(core)["cuts"]
+            if (m.tmdb_id and m.tmdb_id in c["tmdb_ids"]) or m.key in c.get("keys", [])]
     if info is not None:
         row["video"] = video_facts(info)
     versions = [{"key": x.key, "edition": _edition(x), "on_disk": bool(x.file)}
@@ -388,5 +390,13 @@ def all_cuts(core: Core) -> dict[str, Any]:
                      "title": p["title"], "films": films, "parts": 1, "segments": len(films),
                      "minutes": None, "tmdb_ids": [], "episode_ids": [], "series_key": "",
                      "updated_at": p["created_at"], "synced": True})
+    # films joined on the fly (fanscut/virtual): nothing rendered either
+    for v in core.virtual.rows():
+        cuts.append({"kind": "virtual", "id": v["id"], "title": v["title"], "films": v["films"],
+                     "keys": v["keys"], "parts": 1, "segments": len(v["films"]),
+                     "minutes": round(v["duration"] / 60) if v["duration"] else None,
+                     "tmdb_ids": v["tmdb_ids"], "episode_ids": [], "series_key": "",
+                     "served": v["served"], "problems": v["problems"], "cover_v": v["cover_v"],
+                     "updated_at": v["updated_at"], "synced": True})
     renders = core.list_renders()
     return {"cuts": cuts, "renders": renders}

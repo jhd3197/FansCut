@@ -37,6 +37,9 @@ library:
     token: ""
     sections: []         # section keys or titles; empty = every show library
     movie_sections: []   # empty = every movie library
+  jellyfin:              # only to keep categories there; films are not read from it
+    url: ""              # e.g. http://jellyfin:8096
+    api_key: ""
   folder:
     path: ""             # plain mode: one subfolder per series, no Sonarr needed
   movies:
@@ -115,6 +118,7 @@ schedule:                # cron (minute hour day month weekday, local time); "" 
   fillers_refresh: "0 6 * * 1"
   cut_updates: "0 7 * * *"
   library_check: "0 3 * * 0"
+  categories: "30 5 * * *"          # collections in Plex and Jellyfin
 
 notify:                  # tell something when a job is done or failed
   targets: []

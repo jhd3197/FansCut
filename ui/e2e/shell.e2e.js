@@ -52,5 +52,9 @@ test.describe('phone layout', () => {
     await tabbar.getByRole('link', { name: 'Library' }).click();
     await expect(page).toHaveURL('/library');
     await expect(page.getByRole('link', { name: /Harbor Lights/ })).toBeVisible();
+    // the last ones are a swipe away, and stay in view once opened
+    await tabbar.getByRole('link', { name: 'Settings' }).click();
+    await expect(page).toHaveURL('/settings');
+    await expect(tabbar.getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 });
   });
 });

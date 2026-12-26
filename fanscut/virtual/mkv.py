@@ -1,0 +1,780 @@
+"""Join MKV files without copying them.
+
+A joined file is a small generated header (tracks, chapters, seek index) followed by
+clusters that still live in the original films. `Layout.read` answers any byte range by
+reading the originals; only each cluster's own header (its timestamp and size) is made
+here, plus the video's parameter sets before each keyframe when the films were encoded
+differently. The films are opened for reading and never changed.
+
+`read_head` is quick (a few reads). `read_index` finds every cluster and keyframe, which
+takes a read per cluster: seconds on a local disk, up to a minute on a network share.
+"""
+
+from __future__ import annotations
+
+import base64
+import bisect
+import json
+import math
+import os
+import struct
+import threading
+import zlib
+from array import array
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import BinaryIO
+
+from marcarr.common.errors import AppError
+
+INDEX_VERSION = 2  # bump when read_index learns something new; older indexes are re-read
+THREADS = 48  # a cluster hop is one round trip on a network share, so many at once
+GAP_MS = 200  # after each part: its last audio must not overlap the next part
+BLOCK_HEAD = 256  # bytes kept of each key block: its headers and the parameter sets
+CHUNK = 1 << 20
+
+EBML, SEGMENT, CLUSTER, SEEKHEAD, VOID, CRC = (
+    0x1A45DFA3, 0x18538067, 0x1F43B675, 0x114D9B74, 0xEC, 0xBF)
+INFO, TRACKS, CUES, CHAPTERS = 0x1549A966, 0x1654AE6B, 0x1C53BB6B, 0x1043A770
+SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0xA3, 0xA0, 0xA1
+TIMESTAMP, POSITION, PREV_SIZE = 0xE7, 0xA7, 0xAB
+VIDEO, AUDIO, SUBTITLE = 1, 2, 17
+AVC, HEVC = "V_MPEG4/ISO/AVC", "V_MPEGH/ISO/HEVC"
+
+
+class MkvError(AppError):
+    """This file cannot be joined; the text says why."""
+
+
+# -- EBML --------------------------------------------------------------------------
+def vint(b: bytes | bytearray, p: int, marker: bool = False) -> tuple[int | None, int]:
+    """(value, next position). None = "unknown size". `marker` keeps the length bits (ids)."""
+    if p >= len(b) or not b[p]:
+        raise MkvError("the file is damaged or incomplete")
+    n = 9 - b[p].bit_length()
+    if p + n > len(b):
+        raise MkvError("the file is damaged or incomplete")
+    v = int.from_bytes(b[p:p + n], "big")
+    if marker:
+        return v, p + n
+    v &= (1 << (7 * n)) - 1
+    return (None if v == (1 << (7 * n)) - 1 else v), p + n
+
+
+def elem(b: bytes | bytearray, p: int) -> tuple[int, int | None, int]:
+    """(id, size, where the data starts) of the element at p."""
+    i, p = vint(b, p, True)
+    s, p = vint(b, p)
+    return i or 0, s, p
+
+
+def children(b: bytes) -> Iterator[tuple[int, bytes, bytes]]:
+    """(id, data, whole element) for each child in a master element's data."""
+    p = 0
+    while p < len(b):
+        i, s, q = elem(b, p)
+        if s is None or q + s > len(b):
+            raise MkvError("the file is damaged or incomplete")
+        yield i, b[q:q + s], b[p:q + s]
+        p = q + s
+
+
+def size(n: int, width: int | None = None) -> bytes:
+    if width is None:
+        width = 1
+        while n >= (1 << (7 * width)) - 1:
+            width += 1
+    return ((1 << (7 * width)) | n).to_bytes(width, "big")
+
+
+def master(i: int, data: bytes) -> bytes:
+    return i.to_bytes((i.bit_length() + 7) // 8, "big") + size(len(data)) + data
+
+
+def uint(i: int, v: int, width: int | None = None) -> bytes:
+    return master(i, v.to_bytes(width or max(1, (v.bit_length() + 7) // 8), "big"))
+
+
+def num(b: bytes) -> int:
+    return int.from_bytes(b, "big")
+
+
+# -- reading a film -----------------------------------------------------------------
+class Reader:
+    """Reads one file from many threads: a handle per thread, all closed at the end."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.size = os.path.getsize(path)
+        self._local = threading.local()
+        self._open: list[BinaryIO] = []
+        self._lock = threading.Lock()
+
+    def at(self, offset: int, n: int) -> bytes:
+        """Up to n bytes from offset; fewer only at the end of the file."""
+        f = getattr(self._local, "f", None)
+        if f is None:
+            f = self._local.f = open(self.path, "rb", buffering=0)  # noqa: SIM115 - see close
+            with self._lock:
+                self._open.append(f)
+        f.seek(offset)
+        out = b""
+        while len(out) < n:
+            piece = f.read(n - len(out))
+            if not piece:
+                break
+            out += piece
+        return out
+
+    def __enter__(self) -> Reader:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        for f in self._open:
+            f.close()
+
+
+@dataclass
+class Track:
+    number: int
+    kind: int  # VIDEO | AUDIO | SUBTITLE | ...
+    codec: str
+    raw: bytes  # the whole TrackEntry, reused in the joined file
+    private: bytes = b""
+    language: str = ""
+    channels: int = 0
+    rate: float = 0.0
+    encodings: bytes = b""  # compression inside the file (mkvmerge's zlib or header stripping)
+
+
+@dataclass
+class Head:
+    """What a film says about itself before its first cluster."""
+
+    path: str
+    size: int
+    mtime: float
+    start: int  # offset of the segment's data; every position in the file counts from here
+    end: int
+    duration: float  # ms
+    tracks: list[Track]
+    cues: list[tuple[int, int, int, int | None]]  # (ms, track, cluster position, block offset)
+    first_cluster: int
+
+    @property
+    def video(self) -> Track:
+        return next(t for t in self.tracks if t.kind == VIDEO)
+
+
+@dataclass
+class Index:
+    """Where a film's clusters and keyframes are."""
+
+    # (offset, ms, where the blocks start, end)
+    clusters: list[tuple[int, int, int, int]] = field(default_factory=list)
+    # cluster offset -> [(ms, block offset, the block's first bytes)]
+    keys: dict[int, list[tuple[int, int, bytes]]] = field(default_factory=dict)
+
+    def dump(self) -> bytes:
+        doc = {"clusters": self.clusters,
+               "keys": [[c, t, o, base64.b64encode(h).decode()]
+                        for c, ks in self.keys.items() for t, o, h in ks]}
+        return zlib.compress(json.dumps(doc, separators=(",", ":")).encode(), 6)
+
+    @classmethod
+    def load(cls, blob: bytes) -> Index:
+        doc = json.loads(zlib.decompress(blob))
+        out = cls([(a, b, c, d) for a, b, c, d in doc["clusters"]])
+        for c, t, o, h in doc["keys"]:
+            out.keys.setdefault(c, []).append((t, o, base64.b64decode(h)))
+        return out
+
+
+def _track(raw: bytes, data: bytes) -> Track:
+    t = {i: d for i, d, _ in children(data)}
+    audio = {i: d for i, d, _ in children(t.get(0xE1, b""))}
+    rate = audio.get(0xB5, b"")
+    return Track(
+        number=num(t.get(0xD7, b"")), kind=num(t.get(0x83, b"")),
+        codec=t.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace"), raw=raw,
+        private=t.get(0x63A2, b""),
+        language=(t.get(0x22B59D) or t.get(0x22B59C) or b"eng").rstrip(b"\0").decode(
+            "ascii", "replace"),
+        channels=num(audio.get(0x9F, b"\x01")) if audio else 0,
+        rate=struct.unpack(">f" if len(rate) == 4 else ">d", rate)[0] if len(rate) in (4, 8)
+        else 8000.0 if audio else 0.0,
+        encodings=t.get(0x6D80, b""))
+
+
+def _cues(data: bytes) -> list[tuple[int, int, int, int | None]]:
+    out = []
+    for i, point, _ in children(data):
+        if i != 0xBB:
+            continue
+        ms = 0
+        for j, d, _ in children(point):
+            if j == 0xB3:
+                ms = num(d)
+            elif j == 0xB7:
+                y = {k: num(v) for k, v, _ in children(d) if k in (0xF7, 0xF1, 0xF0)}
+                if 0xF7 in y and 0xF1 in y:
+                    out.append((ms, y[0xF7], y[0xF1], y.get(0xF0)))
+    return out
+
+
+def is_mkv(path: str) -> bool:
+    with open(path, "rb") as f:
+        return f.read(4) == b"\x1A\x45\xDF\xA3"
+
+
+def read_head(path: str) -> Head:
+    """Tracks, length and seek index of an MKV. Raises MkvError when it cannot be joined."""
+    st = os.stat(path)
+    with Reader(path) as r:
+        b = r.at(0, 4096)
+        if b[:4] != b"\x1A\x45\xDF\xA3":
+            raise MkvError("not an MKV file")
+        _, s, p = elem(b, 0)
+        p += s or 0
+        i, s, q = elem(r.at(p, 16), 0)
+        if i != SEGMENT:
+            raise MkvError("the file is damaged or incomplete")
+        start = p + q
+        end = min(start + s, r.size) if s is not None else r.size
+        found: dict[int, bytes] = {}
+        seen: set[int] = set()
+        todo: list[int] = []
+
+        def take(pos: int) -> tuple[int, int | None, int]:
+            """Read the element at pos if it is one we need; (id, size, data start)."""
+            i, n, q = elem(r.at(pos, 16), 0)
+            seen.add(pos)
+            if n is None or i not in (SEEKHEAD, INFO, TRACKS, CUES):
+                return i, n, pos + q
+            data = r.at(pos + q, n)
+            if len(data) < n:
+                raise MkvError("the file is damaged or incomplete")
+            if i != SEEKHEAD:
+                found.setdefault(i, data)
+                return i, n, pos + q
+            for j, d, _ in children(data):
+                if j == 0x4DBB:
+                    y = {k: num(v) for k, v, _ in children(d)}
+                    if y.get(0x53AB) in (SEEKHEAD, INFO, TRACKS, CUES) and 0x53AC in y:
+                        todo.append(start + y[0x53AC])
+            return i, n, pos + q
+
+        pos, first = start, 0
+        while pos < end:  # everything in front of the first cluster
+            i, n, data = take(pos)
+            if i == CLUSTER:
+                first = pos
+                break
+            if n is None:
+                raise MkvError("a live recording without sizes; remux it with mkvmerge first")
+            pos = data + n
+        while todo:  # the seek index usually sits behind the last cluster
+            pos = todo.pop()
+            if pos not in seen and pos < r.size:
+                take(pos)
+    if INFO not in found or TRACKS not in found or not first:
+        raise MkvError("the file is damaged or incomplete")
+    info = {i: d for i, d, _ in children(found[INFO])}
+    if num(info.get(0x2AD7B1, b"\x0F\x42\x40")) != 1_000_000:
+        raise MkvError("its timestamps are not in milliseconds; remux it with mkvmerge first")
+    d = info.get(0x4489, b"")
+    if len(d) not in (4, 8):
+        raise MkvError("the file does not say how long it is; remux it with mkvmerge first")
+    head = Head(path=path, size=st.st_size, mtime=st.st_mtime, start=start, end=end,
+                duration=struct.unpack(">f" if len(d) == 4 else ">d", d)[0],
+                tracks=[_track(raw, x) for i, x, raw in children(found[TRACKS]) if i == 0xAE],
+                cues=_cues(found.get(CUES, b"")), first_cluster=first)
+    if not any(t.kind == VIDEO for t in head.tracks):
+        raise MkvError("the file has no video")
+    if not any(c[1] == head.video.number for c in head.cues):
+        raise MkvError("the file has no seek index; remux it with mkvmerge first")
+    return head
+
+
+def _block(b: bytes) -> tuple[int, int | None, int, int, int]:
+    """(element id, its size, start of the block's data, frame start, relative ms)."""
+    i, n, d = elem(b, 0)
+    if i == BLOCK_GROUP:
+        j, _, d = elem(b, d)
+        if j != BLOCK:
+            raise MkvError("an unusual block layout; remux it with mkvmerge first")
+    elif i != SIMPLE_BLOCK:
+        raise MkvError("its seek index points to the wrong place; remux it with mkvmerge first")
+    _, p = vint(b, d)
+    return i, n, d, p + 3, struct.unpack(">h", b[p:p + 2])[0]
+
+
+def _find_key(r: Reader, a: int, end: int, track: int, rel: int) -> int:
+    """The block of `track` at `rel` ms in a cluster: for cues that don't say where it is."""
+    while a < end:
+        b = r.at(a, BLOCK_HEAD)
+        i, n, q = elem(b, 0)
+        if n is None:
+            break
+        if i in (SIMPLE_BLOCK, BLOCK_GROUP):
+            _, _, d, _, ms = _block(b)
+            if vint(b, d)[0] == track and abs(ms - rel) <= 1:
+                return a
+        a += q + n
+    raise MkvError("its seek index points to the wrong place; remux it with mkvmerge first")
+
+
+def read_index(head: Head, tick: Callable[[float], None] | None = None) -> Index:
+    """Every cluster and keyframe of a film, walking from each known cluster to the next.
+
+    `tick` gets how much is done (0..1); if it raises, the reading stops."""
+    halt = threading.Event()
+    video = head.video.number
+    cues: dict[int, dict[int, int | None]] = {}
+    for ms, tr, pos, rel in head.cues:
+        if tr == video:
+            cues.setdefault(head.start + pos, {}).setdefault(ms, rel)
+    known = {head.start + c[2] for c in head.cues}
+    starts = sorted({head.first_cluster} | {p for p in known if p >= head.first_cluster})
+
+    with Reader(head.path) as r:
+        def walk(a: int, stop: int) -> Index:
+            out = Index()
+            while a < stop:
+                if halt.is_set():
+                    return out
+                b = r.at(a, 512)
+                i, n, q = elem(b, 0)
+                if n is None:
+                    raise MkvError("a live recording without sizes; remux it with mkvmerge first")
+                if a + q + n > r.size:
+                    raise MkvError("the file is damaged or incomplete")
+                if i == CLUSTER:
+                    k, ts = q, None
+                    while k < q + n:
+                        if k + 12 > len(b):  # a long run of padding before the blocks
+                            b = r.at(a, k + 128)
+                        j, m, d = elem(b, k)
+                        if j not in (TIMESTAMP, POSITION, PREV_SIZE, VOID, CRC) or m is None:
+                            break
+                        if j == TIMESTAMP:
+                            ts = num(b[d:d + m])
+                        k = d + m
+                    if ts is None:
+                        raise MkvError("the file is damaged or incomplete")
+                    out.clusters.append((a, ts, a + k, a + q + n))
+                    for ms, rel in sorted(cues.get(a, {}).items()):
+                        o = a + q + (rel or 0)
+                        h = b[o - a:o - a + BLOCK_HEAD]  # usually read along with the cluster
+                        if len(h) < BLOCK_HEAD:
+                            h = r.at(o, BLOCK_HEAD)
+                        try:
+                            fits = rel is not None and vint(h, _block(h)[2])[0] == video
+                        except MkvError:
+                            fits = False
+                        if not fits:
+                            o = _find_key(r, a + k, a + q + n, video, ms - ts)
+                            h = r.at(o, BLOCK_HEAD)
+                        out.keys.setdefault(a, []).append((ts + _block(h)[4], o, h))
+                    out.keys.get(a, []).sort(key=lambda x: x[1])
+                a += q + n
+            if a != stop and stop != head.end:
+                raise MkvError("its seek index points to the wrong place; "
+                               "remux it with mkvmerge first")
+            return out
+
+        whole = Index()
+        with ThreadPoolExecutor(THREADS) as ex:
+            try:
+                for i, part in enumerate(ex.map(walk, starts, [*starts[1:], head.end])):
+                    whole.clusters += part.clusters
+                    whole.keys.update(part.keys)
+                    if tick is not None and i % 100 == 0:
+                        tick(i / len(starts))
+            except BaseException:  # cancelled, or a damaged file: let the other walks end
+                halt.set()
+                raise
+    return whole
+
+
+def _blocks_of(b: bytes, numbers: set[int]) -> Iterator[tuple[int, int, int, int]]:
+    """(track, where its number is, element start, element end) of these tracks' blocks."""
+    p = 0
+    while p < len(b):
+        i, n, q = elem(b, p)
+        if n is None or q + n > len(b):
+            raise MkvError("the file is damaged or incomplete")
+        at = q if i == SIMPLE_BLOCK else -1
+        for j, x, _ in _spans(b, q, q + n) if i == BLOCK_GROUP else ():
+            at = x if j == BLOCK else at
+        if at >= 0 and b[at] & 127 in numbers and b[at] & 128:
+            yield b[at] & 127, at, p, q + n
+        p = q + n
+
+
+@dataclass
+class Blocks:
+    """One track's blocks: where each keeps its track number, and their bytes per cluster."""
+
+    places: array[int] = field(default_factory=lambda: array("Q"))
+    sizes: array[int] = field(default_factory=lambda: array("Q"))
+
+    def dump(self) -> bytes:
+        return zlib.compress(struct.pack("<Q", len(self.sizes)) + self.sizes.tobytes()
+                             + self.places.tobytes(), 6)
+
+    @staticmethod
+    def load(blob: bytes) -> Blocks:
+        raw = zlib.decompress(blob)
+        end = 8 + 8 * struct.unpack_from("<Q", raw)[0]
+        return Blocks(array("Q", raw[end:]), array("Q", raw[8:end]))
+
+
+def read_blocks(head: Head, index: Index, numbers: set[int],
+                tick: Callable[[float], None] | None = None) -> dict[int, Blocks]:
+    """Where the blocks of these tracks are, for `Part.moves` and `Part.echoes`.
+
+    Every block has to be found, so this reads the whole film once."""
+    halt = threading.Event()
+
+    def look(r: Reader, start: int, end: int) -> list[tuple[int, int, int]]:
+        if halt.is_set():
+            return []
+        return [(n, start + at, stop - p)
+                for n, at, p, stop in _blocks_of(r.at(start, end - start), numbers)]
+
+    found = {n: Blocks() for n in numbers}
+    with Reader(head.path) as r, ThreadPoolExecutor(4) as ex:
+        try:
+            for k, blocks in enumerate(ex.map(lambda c: look(r, c[2], c[3]), index.clusters)):
+                for b in found.values():
+                    b.sizes.append(0)
+                for n, at, whole in blocks:
+                    found[n].places.append(at)
+                    found[n].sizes[-1] += whole
+                if tick is not None and k % 20 == 0:
+                    tick(k / len(index.clusters))
+        except BaseException:
+            halt.set()
+            raise
+    return found
+
+
+# -- video parameter sets ------------------------------------------------------------
+def param_sets(codec: str, private: bytes) -> tuple[bytes, int]:
+    """(the parameter sets as length-prefixed NALs, bytes per length) from avcC or hvcC.
+
+    A file keeps them once, in its header. The joined file has one header, so where films
+    differ each keyframe carries its own film's sets."""
+    out = b""
+    try:
+        if codec == AVC:
+            width, p = (private[4] & 3) + 1, 5
+            for mask in (31, 255):  # the SPS list, then the PPS list
+                count, p = private[p] & mask, p + 1
+                for _ in range(count):
+                    n = num(private[p:p + 2])
+                    out += n.to_bytes(width, "big") + private[p + 2:p + 2 + n]
+                    p += 2 + n
+        elif codec == HEVC:
+            width, p = (private[21] & 3) + 1, 23
+            for _ in range(private[22]):
+                kind, count, p = private[p] & 63, num(private[p + 1:p + 3]), p + 3
+                for _ in range(count):
+                    n = num(private[p:p + 2])
+                    if kind in (32, 33, 34):  # VPS, SPS, PPS
+                        out += n.to_bytes(width, "big") + private[p + 2:p + 2 + n]
+                    p += 2 + n
+        else:
+            raise MkvError(f"{codec} video cannot be joined yet")
+    except (IndexError, OverflowError) as exc:
+        raise MkvError("its video header is not one FansCut can read") from exc
+    return out, width
+
+
+def _is_delimiter(codec: str, nal: int) -> bool:
+    """An access unit delimiter: it has to stay in front of the parameter sets."""
+    return nal & 31 == 9 if codec == AVC else (nal >> 1) & 63 == 35
+
+
+def _is_sps(codec: str, nal: int) -> bool:
+    return nal & 31 == 7 if codec == AVC else (nal >> 1) & 63 == 33
+
+
+def _is_prologue(codec: str, nal: int) -> bool:
+    """What may stand in front of a keyframe's picture: parameter sets and messages."""
+    return nal & 31 in (6, 7, 8, 9) if codec == AVC else (nal >> 1) & 63 in (32, 33, 34, 35, 39)
+
+
+def _with_params(h: bytes, codec: str, nals: bytes, width: int, own: bool = False
+                 ) -> tuple[bytes, int]:
+    """(a key block's new first bytes with `nals` inside, how many old bytes they replace).
+
+    `own`: the film's own copy of its picture size (SPS) goes, or it would undo ours."""
+    i, n, d, frame, _ = _block(h)
+    assert n is not None
+    if h[frame - 1] & 0x06:
+        raise MkvError("its video frames are packed together; remux it with mkvmerge first")
+    keep = b""
+    if _is_delimiter(codec, h[frame + width]):
+        m = width + num(h[frame:frame + width])
+        if frame + m > len(h):
+            raise MkvError("its video header is not one FansCut can read")
+        keep = h[frame:frame + m]
+    used, after = len(keep), b""
+    while own and frame + used + width < len(h) and _is_prologue(codec, h[frame + used + width]):
+        m = width + num(h[frame + used:frame + used + width])
+        sps = _is_sps(codec, h[frame + used + width])
+        if frame + used + m > len(h):
+            if sps:
+                raise MkvError("its video header is not one FansCut can read")
+            break
+        after += b"" if sps else h[frame + used:frame + used + m]
+        used += m
+    nals += after
+    grow = len(keep) + len(nals) - used
+    if i == BLOCK_GROUP:
+        _, _, outer = elem(h, 0)
+        _, inner, _ = elem(h, outer)
+        assert inner is not None
+        lead = (b"\xA0" + size(n - (d - outer) + 9 + grow, 8)
+                + b"\xA1" + size(inner + grow, 8))
+    else:
+        lead = b"\xA3" + size(n + grow, 8)
+    return lead + h[d:frame] + keep + nals, frame + used
+
+
+# -- the joined file ------------------------------------------------------------------
+@dataclass
+class Part:
+    head: Head
+    index: Index
+    stop: float | None = None  # ms: leave out what starts after this; None = the whole file
+    chapter: str = ""  # "" = no chapter mark
+    trimmed: bool = False  # the head says a smaller picture than the film's own frames do
+    # track numbers changed on the way out: new number -> where the old one is in the file
+    moves: dict[int, array[int]] = field(default_factory=dict)
+    # tracks this film lacks: number -> (the one of its own to play there, that one's bytes
+    # per cluster). A silent track makes some players wait for sound that never comes.
+    echoes: dict[int, tuple[int, array[int]]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Echo:
+    """A cluster's blocks of one track once more, under another track number."""
+
+    part: int
+    start: int  # the cluster's blocks in the film
+    end: int
+    source: int
+    number: int
+    size: int
+
+    def make(self, data: bytes) -> bytes:
+        out = bytearray()
+        for _, at, p, end in _blocks_of(data, {self.source}):
+            out += data[p:at] + bytes((0x80 | self.number,)) + data[at + 1:end]
+        if len(out) != self.size:
+            raise OSError("a film has changed since it was read")
+        return bytes(out)
+
+
+# generated bytes, (part, offset, length) of a film, or a track played twice
+Piece = bytes | tuple[int, int, int] | Echo
+
+
+class Layout:
+    """The joined file: where every byte comes from."""
+
+    def __init__(self, parts: list[Part], title: str = ""):
+        self.paths = [p.head.path for p in parts]
+        self.moves = [p.moves for p in parts]
+        self.starts: list[float] = []  # ms, where each part begins
+        inject = len({p.head.video.private for p in parts}) > 1 or any(p.trimmed for p in parts)
+        body: list[Piece] = []
+        cues: list[tuple[int, int]] = []
+        chapters: list[tuple[int, str]] = []
+        shift = pos = 0
+        for n, part in enumerate(parts):
+            self.starts.append(shift)
+            if part.chapter:
+                chapters.append((shift, part.chapter))
+            video = part.head.video
+            nals, width = param_sets(video.codec, video.private) if inject else (b"", 4)
+            stop = part.stop if part.stop is not None else math.inf
+            length = float(part.head.duration)
+            if inject and part.index.clusters and not part.index.keys.get(
+                    part.index.clusters[0][0]):
+                raise MkvError("its seek index misses the first frame; "
+                               "remux it with mkvmerge first")
+            for k, (offset, ms, blocks, end) in enumerate(part.index.clusters):
+                if ms >= stop:
+                    length = ms
+                    break
+                pieces: list[Piece] = []
+                cur = blocks
+                for at, block, h in part.index.keys.get(offset, []):
+                    cues.append((shift + at, pos))
+                    if inject:
+                        new, used = _with_params(h, video.codec, nals, width, part.trimmed)
+                        if block > cur:
+                            pieces.append((n, cur, block - cur))
+                        pieces.append(new)
+                        cur = block + used
+                if end > cur:
+                    pieces.append((n, cur, end - cur))
+                pieces += [Echo(n, blocks, end, source, number, sizes[k])
+                           for number, (source, sizes) in part.echoes.items() if sizes[k]]
+                total = sum(_len(x) for x in pieces)
+                body.append(b"\x1F\x43\xB6\x75" + size(total + 6, 8)
+                            + b"\xE7\x84" + (shift + ms).to_bytes(4, "big"))
+                body += pieces
+                pos += _len(body[-len(pieces) - 1]) + total
+            shift += math.ceil(length) + GAP_MS
+        self.duration = shift - GAP_MS
+
+        head = self._header(parts, title, chapters, cues, pos)
+        self.offsets = [0]
+        self.pieces: list[Piece] = [head]
+        at = len(head)
+        for x in body:
+            self.offsets.append(at)
+            self.pieces.append(x)
+            at += _len(x)
+        self.size = at
+        self.generated = sum(len(x) for x in self.pieces if isinstance(x, bytes))
+
+    def _header(self, parts: list[Part], title: str, chapters: list[tuple[int, str]],
+                cues: list[tuple[int, int]], body: int) -> bytes:
+        tracks: dict[int, bytes] = {}
+        for p in parts:  # every track number any part uses, or players drop its cluster
+            for t in p.head.tracks:
+                tracks.setdefault(t.number, t.raw)
+        video = parts[0].head.video.number
+        info = master(INFO, uint(0x2AD7B1, 1_000_000)
+                      + master(0x4489, struct.pack(">d", self.duration))
+                      + (master(0x7BA9, title.encode()) if title else b"")
+                      + master(0x4D80, b"FansCut") + master(0x5741, b"FansCut"))
+        atoms = b"".join(
+            master(0xB6, uint(0x73C4, n + 1) + uint(0x91, at * 1_000_000)
+                   + master(0x80, master(0x85, name.encode()) + master(0x437C, b"und")))
+            for n, (at, name) in enumerate(chapters))
+        front = (info + master(TRACKS, b"".join(tracks[k] for k in sorted(tracks)))
+                 + (master(CHAPTERS, master(0x45B9, atoms)) if atoms else b""))
+
+        def index(base: int) -> bytes:
+            return master(CUES, b"".join(
+                master(0xBB, uint(0xB3, at, 5)
+                       + master(0xB7, uint(0xF7, video) + uint(0xF1, base + pos, 8)))
+                for at, pos in cues))
+
+        base = len(front) + len(index(0))  # fixed-width numbers: the real one is as long
+        ebml = master(EBML, uint(0x4286, 1) + uint(0x42F7, 1) + uint(0x42F2, 4)
+                      + uint(0x42F3, 8) + master(0x4282, b"matroska")
+                      + uint(0x4287, 4) + uint(0x4285, 2))
+        return ebml + b"\x18\x53\x80\x67" + size(base + body, 8) + front + index(base)
+
+    def read(self, offset: int, length: int) -> Iterator[bytes]:
+        """The bytes [offset, offset + length), a chunk at a time."""
+        k = bisect.bisect_right(self.offsets, offset) - 1
+        files: dict[int, BinaryIO] = {}
+        try:
+            while length > 0 and k < len(self.pieces):
+                x, skip = self.pieces[k], offset - self.offsets[k]
+                if isinstance(x, bytes):
+                    out = x[skip:skip + length]
+                    yield out
+                    offset += len(out)
+                    length -= len(out)
+                else:
+                    n, at, total = (x.part, x.start, x.end - x.start) if isinstance(x, Echo) else x
+                    if n not in files:
+                        for f in files.values():  # playback moves on: one film open at a time
+                            f.close()
+                        files = {n: open(self.paths[n], "rb", buffering=0)}  # noqa: SIM115
+                    if isinstance(x, Echo):
+                        files[n].seek(at)
+                        data = bytearray()
+                        while len(data) < total and (out := files[n].read(total - len(data))):
+                            data += out
+                        out = x.make(bytes(data))[skip:skip + length]
+                        yield out
+                        offset += len(out)
+                        length -= len(out)
+                        k += 1
+                        continue
+                    here = at + skip
+                    files[n].seek(here)
+                    left = min(total - skip, length)
+                    offset += left
+                    length -= left
+                    while left:
+                        out = files[n].read(min(left, CHUNK))
+                        if not out:
+                            raise OSError(f"{self.paths[n]} is shorter than when it was read")
+                        left -= len(out)
+                        yield self._moved(n, here, out)
+                        here += len(out)
+                k += 1
+        finally:
+            for f in files.values():
+                f.close()
+
+    def _moved(self, part: int, at: int, data: bytes) -> bytes:
+        """`data`, read from `at` in a film, with that film's track numbers changed."""
+        new: bytearray | None = None
+        for number, places in self.moves[part].items():
+            k = bisect.bisect_left(places, at)
+            while k < len(places) and places[k] < at + len(data):
+                new = bytearray(data) if new is None else new
+                new[places[k] - at] = 0x80 | number
+                k += 1
+        return data if new is None else bytes(new)
+
+
+def _len(x: Piece) -> int:
+    if isinstance(x, Echo):
+        return x.size
+    return len(x) if isinstance(x, bytes) else x[2]
+
+
+def _spans(b: bytes | bytearray, p: int, end: int) -> Iterator[tuple[int, int, int]]:
+    """(id, where its data starts, where it ends) for each element in b[p:end]."""
+    while p < end:
+        i, n, q = elem(b, p)
+        if n is None:
+            raise MkvError("the file is damaged or incomplete")
+        yield i, q, q + n
+        p = q + n
+
+
+def renumber(path: str, numbers: dict[int, int]) -> None:
+    """Change a small file's track numbers in place (an intermission made to match films)."""
+    if any(not 0 < n < 127 for n in [*numbers, *numbers.values()]):
+        raise MkvError("too many tracks")
+    head = read_head(path)
+    with open(path, "rb") as f:
+        b = bytearray(f.read())
+    for i, p, end in _spans(b, head.start, head.end):
+        inside = list(_spans(b, p, end)) if i in (TRACKS, CLUSTER, CUES) else []
+        for j, q, stop in inside:
+            if i == TRACKS and j == 0xAE:
+                for k, at, _ in _spans(b, q, stop):
+                    if k == 0xD7:
+                        b[at] = numbers.get(b[at], b[at])
+            elif i == CLUSTER and j in (SIMPLE_BLOCK, BLOCK_GROUP):
+                at = q if j == SIMPLE_BLOCK else elem(b, q)[2]
+                b[at] = 0x80 | numbers.get(b[at] & 127, b[at] & 127)
+            elif i == CUES and j == 0xBB:
+                for k, at, last in _spans(b, q, stop):
+                    for m, x, _ in _spans(b, at, last) if k == 0xB7 else ():
+                        if m == 0xF7:
+                            b[x] = numbers.get(b[x], b[x])
+    with open(path, "wb") as f:
+        f.write(b)
+
+
+__all__ = ["AUDIO", "AVC", "HEVC", "SUBTITLE", "VIDEO", "Blocks", "Echo", "Head", "Index",
+           "Layout", "MkvError", "Part", "Track", "is_mkv", "param_sets", "read_blocks",
+           "read_head", "read_index", "renumber"]

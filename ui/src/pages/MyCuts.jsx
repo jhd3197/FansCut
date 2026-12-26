@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
 import { useAct, usePoll } from '../lib/hooks.js';
-import { enc, Poster } from '../components/kit.jsx';
+import { ArtPoster, enc, hm, Poster } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
+import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import './MyCuts.css';
 
 const ACTIVE = ['queued', 'running'];
@@ -37,6 +38,9 @@ function CutCover({ cut }) {
   const [failed, setFailed] = useState(false);
   if (cut.kind === 'timeline' && !failed) {
     return <img className="mycuts-poster" src={`/api/timelines/${enc(cut.id)}/poster`} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  }
+  if (cut.kind === 'virtual') {
+    return <img className="mycuts-poster" src={coverUrl(cut)} alt="" loading="lazy" />;
   }
   return <span className="mycuts-poster"><Poster title={cut.title} kind={cut.kind === 'playlist' ? 'order' : 'supercut'} bare /></span>;
 }
@@ -143,7 +147,7 @@ export function MyCuts() {
     return r;
   }, (r) => (r.changed ? `Updated ${c.title}${r.summary ? ` (${r.summary})` : ''}. Build it again to re-match the cut points.` : `${c.title} was already up to date`));
   const remove = (cut) => act(async () => {
-    await api(`/timelines/${enc(cut.id)}`, { method: 'DELETE' });
+    await api(cut.kind === 'virtual' ? `/virtual/${enc(cut.id)}` : `/timelines/${enc(cut.id)}`, { method: 'DELETE' });
     setDoomed(null);
     await cutsQ.reload();
   }, `Deleted ${cut.title}`);
@@ -162,6 +166,25 @@ export function MyCuts() {
             {plex && <MoreMenu className="btn btn-sm btn-quiet" items={[
               ['Open in Plex', () => act(() => openInPlex(`/playlists/${enc(c.playlist_id)}/plex`))],
             ]} />}
+          </span>
+        </li>
+      );
+    }
+    if (c.kind === 'virtual') {
+      const [state, look] = virtualState(c);
+      return (
+        <li key={c.id} className="mycuts-card">
+          <Link to={cutTo(c)} className="mycuts-link">
+            <CutCover cut={c} />
+            <span className="mycuts-name hd">{c.title}</span>
+          </Link>
+          <span className="mono mycuts-facts">{['Virtual', plural(c.films.length, 'film'), c.minutes ? hm(c.minutes) : null].filter(Boolean).join(' · ')}</span>
+          <span className="mycuts-foot">
+            <span className={look}>{state}</span>
+            <MoreMenu LinkAs={Link} className="btn btn-sm btn-quiet" items={[
+              ['Open', { to: cutTo(c) }],
+              ['Delete…', () => setDoomed(c), { danger: true }],
+            ]} />
           </span>
         </li>
       );
@@ -247,7 +270,8 @@ export function MyCuts() {
       {doomed && (
         <Dialog title={`Delete ${doomed.title}?`} onClose={() => setDoomed(null)}>
           <p className="muted" style={{ margin: 0 }}>
-            This removes the cut and its matched cut points. Files already built stay where they are.
+            {doomed.kind === 'virtual' ? 'It stops showing in your players. The films it plays stay where they are.'
+              : 'This removes the cut and its matched cut points. Files already built stay where they are.'}
           </p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setDoomed(null)}>Keep it</button>

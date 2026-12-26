@@ -142,7 +142,7 @@ export function Settings() {
     probed.current = true;
     const lib = saved.library;
     queueMicrotask(() => {
-      for (const svc of ['plex', 'sonarr', 'radarr']) {
+      for (const svc of ['plex', 'sonarr', 'radarr', 'jellyfin']) {
         if (lib?.[svc]?.url) void test(svc, {});
       }
     });
@@ -314,6 +314,8 @@ export function Settings() {
               'library.sonarr.api_key', 'Sonarr API key', 'api_key')}
             {app('radarr', 'Radarr', 'Movie files and editions, as timeline sources.', 'library.radarr.url', 'http://radarr:7878',
               'library.radarr.api_key', 'Radarr API key', 'api_key')}
+            {app('jellyfin', 'Jellyfin', 'Only to keep your categories there as collections. Films are not read from it.', 'library.jellyfin.url', 'http://jellyfin:8096',
+              'library.jellyfin.api_key', 'Jellyfin API key', 'api_key')}
             <SettingsCard>
               <p className="msk-hint" style={{ margin: '10px 0 0' }}>Media folders, plain mode (no Sonarr needed): one subfolder per series. Movies: one subfolder per movie; &apos;{'{tmdb-123}'}&apos; in the name sets the id.</p>
               <PathField id="set-library.folder.path" label="Series folder" placeholder="/media"

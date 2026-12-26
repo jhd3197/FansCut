@@ -1,0 +1,216 @@
+"""Virtual movies: several films as one, played from their own files.
+
+`/virtual/drive/` is a plain folder listing with the movies in it, so `rclone mount` can
+show it as a drive for Plex, and players that open links can use a movie's address."""
+
+from __future__ import annotations
+
+import html
+import re
+import uuid
+from collections.abc import Callable, Iterator
+from email.utils import formatdate
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from marcarr.common.errors import NotFoundError
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from ..virtual import drawings
+from . import MAX_COVER, CoreDep, body_of, save_body
+from .library import FRAME_LIMIT
+
+router = APIRouter(prefix="/api", tags=["virtual movies"])
+RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+class NewBody(BaseModel):
+    title: str = Field(default="", max_length=200)  # empty: the collection's name
+    movies: list[str] = Field(default_factory=list, max_length=50)  # keys, in playing order
+    collection: str = Field(default="", max_length=300)  # or a whole collection, by id
+    intermission: bool = True
+
+
+class FilmBody(BaseModel):
+    key: str = Field(max_length=300)
+    # where its end credits start, in seconds; null = the film plays to its end
+    credits: float | None = Field(default=None, gt=0, le=86_400)
+    # another copy of it to play, by file name; "" = the one that fits best
+    file: str = Field(default="", max_length=500)
+
+
+class ChangeBody(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    films: list[FilmBody] | None = Field(default=None, max_length=50)
+    credits_seconds: int | None = Field(default=None, ge=0, le=600)
+    intermission: bool | None = None
+    style: str | None = Field(default=None, max_length=40)  # which one: "plain" or a scene
+    intermission_seconds: int | None = Field(default=None, ge=3, le=120)  # of the plain one
+    cover: str | None = Field(default=None, max_length=300)  # a style, "film:<key>" or "own"
+
+
+@router.get("/virtual")
+def list_virtual(core: CoreDep) -> dict[str, Any]:
+    return {"virtual": core.virtual.rows()}
+
+
+@router.post("/virtual", status_code=201)
+def create_virtual(core: CoreDep, body: NewBody) -> dict[str, Any]:
+    """Join films (or a whole collection) into one movie; prepares it in the background."""
+    return core.virtual.create(body.title, body.movies, body.collection, body.intermission)
+
+
+@router.get("/virtual/sets")
+def list_sets(core: CoreDep) -> dict[str, Any]:
+    """The film series in the library, and which can be joined."""
+    return core.virtual_sets.view()
+
+
+@router.post("/virtual/sets/look", status_code=202)
+def look_for_sets(core: CoreDep) -> dict[str, Any]:
+    """Check the sets' files in the background; only new and changed ones take time."""
+    return core.virtual_sets.submit()
+
+
+@router.get("/virtual/intermissions")
+def list_intermissions() -> dict[str, Any]:
+    """The scenes that can play between two films. They are drawn in the browser, once for
+    each film that comes next."""
+    return {"styles": drawings.styles(), "seconds": round(drawings.SECONDS),
+            "frames": drawings.FRAMES, "fps": 24000 / 1001,
+            "width": drawings.WIDTH, "height": drawings.HEIGHT}
+
+
+@router.put("/virtual/intermissions/{style}")
+async def keep_intermission(core: CoreDep, request: Request, style: str,
+                            title: str = Query(min_length=1, max_length=300)) -> dict[str, bool]:
+    """Keep a drawn scene: the body is its pictures as JPEGs, one after the other."""
+    drawings.known(style)
+    folder = core.virtual.drawings.folder
+    folder.mkdir(parents=True, exist_ok=True)
+    frames = folder / f"{uuid.uuid4().hex}.frames"
+    try:
+        await save_body(request, frames, drawings.MOST)
+        await run_in_threadpool(core.virtual.drawings.keep, style, title, frames)
+    finally:
+        frames.unlink(missing_ok=True)
+    return {"ok": True}
+
+
+def _listing(names: list[str]) -> HTMLResponse:
+    links = "".join(f'<a href="{quote(n)}">{html.escape(n)}</a><br>\n' for n in names)
+    return HTMLResponse(f"<!doctype html><title>FansCut</title>\n{links}",
+                        headers={"Cache-Control": "no-cache"})
+
+
+def _span(header: str, size: int) -> tuple[int, int] | None:
+    """[first, last] byte asked for; None = the whole file. Raises ValueError when it is
+    outside the file."""
+    m = RANGE.match(header.strip())
+    if not m or not (m[1] or m[2]):
+        return None  # no range, or one we don't do (several at once): send everything
+    first = int(m[1]) if m[1] else max(0, size - int(m[2]))
+    last = min(int(m[2]), size - 1) if m[1] and m[2] else size - 1
+    if first > last:
+        raise ValueError("range")
+    return first, last
+
+
+@router.head("/virtual/drive/{path:path}", response_model=None, include_in_schema=False)
+@router.get("/virtual/drive/{path:path}", response_model=None)
+def drive(core: CoreDep, request: Request, path: str) -> Response:
+    """The folder listing, a movie's folder, or the movie itself (with byte ranges)."""
+    folder, _, name = path.partition("/")
+    if not folder:
+        return _listing([f"{n}/" for n in core.virtual.folders()])
+    if not name:
+        if folder not in core.virtual.folders():
+            raise NotFoundError(f"no virtual movie called {folder!r}")
+        return _listing([f"{folder}.mkv", *(n for n in ("poster.jpg", "fanart.jpg")
+                                            if core.virtual.drive_file(folder, n))])
+    if name == f"{folder}.mkv":
+        layout, etag, modified = core.virtual.open(folder)
+        return _send(request, layout.size, layout.read, "video/x-matroska",
+                     {"ETag": etag, "Last-Modified": modified})
+    picture = core.virtual.drive_file(folder, name)
+    if picture is None:
+        raise NotFoundError(f"no file called {name!r}")
+    data = picture.read_bytes()
+    return _send(request, len(data), lambda at, n: iter([data[at:at + n]]), "image/jpeg", {
+        "ETag": f'"{picture.stem}"',
+        "Last-Modified": formatdate(picture.stat().st_mtime, usegmt=True)})
+
+
+def _send(request: Request, size: int, read: Callable[[int, int], Iterator[bytes]], kind: str,
+          about: dict[str, str]) -> Response:
+    """A file, or the part of it that was asked for."""
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache", **about}
+    try:
+        span = _span(request.headers.get("range", ""), size)
+    except ValueError:
+        return Response(status_code=416, headers=headers | {"Content-Range": f"bytes */{size}"})
+    first, last = span or (0, size - 1)
+    headers["Content-Length"] = str(last - first + 1)
+    if span:
+        headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+    status = 206 if span else 200
+    if request.method == "HEAD":
+        return Response(status_code=status, headers=headers, media_type=kind)
+    return StreamingResponse(read(first, last - first + 1), status_code=status, headers=headers,
+                             media_type=kind)
+
+
+@router.get("/virtual/{vid}")
+def get_virtual(core: CoreDep, vid: str) -> dict[str, Any]:
+    """Its films and settings, whether it can play, and why not if it can't."""
+    return core.virtual.view(vid)
+
+
+@router.get("/virtual/{vid}/cover")
+def virtual_cover(core: CoreDep, vid: str, style: str = Query(default="", max_length=300)
+                  ) -> FileResponse:
+    """Its cover, or what it would look like in another style."""
+    path = core.virtual.cover(vid, style)
+    assert path is not None  # posters always have a stand-in
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.put("/virtual/{vid}/cover")
+async def use_virtual_cover(core: CoreDep, request: Request, vid: str) -> dict[str, Any]:
+    """Use a picture as its cover: the body is a JPEG, PNG or WebP."""
+    return await run_in_threadpool(core.virtual.use_cover, vid, await body_of(request, MAX_COVER))
+
+
+@router.get("/virtual/{vid}/undrawn")
+def undrawn_intermissions(core: CoreDep, vid: str,
+                          style: str = Query(default="", max_length=40)) -> dict[str, Any]:
+    """The films whose intermission in this style has not been drawn yet."""
+    return {"titles": core.virtual.undrawn(vid, style)}
+
+
+@router.get("/virtual/{vid}/films/{n}/frame", dependencies=FRAME_LIMIT)
+def virtual_frame(core: CoreDep, vid: str, n: int, t: float = Query(ge=0)) -> FileResponse:
+    """A still of its film `n` (0 = the first), from the copy that plays."""
+    return FileResponse(core.virtual.frame(vid, n, t), media_type="image/jpeg")
+
+
+@router.put("/virtual/{vid}")
+def change_virtual(core: CoreDep, vid: str, body: ChangeBody) -> dict[str, Any]:
+    """Change what is sent; it is prepared again in the background."""
+    return core.virtual.update(vid, body.model_dump(exclude_unset=True))
+
+
+@router.post("/virtual/{vid}/prepare", status_code=202)
+def prepare_virtual(core: CoreDep, vid: str) -> dict[str, Any]:
+    """Look at the films again (one was replaced, or the last try failed)."""
+    return core.virtual.submit(vid)
+
+
+@router.delete("/virtual/{vid}")
+def delete_virtual(core: CoreDep, vid: str) -> dict[str, bool]:
+    """Forget the virtual movie. The films are not touched."""
+    core.virtual.delete(vid)
+    return {"ok": True}

@@ -28,6 +28,16 @@ for (const [season, file] of EPISODES) {
   mkdirSync(dir, { recursive: true });
   copyFileSync(clip, join(dir, file));
 }
+// Films for virtual movies: two that fit together and one with a larger picture. The ids are
+// a real series', so the series finder has something to find.
+const movies = join(E2E_ROOT, 'movies');
+for (const [name, size, tone] of [['Tide Pool (2001) {tmdb-862}', '160x120', 300], ['Tide Pool Two (2003) {tmdb-863}', '160x120', 500],
+  ['Tide Pool Three (2005) {tmdb-10193}', '320x240', 700]]) {
+  mkdirSync(join(movies, name), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=12`,
+    '-f', 'lavfi', '-i', `sine=frequency=${tone}:sample_rate=48000`, '-t', '75', '-c:v', 'libx264', '-preset', 'ultrafast',
+    '-g', '12', '-c:a', 'ac3', join(movies, name, 'film.mkv')]);
+}
 mkdirSync(join(E2E_ROOT, 'data'), { recursive: true });
 mkdirSync(join(E2E_ROOT, 'output'), { recursive: true });
 
@@ -35,7 +45,7 @@ mkdirSync(join(E2E_ROOT, 'output'), { recursive: true });
 const config = {
   server: { host: '127.0.0.1', port: E2E_PORT, auth: 'none' },
   paths: { data_dir: join(E2E_ROOT, 'data'), output_dir: join(E2E_ROOT, 'output') },
-  library: { folder: { path: media } },
+  library: { folder: { path: media }, movies: { path: movies } },
   marcarr: { url: '' },
   // no internet during the run: catalogues from cache only, no filler fetches
   catalogues: { offline: true },
@@ -43,7 +53,7 @@ const config = {
   // nothing scheduled in the background while the specs click around
   schedule: {
     prune: '', sweep_renders: '', library_refresh: '', fillers_refresh: '',
-    cut_updates: '', library_check: '',
+    cut_updates: '', library_check: '', categories: '',
   },
 };
 writeFileSync(E2E_CONFIG, `${JSON.stringify(config, null, 2)}\n`);

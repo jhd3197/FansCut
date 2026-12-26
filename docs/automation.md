@@ -43,6 +43,7 @@ tasks"; each can be run now, stopped or given a new cron there, or through
 | `fillers_refresh` | `0 6 * * 1` | downloads the latest AniFiller data |
 | `cut_updates` | `0 7 * * *` | looks for updates to installed community cuts |
 | `library_check` | `0 3 * * 0` | checks the whole library for problems (the Health page) |
+| `categories` | `30 5 * * *` | updates the [categories](categories.md) you keep in Plex and Jellyfin |
 
 ## Notifications
 

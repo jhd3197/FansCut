@@ -22,6 +22,7 @@ from .core import Core
 from .routes import (
     auth,
     browse,
+    categories,
     cut,
     fillers,
     jobs,
@@ -32,6 +33,7 @@ from .routes import (
     suggestions,
     system,
     timeline,
+    virtual,
     webhooks,
 )
 from .schema import Database
@@ -211,7 +213,8 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
 
     for r in (auth.router, system.router, library.router, cut.router, jobs.router, fillers.router,
               renders.router, webhooks.router, timeline.router, suggestions.router,
-              browse.router, plex.router, scenes.router):
+              browse.router, plex.router, scenes.router, virtual.router,
+              categories.router):
         app.include_router(r)
 
     ui = ui_dir()
