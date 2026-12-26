@@ -396,7 +396,8 @@ def test_a_decoder_goes_on_from_one_film_to_the_next(tmp_path):
     parts = [fit_part(p, f) for p, f in zip(paths, r.fits, strict=True)]
     assert len({hidden(p.head.video) for p in parts}) == 1
     out = write(mkv.Layout(alike(parts)), tmp_path / "joined.mkv")
-    assert restarts(out) == 0 and restarts(write(mkv.Layout(parts), tmp_path / "before.mkv")) > 0
+    before = write(mkv.Layout(parts), tmp_path / "before.mkv")
+    assert restarts(out) == 0 and restarts(before) > 0
     assert probe(CFG, str(out))["video"]["height"] == 118
     assert frames(out) == [x for p in paths for x in cropped(p, "158:118:0:0")]
     assert alike(parts[:1]) == parts[:1]
