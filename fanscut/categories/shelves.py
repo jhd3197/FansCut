@@ -6,13 +6,14 @@ that is decided there.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from marcarr.common.clients import PlexClient
 from marcarr.common.errors import ClientError
+
+from ..library.paths import tail
 
 if TYPE_CHECKING:
     from ..core import Core
@@ -21,11 +22,6 @@ if TYPE_CHECKING:
 LABEL = "FansCut"  # on every Plex collection FansCut makes
 MANY = 100  # the most items to name in one call: they all go in the address
 COLLECTION = 18  # Plex's number for one
-
-
-def tail(path: str) -> str:
-    """A file by its folder and name: what stays the same between two computers."""
-    return "/".join(re.split(r"[\\/]+", path)[-2:]).lower()
 
 
 def _parts(items: list[str]) -> Iterable[list[str]]:

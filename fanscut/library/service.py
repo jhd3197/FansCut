@@ -17,12 +17,11 @@ from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
 from marcarr.common.errors import ClientError, NotFoundError
 
 from ..cache import SourceCache
-from ..categories.shelves import tail
 from ..config import Config
 from ..jellyfin import JellyfinClient
 from ..models import Episode, Movie, Series
 from . import scan
-from .paths import map_path
+from .paths import map_path, tail
 
 # Seconds a listing is fresh. Older ones are still served while a background
 # refresh runs (see cache.SourceCache), so these only bound how stale a page can be.

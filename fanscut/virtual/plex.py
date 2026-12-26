@@ -19,7 +19,8 @@ from urllib.parse import urlsplit
 from marcarr.common.clients import PlexClient
 from marcarr.common.errors import AppError, ClientError
 
-from ..categories.shelves import send_poster, tail
+from ..categories.shelves import send_poster
+from ..library.paths import tail
 from .drive import WINDOWS, Drive
 
 if TYPE_CHECKING:
