@@ -19,6 +19,7 @@ from marcarr.common.errors import AppError, ClientError
 from pydantic import BaseModel
 
 from .. import __version__, config, doctor, logs
+from ..jellyfin import JellyfinClient
 from ..security import rate_limit
 from . import CoreDep
 
@@ -180,6 +181,10 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
             ident = PlexClient(url(body.url, lib.plex.url), token,
                                timeout=TEST_TIMEOUT).identity()
             return {"ok": True, "message": f"Plex {ident.get('version', '')}".strip()}
+        if service == "jellyfin":
+            key = _secret_for(body.url, lib.jellyfin.url, body.api_key, lib.jellyfin.api_key)
+            st = JellyfinClient(url(body.url, lib.jellyfin.url), key, timeout=TEST_TIMEOUT).info()
+            return {"ok": True, "message": f"Jellyfin {st.get('Version', '')}".strip()}
         if service == "marcarr":
             m = core.cfg.marcarr
             key = _secret_for(body.url, m.url, body.api_key, m.api_key)

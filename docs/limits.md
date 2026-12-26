@@ -8,6 +8,11 @@
 - Stream copy needs all files to match (codec, size, frame rate, audio format);
   otherwise FansCut re-encodes, which is slower. Cuts happen between
   episodes, so mixed sources mean a re-encode.
+- Virtual movies join MKV films only, with the same picture size (black bars
+  aside) and audio format (see
+  [Virtual movies](virtual-movies.md#what-fits-together)).
+- [Categories](categories.md) find a film by its TMDB id, so films that Plex or
+  Jellyfin has not matched are left out.
 - No accounts. Set `server.auth: api_key` to make every API call (and the UI)
   ask for the API key; `server.viewer_key` adds a read-only key. Don't expose
   it to the internet without a reverse proxy in front. See

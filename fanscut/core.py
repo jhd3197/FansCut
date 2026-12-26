@@ -107,10 +107,21 @@ class Core:
         self.session = session or requests.Session()
         self.jobs = schema.job_store(db)
         self.renders = RenderStore(db)
+        from .virtual.finder import SetFinder
+        from .virtual.service import VirtualService
+
+        self.virtual = VirtualService(self)
+        self.virtual_sets = SetFinder(self)
+        from .categories.service import Categories
+
+        self.categories = Categories(self)
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
-                    "find_similar": self._job_find_similar}
+                    "find_similar": self._job_find_similar,
+                    "virtual_prepare": self.virtual.prepare,
+                    "virtual_find": self.virtual_sets.look,
+                    "categories_sync": self.categories.sync}
         from .scenes.service import SceneService
 
         self.scenes = SceneService(self)
@@ -132,6 +143,8 @@ class Core:
                                 lambda _c: self.refresh_fillers()),
             "cut_updates": ("Look for updates to installed community cuts",
                             lambda _c: self.cut_updates()),
+            "categories": ("Bring the categories kept in Plex and Jellyfin up to date",
+                           lambda _c: self.categories.nightly()),
             "library_check": ("Check the whole library for problems (Health page)",
                               lambda _c: self.library_check()),
         }, lambda: self.cfg.schedule.model_dump())
@@ -162,6 +175,7 @@ class Core:
             set_secrets(cfg.secret_values())  # the job queue scrubs them from failure messages
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
+            library.not_series = self.categories.in_plex
             art.CACHE_REMOTE = cfg.art.cache_remote
             store = ArtStore(library, cfg.data_dir / "art",
                              max_bytes=max(16, cfg.art.cache_mb) * 1024 * 1024,

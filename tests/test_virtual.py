@@ -1,0 +1,346 @@
+"""Virtual movies: MKVs joined without a copy, checked frame by frame with ffmpeg."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from fanscut.config import FFmpegCfg
+from fanscut.render.ffmpeg import probe
+from fanscut.virtual import cards, mkv
+from fanscut.virtual.check import Film, aac, check, language
+from fanscut.virtual.fit import Fit, picture_area
+from fanscut.virtual.fit import part as fitted_part
+from tests.conftest import needs_ffmpeg
+
+CFG = FFmpegCfg()
+X264 = ["-c:v", "libx264", "-preset", "ultrafast"]
+X265 = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error"]
+
+
+def film(path: Path, *, seconds: float = 8, tone: int = 440, video=(*X264, "-bf", "2"),
+         audio=("ac3", "ac3"), size="160x120", pix="yuv420p", rate="24000/1001",
+         langs=("eng", "spa"), channels="2", subs=True, extra=()) -> Path:
+    """A little film: moving test picture, one tone per audio track, SRT, a keyframe a second."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    srt = path.with_suffix(".srt")
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nhello\n", encoding="utf-8")
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+           f"testsrc2=size={size}:rate={rate}:duration={seconds}"]
+    for i in range(len(audio)):
+        cmd += ["-f", "lavfi", "-i",
+                f"sine=frequency={tone + 200 * i}:sample_rate=48000:duration={seconds}"]
+    cmd += ["-i", str(srt), "-map", "0:v"]
+    for i, codec in enumerate(audio):
+        cmd += ["-map", f"{i + 1}:a", f"-c:a:{i}", codec, f"-metadata:s:a:{i}",
+                f"language={langs[i]}"]
+    if subs:
+        cmd += ["-map", f"{len(audio) + 1}:s", "-c:s", "srt"]
+    cmd += [*video, "-g", "24", "-pix_fmt", pix, "-ac", channels, "-strict", "-2",
+            "-cluster_time_limit", "1000", *extra, str(path)]
+    subprocess.run(cmd, check=True)
+    return path
+
+
+def part(path: Path, stop: float | None = None, chapter: str = "") -> mkv.Part:
+    head = mkv.read_head(str(path))
+    return mkv.Part(head, mkv.read_index(head), stop, chapter)
+
+
+def write(layout: mkv.Layout, out: Path) -> Path:
+    out.write_bytes(b"".join(layout.read(0, layout.size)))
+    assert out.stat().st_size == layout.size
+    return out
+
+
+def frames(path: Path, stream="0:v", *before: str) -> list[str]:
+    """One hash per decoded frame, and proof that ffmpeg had nothing to complain about."""
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "warning", *before, "-i", str(path),
+                        "-map", stream, "-fps_mode", "passthrough", "-f", "framemd5", "-"]
+                       if stream == "0:v" else
+                       ["ffmpeg", "-nostdin", "-v", "warning", *before, "-i", str(path),
+                        "-map", stream, "-f", "framemd5", "-"],
+                       capture_output=True, text=True, check=True)
+    assert not [x for x in r.stderr.splitlines() if x.strip()], r.stderr
+    return [x.split(",")[-1].strip() for x in r.stdout.splitlines() if x and x[0] != "#"]
+
+
+def packets(path: Path, stream: str) -> list[str]:
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", stream,
+                        "-c", "copy", "-f", "framemd5", "-"],
+                       capture_output=True, text=True, check=True)
+    return [x.split(",")[-1].strip() for x in r.stdout.splitlines() if x and x[0] != "#"]
+
+
+def area(f: Film):
+    return picture_area("ffmpeg", f.head)
+
+
+def fit_part(path: Path, fit: Fit, stop: float | None = None, chapter: str = "") -> mkv.Part:
+    head = mkv.read_head(str(path))
+    index = mkv.read_index(head)
+    blocks = {n: mkv.Blocks.load(b.dump()) for n, b in
+              mkv.read_blocks(head, index, fit.scan).items()}
+    return fitted_part(head, index, fit, blocks, stop, chapter)
+
+
+def as_film(path: Path, title="A film") -> Film:
+    return Film(title, mkv.read_head(str(path)), probe(CFG, str(path)))
+
+
+# -- the joined file -----------------------------------------------------------------
+@needs_ffmpeg
+@pytest.mark.parametrize("a, b, pix, audio, channels", [
+    # different encoder settings: each film needs its own parameter sets
+    ((*X264, "-bf", "2"), (*X264, "-coder", "0", "-refs", "3"), "yuv420p", "ac3", "6"),
+    ((*X264, "-bf", "2"), (*X264, "-x264-params", "aud=1"), "yuv420p10le", "eac3", "2"),
+    ((*X265,), (*X265[:-1], "log-level=error:ctu=32:aud=1"), "yuv420p10le", "aac", "2"),
+    ((*X264,), (*X264, "-refs", "4"), "yuv420p", "dca", "6"),
+    ((*X264,), (*X264, "-refs", "4"), "yuv420p", "libmp3lame", "2"),
+], ids=["h264-ac3", "h264-10bit-eac3", "hevc-aac", "h264-dts", "h264-mp3"])
+def test_joined_film_is_frame_for_frame_the_originals(tmp_path, a, b, pix, audio, channels):
+    kw = {"pix": pix, "audio": (audio, audio), "channels": channels}
+    one = film(tmp_path / "one.mkv", video=a, **kw)
+    two = film(tmp_path / "two.mkv", video=b, tone=700, **kw)
+    films = [as_film(one), as_film(two)]
+    report = check(films, True)
+    assert report.problems == []
+    card = tmp_path / "card.mkv"
+    cards.make(CFG, card, "The Second Film", 3, [f.head for f in films], films[0].info)
+    layout = mkv.Layout([part(one, 5000, "One"), part(card), part(two, None, "Two")], "Both")
+    out = write(layout, tmp_path / "joined.mkv")
+
+    got, first, second = frames(out), frames(one), frames(two)
+    middle = frames(card)
+    n = len(got) - len(middle) - len(second)
+    assert len(middle) == 72 and len(second) == 192
+    assert 5 * 23 <= n < 7 * 24  # it stops at the first cluster past 5 s
+    # frames right at a cut mid-GOP can lack a reference that comes later; there are none here
+    assert got[:n] == first[:n]
+    assert got[n:n + len(middle)] == middle
+    assert got[n + len(middle):] == second
+    for stream in ("0:a:0", "0:a:1"):
+        whole = packets(out, stream)
+        last = packets(two, stream)
+        assert whole[-len(last):] == last
+        frames(out, stream)  # decodes across both joins without a complaint
+
+    info = probe(CFG, str(out))
+    assert info["duration"] == pytest.approx(layout.duration / 1000)
+    assert [t["language"] for t in info["audio_tracks"]] == ["eng", "spa"]
+    assert len(info["subtitle_tracks"]) == 1
+    # seeking into the second film starts from its own keyframe
+    at = layout.starts[2] / 1000 + 4
+    assert frames(out, "0:v", "-ss", f"{at:.3f}")[-24:] == second[-24:]
+
+
+@needs_ffmpeg
+def test_any_byte_range_matches_the_whole(tmp_path):
+    one, two = film(tmp_path / "one.mkv"), film(tmp_path / "two.mkv", video=(*X264, "-refs", "4"))
+    layout = mkv.Layout([part(one, 4000, "One"), part(two, None, "Two")])
+    whole = b"".join(layout.read(0, layout.size))
+    cuts = [0, 1, len(layout.pieces[0]) - 3, layout.offsets[5] - 2, layout.offsets[9],
+            layout.size // 2, layout.size - 5]
+    for a in cuts:
+        for n in (1, 7, 5000, 200_000):
+            assert b"".join(layout.read(a, n)) == whole[a:a + n]
+    assert b"".join(layout.read(layout.size, 10)) == b""
+    # what is made up is small: the films' own bytes are read from the films
+    assert layout.generated < 0.2 * layout.size
+
+
+@needs_ffmpeg
+def test_chapters_name_the_films_and_index_survives_storage(tmp_path):
+    one, two = film(tmp_path / "one.mkv"), film(tmp_path / "two.mkv", tone=700)
+    p = part(one, 4000, "First, 1999")
+    again = mkv.Index.load(p.index.dump())
+    assert again == p.index
+    layout = mkv.Layout([p, part(two, None, "Second")])
+    out = write(layout, tmp_path / "joined.mkv")
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-of", "csv", str(out)],
+                       capture_output=True, text=True, check=True).stdout
+    assert "First, 1999" in r and "Second" in r
+    assert f"{layout.starts[1]}000000" in r
+
+
+@needs_ffmpeg
+def test_a_film_that_shrank_stops_the_read(tmp_path):
+    one = film(tmp_path / "one.mkv")
+    layout = mkv.Layout([part(one)])
+    one.write_bytes(one.read_bytes()[:5000])
+    with pytest.raises(OSError, match="shorter"):
+        list(layout.read(0, layout.size))
+
+
+@needs_ffmpeg
+def test_files_that_cannot_be_read_say_why(tmp_path):
+    mp4 = tmp_path / "film.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "testsrc2=size=64x48:duration=1", *X264, str(mp4)], check=True)
+    assert not mkv.is_mkv(str(mp4))
+    with pytest.raises(mkv.MkvError, match="not an MKV"):
+        mkv.read_head(str(mp4))
+    # written to a pipe: no sizes and no seek index, like a live recording
+    live = tmp_path / "live.mkv"
+    live.write_bytes(subprocess.run(["ffmpeg", "-v", "error", "-i", str(mp4), "-c", "copy",
+                                     "-f", "matroska", "-"], capture_output=True, check=True).stdout)
+    with pytest.raises(mkv.MkvError, match="mkvmerge"):
+        mkv.read_index(mkv.read_head(str(live)))
+    # an unfinished download
+    cut = film(tmp_path / "cut.mkv")
+    cut.write_bytes(cut.read_bytes()[:-60_000])
+    with pytest.raises(mkv.MkvError):
+        mkv.read_index(mkv.read_head(str(cut)))
+    junk = tmp_path / "junk.mkv"
+    junk.write_bytes(b"\x1A\x45\xDF\xA3" + b"\0" * 50)
+    with pytest.raises(mkv.MkvError, match="damaged"):
+        mkv.read_head(str(junk))
+
+
+# -- what can be joined ----------------------------------------------------------------
+@needs_ffmpeg
+def test_the_odd_film_out_is_named(tmp_path):
+    a, b = film(tmp_path / "a.mkv"), film(tmp_path / "b.mkv")
+    big = film(tmp_path / "big.mkv", size="320x240")
+    r = check([as_film(big), as_film(a), as_film(b)], True)
+    assert r.problems == [{"film": 0, "text": "it has a 320x240 picture; "
+                                              "the others have a 160x120 picture"}]
+    other = film(tmp_path / "aac.mkv", audio=("aac", "ac3"))
+    r = check([as_film(a), as_film(b), as_film(other)], True)
+    assert r.problems == [{"film": 2, "text": "track 2 is AAC stereo audio; "
+                                              "in the others it is AC3 stereo audio"}]
+    hevc = film(tmp_path / "hevc.mkv", video=X265)
+    r = check([as_film(a), as_film(b), as_film(hevc)], False)
+    assert [p["film"] for p in r.problems] == [2] and "HEVC" in r.problems[0]["text"]
+
+
+@needs_ffmpeg
+def test_language_changes_and_missing_tracks_are_warnings(tmp_path):
+    a = film(tmp_path / "a.mkv", subs=False)
+    b = film(tmp_path / "b.mkv", langs=("eng", "fre"), subs=False)
+    c = film(tmp_path / "c.mkv", audio=("ac3",), subs=False)
+    r = check([as_film(a, "A"), as_film(b, "B"), as_film(c, "C")], True)
+    assert r.problems == []
+    assert r.warnings == []  # an extra language in one film is not missing from the others
+    assert r.fits[1].moves == {3: 4}  # French does not turn up on the Spanish track
+    r = check([as_film(a, "A"), as_film(a, "A again"), as_film(b, "B"), as_film(c, "C")], True)
+    assert r.warnings == ["B has no Spanish audio: its English audio plays on the Spanish track.",
+                          "C has no Spanish audio: its English audio plays on the Spanish track."]
+    d = film(tmp_path / "d.mkv", audio=("ac3", "eac3"), subs=False)
+    r = check([as_film(a, "A"), as_film(a, "A again"), as_film(d, "D")], False)
+    assert r.warnings == ["D has its Spanish audio as E-AC3 stereo audio, on a track of its own: "
+                          "switch to that one when it starts."]
+
+
+# -- making a film fit ------------------------------------------------------------------
+@needs_ffmpeg
+@pytest.mark.parametrize("codec, pix, extra", [
+    (X264, "yuv420p", ()),
+    (X264, "yuv420p", ("-bsf:v", "dump_extra=freq=keyframe")),  # sizes repeated in the stream
+    (X264, "yuv420p10le", ("-flags", "+ildct+ilme")),  # fields: the cut goes in steps of 4
+    (X265, "yuv420p", ()),
+    (X265, "yuv420p10le", ("-bsf:v", "dump_extra=freq=keyframe")),
+], ids=["h264", "h264-in-band", "h264-interlaced", "hevc", "hevc-in-band"])
+def test_black_bars_are_hidden_without_touching_the_picture(tmp_path, codec, pix, extra):
+    wide = film(tmp_path / "wide.mkv", pix=pix, video=codec, extra=extra[-2:]
+                if extra[:1] == ("-flags",) else ())
+    boxed = film(tmp_path / "boxed.mkv", pix=pix, tone=700, video=codec,
+                 extra=("-vf", "pad=160:184:0:32:black", *extra))
+    films = [as_film(boxed, "Boxed"), as_film(wide, "Wide"), as_film(wide, "Wide 2")]
+    r = check(films, False, area)
+    assert r.problems == [] and r.fits[0].trim == (0, 0, 32, 32)
+    assert r.notes == [{"film": 0, "text": "Its black bars are hidden, so its picture is "
+                                           "160x120 like the others."}]
+    out = write(mkv.Layout([fit_part(boxed, r.fits[0]), part(wide)]), tmp_path / "joined.mkv")
+    video = probe(CFG, str(out))["video"]
+    assert (video["width"], video["height"]) == (160, 120)
+    cropped = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(boxed), "-map", "0:v", "-vf", "crop=160:120:0:32",
+         "-fps_mode", "passthrough", "-f", "framemd5", "-"], capture_output=True, text=True,
+        check=True).stdout
+    want = [x.split(",")[-1].strip() for x in cropped.splitlines() if x[0] != "#"]
+    assert frames(out) == want + frames(wide)
+
+
+@needs_ffmpeg
+def test_a_picture_is_never_cut_to_make_sizes_equal(tmp_path):
+    small = film(tmp_path / "small.mkv", subs=False)
+    full = film(tmp_path / "full.mkv", size="160x160", subs=False)
+    r = check([as_film(full, "Full"), as_film(small), as_film(small)], False, area)
+    assert [p["film"] for p in r.problems] == [0] and "160x160 picture" in r.problems[0]["text"]
+    # a sliver is fine, and said
+    near = film(tmp_path / "near.mkv", size="160x122", subs=False)
+    r = check([as_film(near, "Near"), as_film(small), as_film(small)], False, area)
+    assert r.problems == [] and "thin edge" in r.notes[0]["text"]
+
+
+@needs_ffmpeg
+def test_tracks_move_to_where_the_other_films_have_them(tmp_path):
+    usual = film(tmp_path / "usual.mkv")  # English 2, Spanish 3, subtitles 4
+    swapped = film(tmp_path / "swapped.mkv", tone=900, langs=("spa", "en"))
+    only = film(tmp_path / "only.mkv", tone=1300, audio=("ac3",), langs=("eng",))  # subs on 3
+    r = check([as_film(only, "Only"), as_film(usual), as_film(swapped), as_film(usual)], True)
+    assert r.problems == [] and [f.moves for f in r.fits] == [{3: 4}, {}, {2: 3, 3: 2}, {}]
+    assert r.warnings == ["Only has no Spanish audio: its English audio plays on the Spanish track."]
+    assert r.fits[0].echoes == {3: 2}
+    layout = mkv.Layout([fit_part(only, r.fits[0]), part(usual), fit_part(swapped, r.fits[2])])
+    out = write(layout, tmp_path / "joined.mkv")
+    info = probe(CFG, str(out))
+    assert [t["language"] for t in info["audio_tracks"]] == ["eng", "spa"]
+    first, second, third = packets(only, "0:a:0"), packets(usual, "0:a:0"), packets(swapped,
+                                                                                    "0:a:1")
+    assert packets(out, "0:a:0") == first + second + third
+    assert packets(out, "0:a:1") == first + packets(usual, "0:a:1") + packets(swapped, "0:a:0")
+    frames(out, "0:a:1")
+    assert len(packets(out, "0:s:0")) == 3
+    assert frames(out) == frames(only) + frames(usual) + frames(swapped)
+    whole = out.read_bytes()  # a range that starts or ends inside a moved block is right too
+    echo = next(i for i, x in enumerate(layout.pieces) if isinstance(x, mkv.Echo))
+    for a in (*range(layout.offsets[4], layout.offsets[4] + 3000, 37),
+              *range(layout.offsets[echo] - 60, layout.offsets[echo + 1] + 60, 1009)):
+        assert b"".join(layout.read(a, 41)) == whole[a:a + 41]
+
+
+def test_languages_are_compared_whatever_their_spelling():
+    codes = ["en", "eng", "en-GB", "fre", "fr", "es-419", "spa"]
+    tracks = [mkv.Track(1, 2, "A_AC3", b"", b"", c, 2, 48000, b"") for c in codes]
+    assert [language(t) for t in tracks] == ["eng", "eng", "eng", "fra", "fra", "spa", "spa"]
+
+
+@needs_ffmpeg
+def test_intermission_needs_audio_it_can_imitate(tmp_path):
+    a = film(tmp_path / "a.mkv", audio=("flac",), langs=("eng",))
+    films = [as_film(a), as_film(a)]
+    assert check(films, False).problems == []
+    r = check(films, True)
+    assert r.problems[0]["film"] is None and "FLAC stereo audio" in r.problems[0]["text"]
+
+
+def test_aac_configs_are_read():
+    assert aac(bytes.fromhex("1190")) == (2, 3, 2, False)  # LC, 48 kHz, stereo
+    assert aac(bytes.fromhex("119056E500")) == (2, 3, 2, False)  # the same, said longer
+    assert aac(bytes.fromhex("131056E59D4880"))[3] is True  # HE-AAC
+
+
+@needs_ffmpeg
+def test_intermission_takes_the_films_track_numbers(tmp_path):
+    """The films' audio may sit on tracks 1 and 3 with the picture on 2."""
+    a = film(tmp_path / "a.mkv", subs=False)
+    mkv.renumber(str(a), {1: 2, 2: 1, 3: 7})
+    f = as_film(a)
+    assert [(t.number, t.kind) for t in f.head.tracks] == [(2, 1), (1, 2), (7, 2)]
+    card = tmp_path / "card.mkv"
+    cards.make(CFG, card, "Next one", 2, [f.head], f.info)
+    assert sorted(t.number for t in mkv.read_head(str(card)).tracks) == [1, 2, 7]
+    layout = mkv.Layout([part(a), part(card), part(a)])
+    out = write(layout, tmp_path / "joined.mkv")
+    assert len(frames(out)) == 192 + 48 + 192
+    assert len(packets(out, "0:a:1")) > 2 * len(packets(a, "0:a:1"))
+
+
+def test_card_text_fits_and_rates_are_exact():
+    img = cards.draw(320, 136, "A Very Long Film Title That Would Never Fit On One Line " * 2, 5)
+    assert img.size == (320, 136)
+    assert img.crop((0, 0, 8, 136)).getextrema() == ((11, 11), (14, 14), (20, 20))  # margins
+    assert [cards.rate(x) for x in (23.976, 24, 25, 29.97, 59.94)] == [
+        "24000/1001", "24", "25", "30000/1001", "60000/1001"]

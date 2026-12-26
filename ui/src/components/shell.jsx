@@ -1,7 +1,7 @@
 // App-wide pieces: error boundary, top progress bar, new-version banner,
 // toasts, and the phone tab bar.
 import { Component, useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { api } from '../lib/api.js';
 import { usePoll } from '../lib/hooks.js';
 import { useBusy } from '../lib/store.js';
@@ -107,10 +107,17 @@ export function Toasts() {
   );
 }
 
-// Phones: the main sections as a bottom tab bar (the sidebar hides).
+// Phones: the sections as a bottom tab bar (the sidebar hides). It scrolls sideways, and
+// brings the section you are in into view.
 export function MobileNav({ items }) {
+  const bar = useRef(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const on = bar.current?.querySelector('.active');
+    if (on) bar.current.scrollLeft = on.offsetLeft - (bar.current.clientWidth - on.offsetWidth) / 2;
+  }, [pathname]);
   return (
-    <nav className="tabbar" aria-label="Main">
+    <nav ref={bar} className="tabbar" aria-label="Main">
       {items.map(([to, name, count]) => (
         <NavLink key={to} to={to} end={to === '/'}>
           <span>{name}</span>

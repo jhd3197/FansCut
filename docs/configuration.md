@@ -106,6 +106,9 @@ library:
     token: ""
     sections: []         # section keys or titles; empty = every show library
     movie_sections: []   # empty = every movie library
+  jellyfin:              # only to keep categories there; films are not read from it
+    url: ""              # e.g. http://jellyfin:8096
+    api_key: ""
   folder:
     path: ""             # plain mode: one subfolder per series, no Sonarr needed
   movies:
@@ -236,6 +239,7 @@ schedule:                # cron (minute hour day month weekday, local time); "" 
   fillers_refresh: "0 6 * * 1"
   cut_updates: "0 7 * * *"
   library_check: "0 3 * * 0"
+  categories: "30 5 * * *"          # collections in Plex and Jellyfin
 ```
 
 Standard 5-field cron in local time. An empty string turns a task off. The
@@ -263,14 +267,14 @@ template" push to a private GitHub repo. See
 
 ## Secrets
 
-Only five values are secret or environment-specific: the Sonarr URL and API
-key, the Plex URL and token, and the AI endpoint key. You have three ways to
-provide them:
+The addresses and keys of Sonarr, Radarr, Plex and Jellyfin, and the AI and TMDB
+keys, are secret or differ per computer. You have three ways to provide them:
 
 1. **`config.yaml`**: simplest. Keep it private; FansCut saves it with mode 0600.
 2. **Environment variables**: `FANSCUT_SONARR_URL`, `FANSCUT_SONARR_API_KEY`,
    `FANSCUT_RADARR_URL`, `FANSCUT_RADARR_API_KEY`,
-   `FANSCUT_PLEX_URL`, `FANSCUT_PLEX_TOKEN`, `FANSCUT_AI_API_KEY`,
+   `FANSCUT_PLEX_URL`, `FANSCUT_PLEX_TOKEN`,
+   `FANSCUT_JELLYFIN_URL`, `FANSCUT_JELLYFIN_API_KEY`, `FANSCUT_AI_API_KEY`,
    `FANSCUT_TMDB_API_KEY`. A non-empty
    variable beats `config.yaml`, and is never written back to it, even when you
    save on the Settings page (those fields show "set by environment"). See

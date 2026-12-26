@@ -6,6 +6,7 @@ import { useAct, useCanonical, useCrumbRoot, useFrom, usePageTitle } from '../li
 import { ArtPoster, Crumbs, KV, Poster, Section, enc } from '../components/kit.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
+import { useJoinFilms } from '../lib/useJoinFilms.js';
 import { KIND_LABEL, POSTER_KIND, STATUS_CLASS, SUGGESTION_ART, SuggestionTile, TimelineTile, suggestionMeta, suggestionStatus, suggestionTo, suggestionWhat } from './Discover.jsx';
 
 function UsesList({ s, movies }) {
@@ -64,6 +65,7 @@ export function SuggestionPage() {
   const from = useFrom();
   const navigate = useNavigate();
   const { act, busy } = useAct();
+  const { join, busy: joining } = useJoinFilms();
   const all = sugg.data?.suggestions || [];
   const [kind, ref] = [id.split(':')[0], id.slice(id.indexOf(':') + 1)];
   const s = all.find((x) => x.id === id)
@@ -86,7 +88,7 @@ export function SuggestionPage() {
 
   const title = s.name || s.title;
   const isPlaylist = s.kind === 'watch_order';
-  const installed = (cuts.data?.cuts || []).find((c) => c.title === s.title);
+  const installed = (cuts.data?.cuts || []).find((c) => c.kind !== 'virtual' && c.title === s.title);
   const [layout] = SUGGESTION_ART[s.kind] || ['single'];
   const collId = /^(?:merge|order):tmdb-(\d+)$/.exec(s.id)?.[1];
   const meta = [KIND_LABEL[s.kind] || s.kind, suggestionMeta(s), s.category, collId && `TMDB collection ${collId}`].filter(Boolean).join(' · ');
@@ -142,6 +144,10 @@ export function SuggestionPage() {
                   {busy ? 'Working…' : isPlaylist ? 'Create playlist in Plex' : 'Install this cut'}
                 </button>
               )}
+            {s.kind === 'collection_merge' && s.keys?.length > 1 && (
+              <button type="button" className="btn" disabled={joining} title="Played straight from the films, with nothing rendered or copied"
+                onClick={() => join({ title: s.name || s.title, movies: s.keys })}>Join without a new file</button>
+            )}
             {(s.url || s.repo) && <a className="btn" href={s.url || `https://github.com/${s.repo}`} target="_blank" rel="noreferrer">View on GitHub</a>}
           </div>
           {s.status === 'missing' && <span className="tiny muted">Add the missing pieces to your library, then rescan it.</span>}

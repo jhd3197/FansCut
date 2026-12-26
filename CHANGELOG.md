@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+Virtual movies play several films as one, with a short intermission between
+them and nothing rendered or copied. The new Virtual movies page finds the film
+series in your library and joins them; a collection's page can too. You pick
+where each film's credits start from its own frames; a film without a picked
+point plays in full. Covers are collages of the films' own posters. Players read
+it through a drive made with `rclone mount` (Plex) or a direct address
+(Jellyfin, VLC). MKV films with the same picture size and audio format only, for
+now. Fifty drawn intermissions name the film that comes next, and a poster
+editor with seven designs makes the cover, or upload your own. See
+`docs/virtual-movies.md`.
+
+Categories are FansCut's own film lists, 56 of them, from Magic to Studio
+Ghibli, made from Wikidata. Switch one on and it is kept as a collection in Plex
+and a box set in Jellyfin, with a poster, and updated every night. Make your own
+too. FansCut never touches a collection it did not make. See
+`docs/categories.md`.
+
 ## 0.1.6
 
 Season cuts now use the same episode numbering as the episode table. Series

@@ -268,15 +268,61 @@ def _v13() -> str:
     return "ALTER TABLE scene_tags ADD COLUMN moved_at TEXT;"
 
 
+def _v14() -> str:
+    # Virtual movies: several films served as one file, with nothing copied. `doc` is what
+    # the user chose; `built` is what "prepare" found (files, sizes, cut times, problems).
+    return """
+        CREATE TABLE virtuals (
+            id         TEXT PRIMARY KEY,
+            title      TEXT NOT NULL,
+            doc        TEXT NOT NULL,              -- films, credits, intermission (JSON)
+            built      TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE mkv_facts (                   -- slow to find out, good until the file changes
+            path  TEXT NOT NULL,
+            kind  TEXT NOT NULL,                   -- "index", "area" or "track-<number>"
+            mtime REAL NOT NULL,
+            size  INTEGER NOT NULL,
+            data  BLOB NOT NULL,
+            PRIMARY KEY (path, kind)
+        );
+        CREATE TABLE virtual_sets (                -- film series in the library, checked
+            id         TEXT PRIMARY KEY,
+            films      TEXT NOT NULL,              -- [[library key, file], ...] (JSON)
+            sig        TEXT NOT NULL,              -- of every file that could be played
+            result     TEXT NOT NULL,              -- do they fit together (JSON)
+            checked_at TEXT NOT NULL
+        );
+    """
+
+
+def _v15() -> str:
+    # Categories (Magic, Heists): `doc` is what the user changed and switched on, `remote`
+    # the collections made for it in Plex and Jellyfin, with the items put in them.
+    return """
+        CREATE TABLE categories (
+            id         TEXT PRIMARY KEY,           -- a list's id, "cuts", or a random one
+            name       TEXT NOT NULL DEFAULT '',   -- '' = the list's own
+            doc        TEXT NOT NULL DEFAULT '{}',
+            remote     TEXT NOT NULL DEFAULT '{}',
+            problems   TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        );
+    """
+
+
 MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11,
-                                       _v12, _v13]
+                                       _v12, _v13, _v14, _v15]
 
 
 
-# Two lanes, so a long render does not hold up quick work: "heavy" (renders) and
-# "light" (detection, syncs, lookups), one job at a time in each.
+# Three lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
+# (detection, syncs, lookups) and "look" (going over the whole library), one job at a time
+# in each.
 HEAVY = frozenset({"render", "timeline_render"})
-LANES: dict[str, str] = {kind: "heavy" for kind in HEAVY}
+LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look"}
 
 
 class Database(_db.Database):
@@ -310,8 +356,8 @@ def job_store(db: _db.Database) -> JobStore:
 def worker(store: JobStore, handlers: Mapping[str, Handler],
            on_finish: Finished | None = None) -> Worker:
     """One thread per lane; nothing pauses."""
-    return Worker(store, handlers, on_finish, threads={"heavy": 1, "light": 1}, pausable=(),
-                  name="fanscut-worker")
+    return Worker(store, handlers, on_finish, threads={"heavy": 1, "light": 1, "look": 1},
+                  pausable=(), name="fanscut-worker")
 
 
 __all__ = ["HEAVY", "LANES", "MIGRATIONS", "Database", "dumps", "job_store", "worker"]

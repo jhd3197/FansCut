@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ArtPoster, CutTile, Crumbs, PlainPoster, enc, hm } from '../components/kit.jsx';
-import { SuggestionTile } from './Discover.jsx';
+import { SuggestionTile, TimelineTile } from './Discover.jsx';
 import { FilmTile, ShowTile } from './Collection.jsx';
 import { movieTag } from './LibraryPage.jsx';
 import { personTo } from '../components/ScenePlayer.jsx';
@@ -74,7 +74,7 @@ function Health({ findings }) {
 
 // "This copy is the source for A, B": each a link to its cut when we know it.
 function UsedBy({ m }) {
-  const ids = new Map(m.cuts.map((c) => [c.title, c.id]));
+  const ids = new Map(m.cuts.filter((c) => c.kind !== 'virtual').map((c) => [c.title, c.id]));
   return (
     <span>
       This copy is the source for{' '}
@@ -392,7 +392,7 @@ function FilmAnalysed({ m, sugg }) {
   const castTop = [...castRows].filter((c) => c.n > 0).sort((a, b) => b.n - a.n).slice(0, 4);
   const tagTop = [...tagRows].sort((a, b) => b.n - a.n).slice(0, 4);
 
-  const installed = new Set(m.cuts.map((c) => c.title));
+  const installed = new Set(m.cuts.filter((c) => c.kind !== 'virtual').map((c) => c.title));
   const ideas = (sugg.data?.suggestions || []).filter((s) => s.keys?.includes(m.key) && !installed.has(s.title));
   const shows = [...new Map(m.collection_films.flatMap((c) => c.shows || []).map((s) => [s.key, s])).values()];
   const made = m.cuts.length + ideas.length + shows.length;
@@ -418,11 +418,11 @@ function FilmAnalysed({ m, sugg }) {
         <section className="film-section" aria-labelledby="made-h">
           <div className="film-section-head"><h2 id="made-h">Made with this film</h2><span className="mono dim">{made}</span></div>
           <div className="film-grid">
-            {m.cuts.map((c) => (
+            {m.cuts.map((c) => (c.kind === 'virtual' ? <TimelineTile key={c.id} c={c} /> : (
               <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="CUT" kind="supercut"
                 meta={[c.parts && plural(c.parts, 'part'), c.minutes != null && hm(c.minutes)].filter(Boolean).join(' · ')}
                 status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced' : 'Not synced yet'} />
-            ))}
+            )))}
             {ideas.map((s) => <SuggestionTile key={s.id} s={s} />)}
             {shows.map((s) => <ShowTile key={s.key} s={s} />)}
           </div>

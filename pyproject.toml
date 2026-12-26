@@ -57,7 +57,8 @@ Issues = "https://github.com/jhd3197/FansCut/issues"
 include = ["fanscut", "fanscut.*"]
 
 [tool.setuptools.package-data]
-fanscut = ["assets/fonts/*.ttf", "assets/fonts/OFL.txt", "ui/**/*", "templates/builtins/v1/*.json"]
+fanscut = ["assets/fonts/*.ttf", "assets/fonts/OFL.txt", "ui/**/*", "templates/builtins/v1/*.json",
+           "virtual/series.json", "virtual/intermissions.json", "categories/lists.json"]
 
 [tool.setuptools.dynamic]
 version = { attr = "fanscut.__version__" }
