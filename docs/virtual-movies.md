@@ -50,8 +50,8 @@ The first episode keeps its opening and the last its credits. An opening that
 comes after a first scene is left in, because leaving it out would skip the
 scene. Openings and credits you corrected on a season's page are used as they are.
 
-Once an episode's end and the next one's start are both saved, they are
-[joined](#how-one-leads-into-the-next) without the fade between them. Everywhere
+Once an episode's end is saved, the next one is
+[joined](#how-one-leads-into-the-next) to it without the fade between them. Everywhere
 else a player can only begin at certain pictures, so an episode can start a few
 seconds earlier than the point and stop a few seconds later. It never starts
 later or stops earlier. When a start has to be more than 6 seconds early, the

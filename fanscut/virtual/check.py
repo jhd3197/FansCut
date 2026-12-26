@@ -319,24 +319,27 @@ def _tracks(films: list[Film], out: Report) -> None:
                                 "throughout.")
 
 
-def _makeable(t: Track) -> bool:
+def makeable(t: Track) -> bool:
     """Can ffmpeg make audio that carries on where this track stops?"""
     if t.codec == "A_AAC" and (aac(t.private)[0] != 2 or aac(t.private)[3]):
         return False
     return t.channels in SILENCE.get(t.codec, ("", {}))[1] and not t.encodings
 
 
-def unmade(films: list[Film], fits: list[Fit]) -> str:
+def unmade(films: list[Film], fits: list[Fit], extras: bool = True) -> str:
     """What about these films new pictures and sound can't match, "" = nothing. A picture
-    between two films (an intermission, a join clip) is encoded to look like theirs."""
+    between two films (an intermission, a join clip) is encoded to look like theirs.
+    `extras`: audio tracks after the first count too."""
     video = films[0].info.get("video") or {}
     if (video.get("hdr") or "SDR") != "SDR":
         return "HDR"
     if video.get("pix_fmt") not in ("yuv420p", "yuv420p10le"):
         return f"{video.get('pix_fmt')} colour"
     for t in audio_tracks([fitted(f.head, fit) for f, fit in zip(films, fits, strict=True)]):
-        if not _makeable(t):
+        if not makeable(t):
             return f"{_name(t)} (track {t.number})"
+        if not extras:
+            break
     return ""
 
 

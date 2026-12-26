@@ -165,6 +165,34 @@ def test_a_fade_between_two_episodes_becomes_a_blend(client, tmp_path, colour):
     assert c.get(f"/api/virtual/{vid}/joins/2/preview").status_code == 404
 
 
+def test_an_episode_that_opens_cold_is_joined_from_its_first_picture(client):
+    """Many shows start with the story: there is no start to save."""
+    c = client.start("black", "black")
+    vid = create(c)
+    v = saved(c, vid, ("S01E01", None, 12.0, ""), ("S01E02", None, None, ""))
+    join = v["films"][1]["joined"]
+    assert v["films"][1]["joins"] == "best" and join["mode"] == "blend" and not join["why"]
+    assert join["end"] == pytest.approx(11.5, abs=.1) and join["begin"] == pytest.approx(0, abs=.6)
+    assert v["duration"] == pytest.approx(11.5 + 16, abs=.7)
+
+
+def test_an_extra_track_that_cannot_be_made_is_silent_for_the_clip(client, tmp_path):
+    """A commentary in another format is no reason to leave the fade in."""
+    c = client.start("white", "white", audio=("aac", "libopus"))
+    vid = create(c)
+    v = saved(c, vid, ("S01E01", None, 12.0, ""), ("S01E02", 4.1, None, ""))
+    assert v["films"][1]["joined"]["mode"] == "blend", v["films"][1]["joined"]
+    out = tmp_path / "joined.mkv"
+    out.write_bytes(c.get(f"/api/virtual/drive/{v['file']}").content)
+    # both tracks play again after the clip, in time with each other
+    for track, freq in ((0, 640), (1, 700)):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "18", "-t", "1", "-i", str(out),
+                              "-map", f"0:a:{track}", "-ac", "1", "-ar", "48000", "-f", "f32le",
+                              "-"], capture_output=True, check=True).stdout
+        x = np.frombuffer(raw, np.float32)
+        assert len(x) > 40_000 and tone(x) == pytest.approx(freq, abs=3)
+
+
 def test_a_cut_switches_at_the_last_clean_picture(client, tmp_path):
     c = client.start("white", "white", audio=("aac",), srt=SRT)
     vid = create(c)

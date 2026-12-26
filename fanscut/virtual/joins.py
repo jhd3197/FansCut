@@ -30,7 +30,7 @@ from .. import procs
 from ..config import FFmpegCfg
 from ..render import ffmpeg
 from . import cards, mkv, sounds
-from .check import Film, unmade
+from .check import Film, makeable, unmade
 from .fit import Fit, fitted, renumbered
 
 log = logging.getLogger("fanscut.virtual")
@@ -539,7 +539,9 @@ def _make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float, star
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="join-", dir=out.parent) as folder:
         work = Path(folder)
-        numbers = sorted({*_sources(before), *_sources(after)})
+        # an extra track FansCut can't write, such as a commentary, is silent for the clip
+        numbers = sorted(n for n, t in (_sources(after) | _sources(before)).items()
+                         if makeable(t))
         hits: list[float | None] = []
         audio = [(n, *_sound(cfg, n, a, b, stop, resume, length, fades, hits)) for n in numbers]
         cmd = [cfg.binary, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", v["pix_fmt"],
@@ -719,7 +721,7 @@ def make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float | None
             if known["mode"] == STRAIGHT or out.is_file():
                 return known
     why = ""
-    what = unmade([before.film, after.film], [before.fit, after.fit])
+    what = unmade([before.film, after.film], [before.fit, after.fit], extras=False)
     made: dict[str, Any] | None = None
     if what:
         why = f"New pictures and sound can't match {what} yet, so one just follows the other."

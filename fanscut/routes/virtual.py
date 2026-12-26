@@ -52,7 +52,7 @@ class FilmBody(BaseModel):
     # another copy of it to play, by file name; "" = the one that fits best
     file: str = Field(default="", max_length=500)
     # how it follows the one before it; "" = an intermission where the movie has them, the
-    # best join between episodes whose points are saved, or else straight on
+    # best join after an episode whose end is saved, or else straight on
     join: Literal["", "best", "blend", "cut", "straight", "intermission"] = ""
 
 

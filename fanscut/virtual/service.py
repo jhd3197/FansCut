@@ -105,13 +105,14 @@ def _is_card(part: dict[str, Any]) -> bool:
 
 def _join(doc: dict[str, Any], i: int) -> str:
     """How film `i` follows the one before it: as chosen, or by itself. A show's episodes
-    get a join clip once both their points are saved: until then nothing is left out."""
+    get a join clip once the end of the one before is saved: until then nothing is left out.
+    Many open cold, so a start is not needed."""
     f = doc["films"][i]
     if f.get("join"):
         return str(f["join"])
     if doc["intermission"]:
         return joins.CARD
-    ready = doc.get("series") and f.get("start") and doc["films"][i - 1]["credits"] is not None
+    ready = doc.get("series") and doc["films"][i - 1]["credits"] is not None
     return joins.BEST if ready else joins.STRAIGHT
 
 
