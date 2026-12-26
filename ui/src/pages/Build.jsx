@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, useLoad, usePoll } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
+import { plexStep } from '../lib/virtual.js';
 import { Crumbs, enc, hm, SRC_COLOURS } from '../components/kit.jsx';
 import { about, gb } from './CutDetail.jsx';
 import { Dialog, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
@@ -274,6 +275,7 @@ export function Build() {
   const [collection, setCollection] = useState(true);
   const [rebuild, setRebuild] = useState(null); // null = as saved
   const cuts = useApi('/cuts', { quiet: true });
+  const atPlex = useApi(settings.data?.library?.plex?.url ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
   const crumb = useCrumbRoot();
   const { act, msg, busy, clear } = useAct();
 
@@ -301,6 +303,7 @@ export function Build() {
     && (lastRender.payload.variant || '') === variant && (lastRender.payload.quality || 'best') === quality;
   const keepValue = keep ?? settings.data?.render?.keep ?? true;
   const plex = Boolean(settings.data?.library?.plex?.url);
+  const inPlex = lastRender?.result?.plex_added || plexStep(atPlex.data) === 'added';
   const plexCollection = (settings.data?.render?.plex_collection ?? 'FansCut').trim();
   const colour = {};
   Object.keys(doc.sources).forEach((s, i) => { colour[s] = SRC_COLOURS[i % SRC_COLOURS.length]; });
@@ -313,7 +316,7 @@ export function Build() {
     ['Find cut points', report ? 'done' : syncing ? 'running' : required.length ? 'todo' : 'now'],
     ['Review', !report ? 'todo' : open.length ? 'now' : 'done'],
     ['Build', rendering ? 'running' : built ? 'done' : report && !open.length ? 'now' : 'todo'],
-    ...(plex ? [['Add to Plex', built && lastRender.result.plex_added ? 'done' : 'todo']] : []),
+    ...(plex ? [['Add to Plex', built && inPlex ? 'done' : 'todo']] : []),
   ];
 
   const runSync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Matching cut points against your files');
@@ -338,7 +341,12 @@ export function Build() {
     <div className="page" style={{ maxWidth: 980 }}>
       <Crumbs items={[crumb.root, [doc.title, `/cuts/${enc(id)}`, crumb.state], ['Build']]} />
       <Stepper steps={steps} />
-      {built && plex && lastRender.result.plex && <p className="muted">{lastRender.result.plex}</p>}
+      {built && plex && !inPlex && lastRender.result.plex && (
+        <p className="muted">
+          {lastRender.result.plex}
+          {lastRender.result.outputs.length === 1 && <>. <Link to={`/cuts/${enc(id)}`}>Add it to Plex on the cut’s page</Link></>}
+        </p>
+      )}
       <Notice msg={msg} onClose={clear} />
 
       {required.length > 0 && (

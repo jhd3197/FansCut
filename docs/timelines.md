@@ -17,6 +17,20 @@ can be turned back into content).
    corrected.
 3. Review the sync report, with per-cut previews.
 4. Render.
+5. Choose **Add to Plex** on the cut's page.
+
+**Add to Plex** is for a cut in one part, which is a film to Plex. FansCut adds
+the film's own folder to its library in Plex ("FansCut movies", the one
+[joined movies](virtual-movies.md) are in), or makes that library. Nothing else
+in your output folder goes in. The film is a normal file, so it plays without
+FansCut running. When you build the cut again, Plex gets the new file by itself.
+
+If one of your Plex libraries already has the output folder, FansCut uses that
+one. Plex must be able to open the output folder: on another computer or in a
+container, [give both the same folder](docker.md#plex-and-the-output-folder).
+
+A cut in several parts is a show. Add the output folder to a library of TV
+shows in Plex once, and Plex finds every such cut.
 
 ## The editor
 

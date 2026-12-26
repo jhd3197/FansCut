@@ -58,6 +58,12 @@ def with_folder(found: list[dict[str, Any]], root: str) -> dict[str, Any] | None
     return next((s for s in found if any(same_folder(at, root) for at in folders(s))), None)
 
 
+def below(root: str, folder: str) -> bool:
+    """Whether `folder` is `root` or somewhere in it."""
+    top, at = (re.sub(r"[\\/]+", "/", p).rstrip("/").casefold() for p in (root, folder))
+    return at == top or at.startswith(f"{top}/")
+
+
 def inside(root: str, *names: str) -> str:
     """A path below `root`, written the way the computer that has it writes paths."""
     sep = "\\" if "\\" in root or re.match(r"^[A-Za-z]:", root) else "/"
@@ -197,7 +203,7 @@ class InPlex:
         ctx.phase(2, 4, "Finding the Plex library")
         before = {i["ref"] for i in self.core.plex_items(ITEM) if i["ref"] != vid
                   and not same_folder(i["detail"].get("root") or root, root)}
-        section, notes = self._library(root)
+        section, notes = self.library(root)
         ctx.phase(3, 4, "Plex is looking at the movie")
         item = self._find(section, root, name, ctx)
         ctx.phase(4, 4, "Sending the cover")
@@ -223,15 +229,17 @@ class InPlex:
             time.sleep(0.5)
         return root
 
-    def _sections(self) -> list[dict[str, Any]]:
+    def sections(self) -> list[dict[str, Any]]:
+        """The libraries for films."""
         found: list[dict[str, Any]] = (self._plex.request("GET", "/library/sections").get(
             "MediaContainer") or {}).get("Directory") or []
         return [{**s, "key": str(s["key"])} for s in found if s.get("type") == "movie"]
 
-    def _library(self, root: str) -> tuple[dict[str, Any], list[str]]:
-        """(the library for that folder, what the user should know about it)."""
-        found = self._sections()
-        section = with_folder(found, root) or self._joined(found, root)
+    def library(self, root: str, tidy: bool = True) -> tuple[dict[str, Any], list[str]]:
+        """(the library for that folder, what the user should know about it). With `tidy`,
+        FansCut's library loses the folders the drive had before and has no more."""
+        found = self.sections()
+        section = with_folder(found, root) or self._joined(found, root, tidy)
         if section:
             on = [s for s in self._settings(section["key"]) if s in READS_ALL]
             return section, [f"In Plex, turn off video previews, credits detection and loudness "
@@ -252,32 +260,34 @@ class InPlex:
                 said = str(exc)
                 if getattr(exc, "status", None) in (401, 403):
                     raise
-            section = with_folder(self._sections(), root)
+            section = with_folder(self.sections(), root)
             if section:
                 self._quiet(section)
                 return section, []
-        if self._sees(root) is False:
+        if self.sees(root) is False:
             raise AppError(self._blind(root))
         raise AppError(f"Plex did not take a new library for {root} ({said}). Add it in Plex: "
                        "type Other Videos, that folder. Then choose Add to Plex again")
 
-    def _joined(self, found: list[dict[str, Any]], root: str) -> dict[str, Any] | None:
+    def _joined(self, found: list[dict[str, Any]], root: str,
+                tidy: bool) -> dict[str, Any] | None:
         """FansCut's library with this folder added: the drive has another letter than last
         time, or another FansCut made the library. None = there is none, or Plex refused."""
         was = [i["detail"]["root"] for i in self.core.plex_items(ITEM) if i["detail"].get("root")]
-        section = next((s for at in was if (s := with_folder(found, at))), None) or next(
+        cuts = [i["detail"].get("folder", "") for i in self.core.plex_items("cut")]
+        section = next((s for at in [*was, *cuts] if (s := with_folder(found, at))), None) or next(
             (s for s in found if s.get("title") == LIBRARY
              and str(s.get("agent", "")).endswith(".agents.none")), None)
         if section is None:
             return None
         # its own old folder goes, unless something is there again; another FansCut's stays
-        gone = [at for at in dict.fromkeys(was) if self._sees(at) is False]
+        gone = [at for at in dict.fromkeys(was) if self.sees(at) is False] if tidy else []
         keep = [at for at in folders(section) if not any(same_folder(at, g) for g in gone)]
         with contextlib.suppress(ClientError):
             self._plex.request("PUT", f"/library/sections/{section['key']}", expect="none",
                                params={"agent": section.get("agent", ""),
                                        "location": [*keep, root]})  # all it has from now on
-        return with_folder(self._sections(), root)
+        return with_folder(self.sections(), root)
 
     def _settings(self, section: str) -> dict[str, Any]:
         """A library's settings that are on."""
@@ -299,26 +309,36 @@ class InPlex:
 
     def _find(self, section: dict[str, Any], root: str, name: str, ctx: JobContext) -> str:
         """Its item in Plex, once Plex has scanned it."""
-        want = tail(f"{name}/{name}.mkv")
+        item = self.find(section, inside(root, name), tail(f"{name}/{name}.mkv"), ctx)
+        if item is None:
+            raise AppError(self._blind(root) if self.sees(root) is False else
+                           f"Plex has not found {name} yet. It may still be scanning: "
+                           "choose Add to Plex again in a minute")
+        return item
+
+    def scan(self, section: str, folder: str) -> None:
+        self._plex.request("GET", f"/library/sections/{section}/refresh",
+                           params={"path": folder}, expect="none")
+
+    def find(self, section: dict[str, Any], folder: str, want: str,
+             ctx: JobContext) -> str | None:
+        """Has Plex scan that folder and waits for the file (by its tail()): its item."""
         until, scan = time.monotonic() + FOUND_IN, 0.0
         while True:
             now = time.monotonic()
             if now >= scan:
-                self._plex.request("GET", f"/library/sections/{section['key']}/refresh",
-                                   params={"path": inside(root, name)}, expect="none")
+                self.scan(section["key"], folder)
                 scan = now + ASK_AGAIN
             for m in self._plex.movies(section["key"]):
                 for media in m.get("Media") or []:
                     if any(tail(str(p.get("file", ""))) == want for p in media.get("Part") or []):
                         return str(m["ratingKey"])
             if now > until:
-                raise AppError(self._blind(root) if self._sees(root) is False else
-                               f"Plex has not found {name} yet. It may still be scanning: "
-                               "choose Add to Plex again in a minute")
+                return None
             ctx.check()
             time.sleep(2)
 
-    def _sees(self, root: str) -> bool | None:
+    def sees(self, root: str) -> bool | None:
         """Whether Plex can open that folder (None: it does not say)."""
         coded = b64encode(root.encode()).decode()
         if "/" in coded:

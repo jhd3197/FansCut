@@ -115,6 +115,9 @@ class Core:
         self.virtual = VirtualService(self)
         self.virtual_sets = SetFinder(self)
         self.in_plex = InPlex(self)
+        from .timeline.plex import BuiltInPlex
+
+        self.built_in_plex = BuiltInPlex(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -129,6 +132,7 @@ class Core:
                     "virtual_points": self.virtual.find_points,
                     "virtual_copies": self.virtual.make_copies,
                     "virtual_plex": self.in_plex.add,
+                    "cut_plex": self.built_in_plex.add,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync,
                     "share": self.shares.send}
@@ -192,7 +196,7 @@ class Core:
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
             library.not_series = self.categories.in_plex
-            library.own_files = self.in_plex.files
+            library.own_files = lambda: self.in_plex.files() | self.built_in_plex.files()
             art.CACHE_REMOTE = cfg.art.cache_remote
             store = ArtStore(library, cfg.data_dir / "art",
                              max_bytes=max(16, cfg.art.cache_mb) * 1024 * 1024,
@@ -1235,6 +1239,11 @@ class Core:
         rcfg = self.cfg.render
         note = self._plex_refresh() if rcfg.plex_refresh else "Plex refresh is off"
         name = rcfg.plex_collection.strip()
+        try:
+            if tid and (into := self.built_in_plex.again(tid, outputs)):
+                return {"plex": f"“{show}” is in Plex, in {into}", "plex_added": True}
+        except ClientError as exc:  # Plex is off: it finds the new file when it scans
+            return {"plex": f"Plex did not answer: {exc}", "plex_added": False}
         if not (collection and name and self.cfg.library.plex.url
                 and self.cfg.library.plex.token and outputs):
             return {"plex": note, "plex_added": False}
@@ -1354,7 +1363,7 @@ class Core:
             if item:
                 self._remember_plex("cut", tid, str(item["ratingKey"]), name)
                 return self._plex_web(str(item["ratingKey"]))
-        raise NotFoundError(f"“{show}” is not in Plex yet: build it, then let Plex scan")
+        raise NotFoundError(f"“{show}” is not in Plex yet: choose Add to Plex on its page")
 
     def playlist_plex_url(self, pid: str) -> str:
         from urllib.parse import quote

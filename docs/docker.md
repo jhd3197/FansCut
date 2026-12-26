@@ -76,15 +76,17 @@ host.
 
 ## Plex and the output folder
 
-Plex has to see the finished cuts for the library refresh and the "FansCut"
-collection to work. Mount `/output` at a folder that one of your Plex libraries
-already scans. For example, if Plex's Movies library includes
-`/mnt/user/media/FansCut`:
+Plex has to see the finished cuts for **Add to Plex**, the library refresh and
+the "FansCut" collection to work. Mount `/output` at a folder Plex can open. For
+example, if Plex's Movies library includes `/mnt/user/media/FansCut`:
 
 ```yaml
     volumes:
       - /mnt/user/media/FansCut:/output
 ```
+
+If Plex knows that folder by another path, map it as below, with `/output` as
+`local`.
 
 Keep this folder separate from your originals. FansCut never writes next to
 your source files.
