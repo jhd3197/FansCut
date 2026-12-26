@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import subprocess
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from marcarr import api
 from marcarr.common.errors import AppError, NotFoundError
 
+from .. import procs
 from . import store as st
 from . import vocab
 from .link import Link, quoted, title_id
@@ -381,7 +381,7 @@ class SceneService:
 
     def _cut_clip(self, path: str, a: float, b: float, out: Path) -> None:
         tmp = out.with_suffix(".tmp.mp4")
-        proc = subprocess.run(  # noqa: S603 - argv list
+        proc = procs.run(
             [
                 self.core.cfg.ffmpeg.binary,
                 "-v",
@@ -419,9 +419,7 @@ class SceneService:
                 "+faststart",
                 str(tmp),
             ],
-            capture_output=True,
             timeout=900,
-            check=False,
         )
         if proc.returncode:
             tmp.unlink(missing_ok=True)
