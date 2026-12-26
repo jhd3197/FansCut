@@ -103,6 +103,25 @@ data folder, and every virtual movie can use them. A copy is deleted when no
 virtual movie has that film any more, or when its file is replaced. HDR pictures
 can't be converted.
 
+## When the sound is in another format
+
+One 4K film has E-AC3 sound, the next DTS, the third TrueHD: a player can't switch
+between them inside one file. FansCut first looks for a format that most of the
+films have on any track, such as the AC3 track most discs carry next to a better
+one. For a film without it, FansCut makes that one track from the film's own
+sound, in AC3, E-AC3 or DTS. The picture is not copied, so a four-hour film
+takes about 1 GB and not 50.
+
+This happens by itself while the movie is prepared, and takes as long as reading
+the film once: 10 minutes for a large one on a hard disk. The movie's page says for each
+film which track plays. The film's own sound stays as a track you can pick, but
+only that film has it: the others are silent there. The tracks are in
+`virtual/sounds` in FansCut's data folder, and go when no virtual movie has
+that film any more.
+
+Commentary is never taken for a film's sound, and surround sound never becomes
+stereo.
+
 ## Share it
 
 **Save as a cut file** writes down which episodes or films play, from where to
@@ -111,6 +130,9 @@ your files. Someone else chooses **Open a cut file** on the Virtual movies page
 and gets the same movie from their own files. Their release can be another one:
 each place has a [fingerprint](timelines.md) that FansCut looks for in the file.
 Places it isn't sure of are marked under **Starts and ends**.
+
+With two versions of a film, FansCut takes the one as long as theirs: an extended
+version has its scenes in other places than the one from cinemas.
 
 What the other library doesn't have is left out and named. A cut file that
 reorders scenes or changes the picture is for [timelines](timelines.md), and is
@@ -204,9 +226,10 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 
 - Every film must be an MKV with H.264 or HEVC video. For an MP4 FansCut can
   [make a copy](#a-copy-that-fits), without encoding it again when it matches.
-- Codec, bit depth, frame rate, HDR and picture size must match, and so must the
-  audio format of each track. The page names the film that is different and why.
-  You can leave it out or make a copy that fits.
+- Codec, bit depth, frame rate, HDR and picture size must match. The page names the
+  film that is different and why. You can leave it out or make a copy that fits.
+- Sound can be in different formats when one of the films has AC3, E-AC3 or DTS:
+  FansCut [makes the track that is missing](#when-the-sound-is-in-another-format).
 - Black bars in the file are the exception: a film with them fits films without,
   because FansCut tells the player to hide them. It never cuts into the picture.
 - Dolby Vision is extra data on top of an HDR10 picture. When only some of the films

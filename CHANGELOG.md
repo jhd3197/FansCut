@@ -9,10 +9,9 @@ where each film's credits start from its own frames; a film without a picked
 point plays in full. Covers are collages of the films' own posters. **Add to
 Plex** does the rest with one button: a drive with the movies (it needs rclone,
 and WinFsp on Windows), a Plex library for it, and the cover. Jellyfin and VLC
-play a direct address. MKV films with the same picture size and audio format only, for
-now. Fifty drawn intermissions name the film that comes next, and a poster
-editor with seven designs makes the cover, or upload your own. See
-`docs/virtual-movies.md`.
+play a direct address. MKV films with the same picture size only, for now. Fifty
+drawn intermissions name the film that comes next, and a poster editor with
+seven designs makes the cover, or upload your own. See `docs/virtual-movies.md`.
 
 A show can be a virtual movie too, with its seasons played as one file. FansCut
 suggests where each episode's story starts and ends, and leaves out the openings
@@ -35,6 +34,11 @@ too. FansCut never touches a collection it did not make. See
 FansCut now needs Marcarr 0.3.7, which finds camera cuts in dark scenes, no
 longer tags light through a window as snow, and tags the rest of a scene when an
 older tag covers only part of it.
+
+Films whose sound is in different formats can be one virtual movie. FansCut makes
+the track a film lacks from its own sound, and plays it next to the untouched
+file: about 1 GB for a four-hour 4K film. A cut file now finds the version of a
+film it was made for, when you have both the extended one and the one from cinemas.
 
 Films with and without Dolby Vision can be one virtual movie. It plays in HDR10,
 which all of them have; only a movie whose films all have the same Dolby Vision

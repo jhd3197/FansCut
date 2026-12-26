@@ -40,7 +40,7 @@ from ..render import ffmpeg
 from ..render.plan import safe_name
 from ..schema import dumps
 from ..timeline import anchors, recipe
-from . import cards, covers, drawings, finder, joins, mkv, points, sharing
+from . import cards, covers, drawings, finder, joins, mkv, points, sharing, soundtracks
 from . import copies as converting
 from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
@@ -162,6 +162,7 @@ class VirtualService:
         self._drawing = threading.Lock()
         self.drawings = drawings.Drawings(core)
         self.converted = converting.Copies(core)
+        self.soundtracks = soundtracks.Soundtracks(core)
 
     # -- saved choices ----------------------------------------------------------------
     def _row(self, vid: str) -> dict[str, Any]:
@@ -335,7 +336,9 @@ class VirtualService:
         playing: set[str] = set()
         for r in self.core.db.query("SELECT doc, built FROM virtuals"):
             films |= {ident(f) for f in json.loads(r["doc"])["films"]}
-            playing |= {p["path"] for p in json.loads(r["built"]).get("parts", [])}
+            for p in json.loads(r["built"]).get("parts", []):
+                playing |= {p["path"], *(m["path"] for m in p.get("made", []))}
+        self.soundtracks.sweep(films, playing)
         for path in self.converted.sweep(films, playing):
             self.core.db.execute("DELETE FROM mkv_facts WHERE path = ?", (path,))
 
@@ -611,13 +614,24 @@ class VirtualService:
                     if early > EARLY and not (i and _join(doc, i) in joins.MADE):
                         report.note(i, f"It starts {early:.0f} s earlier than picked: the first "
                                        "place before it where a player can begin.")
-            sides.append(joins.Side(film, fit, index))
+            made_for: dict[int, mkv.Sound] = {}
+            if fit.made:
+                ctx.phase(2 + i, steps, "Making its sound like the others have", f["title"])
+                try:
+                    made_for = self.soundtracks.make(film, index, fit, ident(f),
+                                                     ctx.part(1 + i, steps), ctx.cancel)
+                except (soundtracks.SoundError, FFmpegError, OSError) as exc:
+                    return {**out, "problems": [{
+                        "film": i, "text": f"its sound can't be made like the others have: {exc}"}]}
+            sides.append(joins.Side(film, fit, index, made_for))
             picked_at.append((stop, begins))
             parts.append({"kind": "film", "path": film.head.path, "size": film.head.size,
                           "mtime": film.head.mtime, "start": start, "stop": stop,
                           "chapter": f["title"], "trim": fit.trim,
                           "moves": sorted(fit.moves.items()),
-                          "echoes": sorted(fit.echoes.items())})
+                          "echoes": sorted(fit.echoes.items()),
+                          "made": [soundtracks.note(fit.made[n], s)
+                                   for n, s in sorted(made_for.items())]})
         parts, made = self._joined(row["id"], doc, sides, picked_at, parts,
                                    lambda name: ctx.phase(steps, steps, name),
                                    ctx.part(steps - 1, steps))
@@ -634,9 +648,11 @@ class VirtualService:
             self.cover(row["id"], kind=kind)
         return {**out, "parts": parts, "joins": made, "size": layout.size,
                 "duration": layout.duration / 1000,
-                # what it takes on disk: the intermissions, join clips and converted copies
+                # what it takes on disk: the intermissions, join clips, converted copies and
+                # sound tracks
                 "extra": sum(p["size"] for p in parts if p["kind"] != "film"
-                             or self.converted.is_one(p["path"]))}
+                             or self.converted.is_one(p["path"]))
+                + sum(m["size"] for p in parts for m in p.get("made", []))}
 
     @staticmethod
     def _as_shown(film: Film, fit: Fit) -> Film:
@@ -741,6 +757,7 @@ class VirtualService:
         segments, sources = cut["parts"][0]["segments"], cut["sources"]
         shows = [s["src"] for s in segments if sources[s["src"]].get("kind") != "movie"]
         library: dict[str, Any] = {}
+        films_here: list[Movie] = []
         if shows:
             series = series or self.core._timeline_key(cut)
             library |= self._show(series)
@@ -755,7 +772,8 @@ class VirtualService:
                 missing.append(about.get("note") or seg["src"])
                 continue
             films.append({"key": m.key, "join": "" if sharing.all_cards(cut)
-                          else sharing.join_of(seg), "episode": getattr(m, "episode", "")})
+                          else sharing.join_of(seg), "episode": getattr(m, "episode", ""),
+                          "file": self._version(m, films_here, about.get("duration"))})
         if len(films) < 2:
             raise AppError(f"your library has {len(films) or 'none'} of the {len(segments)} "
                            "episodes or films in this cut file")
@@ -769,6 +787,16 @@ class VirtualService:
         self.submit_points(vid)
         return {**self.view(vid), "missing": missing}
 
+    def _version(self, m: Any, movies: list[Movie], length: float | None) -> str:
+        """The name of the copy of a film that a cut file was made for: the extended version
+        has other places than the one in cinemas. "" = there is only one file."""
+        own = [] if isinstance(m, EpisodeFile) else self.copies(m, movies)
+        if len(own) < 2:
+            return ""
+        alike = [p for p in own if length
+                 and abs((self.length(p) or 0) - length) <= sharing.SAME_LENGTH]
+        return _name(next((p for p in alike if p.lower().endswith(".mkv")), (alike or own)[0]))
+
     def _find_cuts(self, row: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         """Find a cut file's starts and ends in the user's own files, and save them."""
         vid, films = row["id"], row["doc"]["films"]
@@ -781,15 +809,21 @@ class VirtualService:
                    if cut["sources"][s["src"]].get("kind") == "movie" else s["src"]: s
                    for s in cut["parts"][0]["segments"]}
 
+        movies = self.core.library.list_movies(merged=False)[0] if any(
+            f.get("file") for f in films) else []
+
         def look(f: dict[str, Any], m: Any) -> tuple[dict[str, float], bool, float | None]:
             seg = by_name.get(f.get("episode") or f"M{f['tmdb']}")
-            length = self.length(m.file) if m and m.file else None
-            if m and m.file and not os.path.isfile(m.file):
-                raise AppError(f"{_name(m.file)} can't be opened. Is its drive on?")
-            if seg is None or not length:
+            path = m.file if m else None
+            if f.get("file"):
+                path = next((p for p in self.copies(m, movies) if _name(p) == f["file"]), path)
+            length = self.length(path) if path else None
+            if path and not os.path.isfile(path):
+                raise AppError(f"{_name(path)} can't be opened. Is its drive on?")
+            if seg is None or not path or not length:
                 return {}, False, length
             at, sure = sharing.find(self.core.cfg.ffmpeg, self.core.cfg.fingerprint, cut, seg,
-                                    m.file, length)
+                                    path, length)
             return at, sure, length
         places: dict[str, dict[str, Any]] = {}
         with ThreadPoolExecutor(sharing.JOBS) as ex:
@@ -1161,7 +1195,8 @@ class VirtualService:
 
         def make(i: int) -> tuple[Path, dict[str, Any]]:
             files = [[s.film.head.path, s.film.head.size, s.film.head.mtime, s.fit.trim,
-                      sorted(s.fit.moves.items()), sorted(s.fit.echoes.items())]
+                      sorted(s.fit.moves.items()), sorted(s.fit.echoes.items()),
+                      *([Path(x.path).name] for x in s.sounds.values())]
                      for s in sides[i - 1:i + 1]]
             end, start = picked[i - 1][0], picked[i][1]
             out = folder / f"{_hash([joins.VERSION, files, end, start, wanted[i]])}.mkv"
@@ -1332,11 +1367,12 @@ class VirtualService:
         with ThreadPoolExecutor(8) as ex:  # a show has many, on a network drive often
             heads = list(ex.map(mkv.read_head, [p["path"] for p in parts]))
         for p, head in zip(parts, heads, strict=True):
+            made, sounds = soundtracks.read(p.get("made", []))
             fit = Fit(tuple(p["trim"]) if p.get("trim") else None, dict(p.get("moves", [])),
-                      dict(p.get("echoes", [])))
+                      dict(p.get("echoes", [])), made)
             out.append(fit_part(head, self._index(head), fit, self._blocks(head, fit.scan),
                                 p["stop"], p["chapter"], p.get("start", 0),
-                                p.get("gap", mkv.GAP_MS), p.get("mark", 0)))
+                                p.get("gap", mkv.GAP_MS), p.get("mark", 0), sounds))
         return mkv.Layout(out, title)
 
     def _remember(self, signature: str, layout: mkv.Layout) -> None:
@@ -1397,6 +1433,7 @@ class VirtualService:
     @staticmethod
     def _unchanged(parts: list[dict[str, Any]]) -> None:
         """Raise when a file is gone or not the one that was prepared."""
+        parts = [*parts, *(m for p in parts for m in p.get("made", []))]
         for p, now in zip(parts, _stats([p["path"] for p in parts]), strict=True):
             name = Path(p["path"]).name
             if isinstance(now, OSError):

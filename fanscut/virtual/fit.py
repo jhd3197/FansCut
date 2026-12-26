@@ -7,6 +7,8 @@ Two things in the joined file's own bytes can say something else than the film d
   they are; every decoder cuts them, as it already does for the 8 spare lines of 1080p.
 - track numbers. Spanish audio on track 2 plays as track 3 where the others have it there,
   and a film without Spanish audio plays its own language on that track.
+
+A film whose sound is in another format plays a track made from it, out of a file beside it.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from .mkv import (
     MkvError,
     Part,
     Reader,
+    Sound,
     Track,
     children,
     elem,
@@ -44,6 +47,14 @@ SAMPLES = 48  # moments looked at for black bars: scenes in another shape must n
 Trim = tuple[int, int, int, int]  # pixels hidden on the left, right, top and bottom
 
 
+@dataclass(frozen=True)
+class Made:
+    """A track to be made for a film from one of its own."""
+
+    source: int  # its own track number
+    track: Track  # what to make, as the film that has it describes it, under the new number
+
+
 @dataclass
 class Fit:
     """How a film is changed on the way out. Empty = not at all."""
@@ -51,6 +62,7 @@ class Fit:
     trim: Trim | None = None
     moves: dict[int, int] = field(default_factory=dict)  # its track number -> the joined one's
     echoes: dict[int, int] = field(default_factory=dict)  # a track it lacks -> its own to play
+    made: dict[int, Made] = field(default_factory=dict)  # a track it lacks -> how to make it
 
     @property
     def scan(self) -> set[int]:
@@ -233,6 +245,16 @@ def renumbered(t: Track, number: int) -> Track:
     return replace(t, number=number, raw=master(0xAE, raw))
 
 
+def described(like: Track, number: int, lang: str) -> Track:
+    """A track to be made like this one: without its name and delay, which are about how
+    that one was made."""
+    raw = b"".join(whole for i, _, whole in children(
+        next(d for _, d, _ in children(renumbered(like, number).raw)))
+        if i not in (0x536E, 0x22B59C, 0x22B59D, 0x56AA))
+    return replace(like, number=number, language=lang, raw=master(
+        0xAE, raw + master(0x22B59C, lang.encode())))
+
+
 def fitted(head: Head, fit: Fit) -> Head:
     """The film's track list as the joined file shows it."""
     tracks = []
@@ -242,17 +264,18 @@ def fitted(head: Head, fit: Fit) -> Head:
         if t.number in fit.moves:
             t = renumbered(t, fit.moves[t.number])
         tracks.append(t)
-    return replace(head, tracks=tracks)
+    return replace(head, tracks=[*tracks, *(m.track for m in fit.made.values())])
 
 
 def part(head: Head, index: Index, fit: Fit, blocks: dict[int, Blocks],
          stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS,
-         mark: int = 0) -> Part:
-    """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`."""
+         mark: int = 0, sounds: dict[int, Sound] | None = None) -> Part:
+    """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`,
+    `sounds`: of those in `fit.made`."""
     return Part(fitted(head, fit), index, stop, chapter, fit.trim is not None,
                 {new: blocks[old].places for old, new in fit.moves.items()},
                 {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap,
-                mark)
+                mark, sounds or {})
 
 
 # -- black bars ---------------------------------------------------------------------------------

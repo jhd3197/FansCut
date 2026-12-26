@@ -19,7 +19,7 @@ import logging
 import subprocess
 import tempfile
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, Any
 
@@ -61,6 +61,7 @@ class Side:
     film: Film
     fit: Fit
     index: mkv.Index
+    sounds: dict[int, mkv.Sound] = field(default_factory=dict)  # of `fit.made`
 
 
 # -- pictures ------------------------------------------------------------------------------
@@ -89,6 +90,8 @@ class _Reel:
         self.cfg, self.side, head = cfg, side, side.film.head
         self.video = head.video.number
         self.frames = mkv.read_frames(head, side.index, start, stop, {self.video})
+        for n, sound in side.sounds.items():
+            self.frames[-n] = mkv.read_sound(sound, side.index, start, stop)
         self.times = sorted(f.ms for f in self.frames[self.video])
         if len(self.times) < 2:
             raise JoinError("there is no picture there")
@@ -402,7 +405,8 @@ def _sources(side: Side) -> dict[int, mkv.Track]:
     """The file's own track that plays on each of the joined file's audio tracks."""
     own = {t.number: t for t in side.film.head.tracks if t.kind == mkv.AUDIO}
     out = {side.fit.moves.get(n, n): t for n, t in own.items()}
-    return out | {n: own[k] for n, k in side.fit.echoes.items()}
+    return out | {n: own[k] for n, k in side.fit.echoes.items()} | {
+        n: replace(side.fit.made[n].track, number=-n) for n in side.sounds}  # as in `_Reel`
 
 
 def _sound(cfg: FFmpegCfg, number: int, a: _Scene, b: _Scene, stop: int, start: int,
@@ -475,7 +479,7 @@ def _words(a: _Scene, b: _Scene, stop: int, start: int, length: float
     for scene, ending in ((a, True), (b, False)):
         side = scene.reel.side
         for own, t in zip(side.film.head.tracks, fitted(side.film.head, side.fit).tracks,
-                          strict=True):
+                          strict=False):  # made tracks come last: they are no subtitles
             if t.kind != mkv.SUBTITLE or not t.codec.startswith("S_TEXT"):
                 continue
             tracks.setdefault(t.number, t.raw)

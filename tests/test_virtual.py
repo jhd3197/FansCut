@@ -301,10 +301,10 @@ def test_the_odd_film_out_is_named(tmp_path):
     r = check([as_film(big), as_film(a), as_film(b)], True)
     assert r.problems == [{"film": 0, "text": "it has a 320x240 picture; "
                                               "the others have a 160x120 picture"}]
-    other = film(tmp_path / "aac.mkv", audio=("aac", "ac3"))
-    r = check([as_film(a), as_film(b), as_film(other)], True)
-    assert r.problems == [{"film": 2, "text": "track 2 is AAC stereo audio; "
-                                              "in the others it is AC3 stereo audio"}]
+    flac, vorbis = (film(tmp_path / f"{x}.mkv", audio=(x, "ac3")) for x in ("flac", "libvorbis"))
+    r = check([as_film(flac), as_film(flac), as_film(vorbis)], False)
+    assert r.problems == [{"film": 2, "text": "track 2 is Vorbis stereo audio; "
+                                              "in the others it is FLAC stereo audio"}]
     hevc = film(tmp_path / "hevc.mkv", video=X265)
     r = check([as_film(a), as_film(b), as_film(hevc)], False)
     assert [p["film"] for p in r.problems] == [2] and "HEVC" in r.problems[0]["text"]

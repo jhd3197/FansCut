@@ -11,8 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .fit import Fit, Trim, fitted
-from .mkv import AUDIO, AVC, HEVC, SUBTITLE, Head, MkvError, Track, dolby
+from .fit import Fit, Made, Trim, described, fitted
+from .mkv import AUDIO, AVC, HEVC, SUBTITLE, Head, MkvError, Track, commentary, dolby
 
 TRIM_MAX = 0.02  # how much of the real picture may go to make sizes equal (800 or 804 lines)
 Area = tuple[int, int, int, int]  # x, y, width and height of what is not black bars
@@ -23,6 +23,11 @@ SILENCE = {"A_AC3": ("ac3", {1: "96k", 2: "192k", 6: "448k"}),
            "A_DTS": ("dca", {1: "768k", 2: "768k", 6: "1509k"}),
            "A_AAC": ("aac", {1: "64k", 2: "96k", 6: "192k"}),
            "A_MPEG/L3": ("libmp3lame", {1: "96k", 2: "128k"})}
+# What a film's main sound can be made in when the others have it: (ffmpeg encoder, bitrate).
+# All of its packets have one size, at 48 kHz.
+MIXES = {"A_AC3": ("ac3", {1: "128k", 2: "256k", 6: "640k"}),
+         "A_EAC3": ("eac3", {1: "128k", 2: "256k", 6: "640k"}),
+         "A_DTS": ("dca", {2: "768k", 6: "1509k"})}
 CODEC_NAMES = {"A_AC3": "AC3", "A_EAC3": "E-AC3", "A_AAC": "AAC", "A_DTS": "DTS",
                "A_TRUEHD": "TrueHD", "A_MPEG/L3": "MP3", "A_FLAC": "FLAC", "A_OPUS": "Opus",
                "A_VORBIS": "Vorbis", "S_TEXT/UTF8": "SRT", "S_TEXT/ASS": "ASS",
@@ -50,14 +55,15 @@ class Report:
     def unhappy(self, film: int) -> bool:
         """Would another copy of this film be worth a look?"""
         return bool(any(p["film"] == film for p in self.problems)
-                    or self.silent and self.silent[film])
+                    or self.silent and self.silent[film] or self.fits and self.fits[film].made)
 
     def score(self, film: int) -> tuple[int, ...]:
         """How badly a film fits: lower is better."""
         if not self.fits:  # a file that can't be used at all
             return (len(self.problems) + 1000,)
         return (len(self.problems), sum(self.silent[film]), len(self.silent[film]),
-                len(self.fits[film].moves), self.fits[film].trim is not None)
+                len(self.fits[film].made), len(self.fits[film].moves),
+                self.fits[film].trim is not None)
 
     def note(self, film: int, text: str) -> None:
         self.notes.append({"film": film, "text": text})
@@ -254,17 +260,100 @@ def _shape(t: Track) -> Shape:
     return t.kind, t.codec, t.channels, t.rate, t.encodings, private
 
 
+@dataclass
+class _Main:
+    """One format for the main sound of all films, when their first tracks differ."""
+
+    number: int
+    track: Track  # what it is, as a film that has it describes it
+    lang: str
+    own: dict[int, Track]  # film -> its own track in that format
+    source: dict[int, Track]  # film -> what its main sound is
+
+
+def _main(films: list[Film]) -> _Main | None:
+    """The format of main sound that the fewest films have to get made for them. None = there
+    is none that can be made."""
+    audio = {i: [t for t in f.head.tracks if t.kind == AUDIO] for i, f in enumerate(films)}
+    audio = {i: ts for i, ts in audio.items() if ts}
+    if len(audio) < 2:
+        return None
+    lang = Counter(language(ts[0]) for ts in audio.values()).most_common(1)[0][0]
+    source: dict[int, Track] = {}
+    fine: dict[int, list[Track]] = {}  # film -> its tracks that will do as its main sound
+    for i, ts in audio.items():
+        said = [t for t in ts if t is ts[0] or not commentary(t)]
+        source[i] = next((t for t in said if language(t) == lang), ts[0])
+        # stereo next to it is as likely someone talking about the film
+        fine[i] = [t for t in said if t is source[i] or t.channels >= 6
+                   and language(t) == language(source[i])]
+    best: tuple[int, int, bool] | None = None
+    out = None
+    for t in [t for ts in fine.values() for t in ts]:
+        if any(t.channels < min(6, s.channels) for s in source.values()):
+            continue  # surround sound stays surround sound
+        own = {i: x for i, ts in fine.items() for x in reversed(ts) if _shape(x) == _shape(t)}
+        own |= {i: s for i, s in source.items() if _shape(s) == _shape(t)}
+        lack = len(audio) - len(own)
+        if lack and not mixable(t):
+            continue
+        rank = lack, sum(own.get(i) is not s for i, s in source.items()), language(t) != lang
+        if best is None or rank < best:
+            number = Counter(ts[0].number for ts in audio.values()).most_common(1)[0][0]
+            best, out = rank, _Main(number, t, lang, own, source)
+    return out
+
+
+def mixable(t: Track) -> bool:
+    """Can a film's sound be made into a track like this one?"""
+    return t.rate == 48000 and not t.encodings and t.channels in MIXES.get(t.codec, ("", {}))[1]
+
+
 def _tracks(films: list[Film], out: Report) -> None:
+    """One arrangement of tracks for all films; with sound made for some if it takes that."""
+    _arrange(films, out, None)
+    main = _main(films) if out.problems else None
+    if main is None:
+        return
+    for i, f in enumerate(out.fits):
+        f.moves, f.echoes, out.silent[i] = {}, {}, []
+    out.problems, out.warnings = [], []
+    _arrange(films, out, main)
+    if out.problems:
+        return
+    wanted = _name(main.track).removesuffix(" audio")
+    for i, mine in main.source.items():
+        if language(mine) != main.lang:
+            out.warnings.append(f"{films[i].title} is in {_spoken(language(mine))} where the "
+                                f"others are in {_spoken(main.lang)}.")
+        if i not in main.own:
+            own = _name(mine).removesuffix(" audio")
+            what = "another form of it" if own == wanted else own
+            out.note(i, f"FansCut makes {'an' if wanted[0] in 'AE' else 'a'} {wanted} track from "
+                        f"its sound, like the others have. Its own is {what}, and still there "
+                        "to pick.")
+        elif main.own[i] is not mine:
+            out.note(i, f"Its {wanted} track plays, like the others have. Its "
+                        f"{_name(mine).removesuffix(' audio')} track is still there to pick.")
+
+
+def _arrange(films: list[Film], out: Report, main: _Main | None) -> None:
     """The same kind of audio or subtitles in the same language under each track number,
-    moving tracks to where the other films have them."""
+    moving tracks to where the other films have them. `main`: what the first audio track is;
+    without it, whatever most films have there."""
     video = films[0].head.video.number
     rest = [[t for t in f.head.tracks if t.number != video] for f in films]
+    playing = main.own if main else {}
     # what each number is: whatever most films have there
     slots: dict[int, tuple[Shape, str]] = {}
-    for n in sorted({t.number for ts in rest for t in ts}):
-        slots[n] = Counter((_shape(t), language(t)) for ts in rest for t in ts
-                           if t.number == n).most_common(1)[0][0]
-    first = min((n for n, s in slots.items() if s[0][0] == AUDIO), default=0)
+    for n in sorted({t.number for i, ts in enumerate(rest) for t in ts
+                     if t is not playing.get(i)}):
+        slots[n] = Counter((_shape(t), language(t)) for i, ts in enumerate(rest) for t in ts
+                           if t.number == n and t is not playing.get(i)).most_common(1)[0][0]
+    if main:
+        slots[main.number] = _shape(main.track), main.lang
+    first = main.number if main else min(
+        (n for n, s in slots.items() if s[0][0] == AUDIO), default=0)
     filled: dict[int, set[int]] = {n: set() for n in slots}  # number -> films that have it
 
     def fits(t: Track, n: int) -> bool:
@@ -274,11 +363,20 @@ def _tracks(films: list[Film], out: Report) -> None:
 
     for i, tracks in enumerate(rest):
         moves: dict[int, int] = {}
-        taken = {t.number for t in tracks if fits(t, t.number)}
-        lead = next((t for t in tracks if t.kind == AUDIO), None)
-        for t in tracks:
+        lead = None if main else next((t for t in tracks if t.kind == AUDIO), None)
+        if main and i in main.own:
+            if main.own[i].number != first:
+                moves[main.own[i].number] = first
+        elif main and i in main.source:
+            out.fits[i].made = {first: Made(main.source[i].number,
+                                            described(main.track, first, main.lang))}
+        others = [t for t in tracks if t is not playing.get(i)]
+        stay = {t.number for t in others if fits(t, t.number)
+                and not (main and t.number == first)}
+        taken = stay | ({first} if main and i in main.source else set())
+        for t in others:
             what = (_shape(t), language(t))
-            if fits(t, t.number):
+            if t.number in stay:
                 continue
             to = next((n for n in slots if fits(t, n) and n not in taken), None)
             if to is None and t is lead and slots[t.number][0] == what[0] \
@@ -310,8 +408,10 @@ def _tracks(films: list[Film], out: Report) -> None:
     for n, (shape, lang) in slots.items():
         if shape[0] != AUDIO:
             continue
-        # one film's commentary is not missing from the others
-        wanted = n == first or len(filled[n]) * 2 >= len(films)
+        # one film's commentary is not missing from the others, nor is what the main sound
+        # was in before one format was picked for all
+        wanted = n == first or len(filled[n]) * 2 >= len(films) and not (
+            main and lang == main.lang)
         for i, f in enumerate(films):
             if i in filled[n]:
                 continue
