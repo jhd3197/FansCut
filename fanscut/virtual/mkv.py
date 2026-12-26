@@ -648,7 +648,9 @@ class Layout:
     def _header(self, parts: list[Part], title: str, chapters: list[tuple[int, str]],
                 cues: list[tuple[int, int]], body: int) -> bytes:
         tracks: dict[int, bytes] = {}
-        for p in parts:  # every track number any part uses, or players drop its cluster
+        # every track number any part uses, or players drop its cluster; films first: what
+        # plays between them does not say which language a track is in
+        for p in sorted(parts, key=lambda p: not p.chapter):
             for t in p.head.tracks:
                 tracks.setdefault(t.number, t.raw)
         video = parts[0].head.video.number

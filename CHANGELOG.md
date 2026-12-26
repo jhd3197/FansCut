@@ -6,9 +6,10 @@ Virtual movies play several films as one, with a short intermission between
 them and nothing rendered or copied. The new Virtual movies page finds the film
 series in your library and joins them; a collection's page can too. You pick
 where each film's credits start from its own frames; a film without a picked
-point plays in full. Covers are collages of the films' own posters. Players read
-it through a drive made with `rclone mount` (Plex) or a direct address
-(Jellyfin, VLC). MKV films with the same picture size and audio format only, for
+point plays in full. Covers are collages of the films' own posters. **Add to
+Plex** does the rest with one button: a drive with the movies (it needs rclone,
+and WinFsp on Windows), a Plex library for it, and the cover. Jellyfin and VLC
+play a direct address. MKV films with the same picture size and audio format only, for
 now. Fifty drawn intermissions name the film that comes next, and a poster
 editor with seven designs makes the cover, or upload your own. See
 `docs/virtual-movies.md`.
@@ -18,6 +19,10 @@ Ghibli, made from Wikidata. Switch one on and it is kept as a collection in Plex
 and a box set in Jellyfin, with a poster, and updated every night. Make your own
 too. FansCut never touches a collection it did not make. See
 `docs/categories.md`.
+
+FansCut now needs Marcarr 0.3.7, which finds camera cuts in dark scenes, no
+longer tags light through a window as snow, and tags the rest of a scene when an
+older tag covers only part of it.
 
 On Windows, cancelling a render now stops ffmpeg and removes its part file when
 ffmpeg was installed with Chocolatey. That puts a small launcher on the PATH, and

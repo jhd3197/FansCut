@@ -63,19 +63,44 @@ when they scan.
 
 ## Watch it in Plex
 
-Plex plays files, not web addresses, so FansCut's virtual movies are shown to it
-as a read-only drive with [rclone](https://rclone.org/downloads/). On Windows
-that also needs [WinFsp](https://winfsp.dev/rel/), on Linux and macOS FUSE. The
-movie's page has the command for your server; it looks like this:
+Choose **Add to Plex**, on a film series or on the movie's own page. FansCut
+turns on a drive with your virtual movies, makes a Plex library for it called
+FansCut movies, waits until Plex has found the movie and gives it its cover. Then
+the button says **Open in Plex**. Connect Plex in Settings first.
+
+The drive is there because Plex plays files, not web addresses. It takes two free
+programs on Windows, [rclone](https://rclone.org/downloads/) and
+[WinFsp](https://winfsp.dev/rel/), installed once; the page has the commands. On
+Linux and macOS it takes rclone and FUSE. FansCut turns the drive on when it
+starts and off when it stops, so the movie plays while FansCut is running.
+**Turn the drive off** is on the movie's page.
+
+- The new library has video previews and credits detection turned off, since each
+  reads every film from start to end. If you already have a library for that
+  drive, FansCut uses it, leaves its settings alone and tells you when one of
+  those is on.
+- After you change a movie, FansCut shows Plex the new version by itself. After
+  you only changed its cover, choose **Update in Plex**.
+- On Windows a drive is only there for the user who started it. Run FansCut and
+  Plex as the same user, and neither as administrator.
+- On Linux Plex has a user of its own. Add the line `user_allow_other` to
+  `/etc/fuse.conf` so it can open the drive.
+- If Plex refuses the library, add one yourself: type Other Videos, with the
+  folder the page names. Then choose **Add to Plex** again.
+
+### Plex on another computer
+
+This is also the way when FansCut runs in Docker. The drive has to be on the
+computer that runs Plex, so you turn it on there. The movie's page has the
+command; it looks like this:
 
 ```bash
-rclone mount :http: V: --http-url http://127.0.0.1:6464/api/virtual/drive/ --read-only --vfs-cache-mode off --dir-cache-time 1m --vfs-read-chunk-size 16M --buffer-size 32M
+rclone mount :http: V: --http-url http://192.168.1.20:6464/api/virtual/drive/ --read-only --vfs-cache-mode off --dir-cache-time 1m --vfs-read-chunk-size 16M --buffer-size 32M
 ```
 
-Run it on the computer that runs Plex and keep it running while you watch. Then
-add a Plex library of type Other Videos with that drive. In its advanced
-settings turn off video previews and credits detection, since each reads every
-film from start to end. After you change a virtual movie, scan the library again.
+Keep it running while you watch. Tell FansCut the drive's folder as that computer
+sees it, such as `V:\` or `/mnt/fanscut`, and choose **Add to Plex**. It does the
+rest and remembers the folder.
 
 With `server.auth: api_key`, the command also needs your key. Use the read-only
 `server.viewer_key`.
@@ -122,3 +147,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `POST /api/virtual/{id}/prepare` | Check the films again |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |
+| `POST /api/virtual/{id}/plex` | Add it to Plex, or show Plex the newest version; `{"folder": "…"}` when Plex runs elsewhere |
+| `GET /api/virtual/{id}/plex` | Whether it is in Plex, and what is still needed |
+| `GET /api/virtual/plex` | What Add to Plex needs, and whether the drive is on |
+| `DELETE /api/virtual/plex/drive` | Turn the drive off |
