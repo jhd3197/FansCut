@@ -44,6 +44,10 @@ release can be another one. Places it isn't sure of are marked, and what you
 don't have is left out and named. You can change everything after that, like in
 any virtual movie.
 
+The first time takes a while, because FansCut reads where everything is in the
+films. On a network drive the eight Harry Potter films (75 GB) took 7 minutes, and
+three 4K Lord of the Rings films (180 GB) 42. After that, changes take seconds.
+
 ## A whole show
 
 On a show's page choose **Join into one movie** and pick the seasons. The

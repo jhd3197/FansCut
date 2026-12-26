@@ -265,6 +265,7 @@ def test_the_cuts_that_come_with_fanscut_are_good():
     for x in known.values():
         segments = x["cut"]["parts"][0]["segments"]
         assert x["about"].endswith(".") and len(segments) > 1
+        assert all(x["cut"]["sources"][s["src"]]["duration"] for s in segments)
         for seg in segments:  # a fingerprint wherever something is cut
             assert set(sharing.cuts(x["cut"], seg)) == set(seg.get("anchors", {})), seg["src"]
     potter = known["harry-potter"]["cut"]
@@ -286,7 +287,7 @@ def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch)
         [row] = b.get("/api/virtual/ready").json()["ready"]  # not a show that isn't here
         assert (row["id"], row["count"], row["have"], row["missing"]) == (
             "harbor", 3, 2, ["No. 4"])
-        assert row["episodes"] and row["art"] and row["duration"] == 50 and not row["joined"]
+        assert row["episodes"] and row["art"] and row["duration"] == 25 + 35 and not row["joined"]
         r = b.post("/api/virtual/from-cut", json={"ready": "harbor"})
         assert r.status_code == 201 and r.json()["missing"] == ["No. 4"]
         assert len(view(b, r.json())["films"]) == 2

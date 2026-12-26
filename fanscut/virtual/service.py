@@ -796,7 +796,9 @@ class VirtualService:
             out.append({
                 "id": rid, "title": cut["title"], "about": x["about"], "count": len(segments),
                 "episodes": bool(series), "have": len(have), "art": [a for a in art if a],
-                "duration": sum(s["end"] - s["start"] for s, _ in have),
+                "duration": sum(s["end"] - s["start"] for s, _ in have[:-1])
+                + cut["sources"][have[-1][0]["src"]]["duration"]  # the last plays to its end
+                - have[-1][0]["start"],
                 "missing": [cut["sources"][s["src"]].get("note") or s["src"]
                             for s, m in zip(segments, here, strict=True) if m is None],
                 "joined": made.get(rid)})
