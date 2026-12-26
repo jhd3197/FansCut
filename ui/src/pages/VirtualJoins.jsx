@@ -68,7 +68,7 @@ function JoinRow({ v, i, change, busy, ...play }) {
   const f = v.films[i];
   const waits = f.joined?.old && v.state === 'preparing';
   return (
-    <li className="join">
+    <li className="join-row">
       <Preview key={`${f.joined?.clip}-${f.joined?.at}`} v={v} f={f} i={i} {...play} />
       <div className="join-what">
         <span className="join-title"><span className="virt-n">{i}</span> {v.films[i - 1].title} <span className="muted">into</span> {f.title}</span>

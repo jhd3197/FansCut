@@ -7,7 +7,7 @@ import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime, parseTime } from '../lib/time.js';
 import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, moved, placeOf, seasonName, sharedNotes, startTimes } from '../lib/virtual.js';
-import { ArtPoster, Crumbs, Poster, Section, Seg, enc, hm } from '../components/kit.jsx';
+import { ArtPoster, Crumbs, Poster, Section, enc, hm } from '../components/kit.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
 import { downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
