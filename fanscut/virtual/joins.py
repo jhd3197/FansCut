@@ -498,10 +498,9 @@ def _make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float, star
           mode: str) -> dict[str, Any]:
     a_head, b_head = before.film.head, after.film.head
     ahead = mkv.next_start(b_head, after.index, start + RING + LOOK)
-    if ahead is None:
-        raise JoinError("the next episode has no place to continue from")
+    enough = ahead[0] if ahead else float("inf")
     old = _Reel(cfg, before, end - 14_000, end + 8500)
-    new = _Reel(cfg, after, start - 6000, ahead[0] + 1500)
+    new = _Reel(cfg, after, start - 6000, enough + 1500)
     looks = []
     for reel, at in ((old, end), (new, start)):
         i, j = reel.at(at - LOOK), max(reel.at(at + LOOK), reel.at(at - LOOK) + 2)
@@ -517,7 +516,7 @@ def _make(cfg: FFmpegCfg, out: Path, before: Side, after: Side, end: float, star
     stop = _boundary(old, change - max(ROOM, half * old.frame + 100))
     ring = RING if fades else SHORT_RING
     place = mkv.next_start(b_head, after.index, begin + max(ring + 300, half * new.frame + 100))
-    if place is None or place[0] > ahead[0]:
+    if place is None or place[0] > enough:
         raise JoinError("the next episode has no place to continue from")
     resume, seen = place
     k1 = old.at(min(f.ms for f in old.frames[old.video] if f.cluster >= stop))
@@ -650,7 +649,7 @@ def _mux(out: Path, made: Path, video: int, times: list[int], fps: float,
     todo.sort(key=lambda x: x[0])
     tracks = {video: renumbered(head.video, video).raw, **{n: raw for n, raw, *_ in audio},
               **words}
-    part = out.with_name(f"{out.stem}.part.mkv")
+    part = made.with_name("clip.mkv")
     mkv.write(str(part), [tracks[n] for n in sorted(tracks)], video,
               [(n, f) for _, n, f in todo], length)
     part.replace(out)

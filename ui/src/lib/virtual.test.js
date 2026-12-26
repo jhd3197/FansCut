@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fmtBytes, isOpen, mountCommand, moved, placeOf, reasons, setGroups, sharedNotes, startTimes, toCheck, withSuggested } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fmtBytes, isOpen, joinLine, joinText, mountCommand, moved, nudged, placeOf, reasons, setGroups, sharedNotes, startTimes, toCheck, withSuggested } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -17,6 +17,38 @@ describe('frames to pick from', () => {
     expect(t).toContain(9114.2);
     expect(t[t.length - 1]).toBe(9116.2);
     expect(fineTimes(10, 20)[0]).toBe(0);
+  });
+});
+
+describe('joins', () => {
+  const films = [
+    { id: 'a', credits: 1288, duration: 1400 },
+    { id: 'b', start: 80, credits: 1290, duration: 1400, joined: { mode: 'blend', at: 1287.4, end: 1287.4, begin: 81.25 } },
+    { id: 'c', start: 90, duration: 1400, joined: { mode: 'straight', at: 2500 } },
+    { id: 'd', duration: 1400 },
+  ];
+
+  it('says what each one does, and all of them in a line', () => {
+    expect(joinText(films[1])).toBe('Blends at 21:27 of the movie');
+    expect(joinText(films[2])).toBe('Follows straight on at 41:40 of the movie');
+    expect(joinText(films[3])).toBe('Not made yet');
+    expect(joinLine(films)).toBe('1 blend, 1 follows as it is.');
+    expect(joinLine([films[0], films[1], films[1]])).toBe('2 blends.');
+    expect(joinLine([films[0], films[3]])).toBe('They are made when the movie is prepared.');
+  });
+
+  it('moves a point from where the scenes really change', () => {
+    expect(nudged(films, 1, 'credits', -1)[0].credits).toBe(1286.4);
+    expect(nudged(films, 1, 'credits', -1, 15)[0].credits).toBe(1271.4);
+    expect(nudged(films, 1, 'start', 1)[1].start).toBe(82.25);
+    expect(nudged(films, 2, 'start', -1)[2].start).toBe(89); // no clip: from the saved point
+    expect(nudged(films, 2, 'start', -200)[2].start).toBe(0.1);
+    expect(nudged(films, 2, 'credits', 500)[1].credits).toBe(1399.9);
+  });
+
+  it('is saved with its film', () => {
+    expect(choiceOf({ key: 'k', episode: 'S01E02', join: 'cut' })).toMatchObject({ episode: 'S01E02', join: 'cut' });
+    expect(choiceOf({ key: 'k', join: '', start: 4 })).toEqual({ key: 'k', credits: null, file: '', start: 4 });
   });
 });
 

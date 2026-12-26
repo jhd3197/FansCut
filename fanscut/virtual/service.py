@@ -111,6 +111,14 @@ def _join(doc: dict[str, Any], i: int) -> str:
     return joins.BEST if ready else joins.STRAIGHT
 
 
+def _asked(doc: dict[str, Any], i: int) -> list[Any]:
+    """What the join into film `i` was made from: it is another one when this changes."""
+    before, f = doc["films"][i - 1], doc["films"][i]
+    end = before["credits"]
+    return [ident(before), ident(f), _join(doc, i), f.get("start"),
+            None if end is None else end + doc["credits_seconds"]]
+
+
 def _carded(doc: dict[str, Any]) -> list[str]:
     """The films with an intermission in front of them."""
     return [f["title"] for i, f in enumerate(doc["films"]) if i and _join(doc, i) == joins.CARD]
@@ -386,11 +394,12 @@ class VirtualService:
         }
         if built.get("parts"):
             out |= {k: built[k] for k in ("size", "duration", "extra")}
-        for made in built.get("joins", []) if current else []:
-            if made["film"] < len(out["films"]):
-                out["films"][made["film"]]["joined"] = made
+        joined = {j["film"]: j for j in built.get("joins", [])}
         for i, f in enumerate(out["films"]):
-            f |= {"join": f.get("join", ""), "joins": _join(doc, i) if i else ""}
+            f |= {"join": f.get("join", ""), "joins": _join(doc, i) if i else "", "joined": None}
+            if i in joined:  # as it plays now; `old` = it is about to be another one
+                f["joined"] = {k: v for k, v in joined[i].items() if k not in ("film", "asked")} \
+                    | {"old": joined[i]["asked"] != _asked(doc, i)}
         # a scene that was drawn after the movie was prepared: it can be prepared again
         plain = [p for p in built.get("parts", []) if _is_card(p) and not p.get("drawn")]
         drawn = doc["style"] != drawings.PLAIN and bool(_carded(doc))
@@ -863,7 +872,7 @@ class VirtualService:
         out, notes = [parts[0]], []
         for i, kind in wanted.items():
             tick(1.0)
-            note: dict[str, Any] = {"film": i, "mode": kind, "why": ""}
+            note: dict[str, Any] = {"film": i, "mode": kind, "why": "", "asked": _asked(doc, i)}
             if kind == joins.CARD:
                 path, drawn = self._card(vid, doc, shown, i)
                 between: dict[str, Any] = {"kind": "card", "drawn": drawn}

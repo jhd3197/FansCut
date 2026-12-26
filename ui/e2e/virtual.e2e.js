@@ -127,13 +127,34 @@ test('join a show, pick where an episode starts and play it', async ({ page, req
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('link', { name: /^S01E02.*: Starts at 0:03/ })).toBeVisible();
 
+  // and the first one until its fourth: now they get a join
+  await page.getByRole('link', { name: /^S01E01.*: To its end/ }).click();
+  await page.getByLabel('It ends at').fill('0:04');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('link', { name: /^S01E01.*: Ends at 0:04/ })).toBeVisible();
+  await page.getByRole('link', { name: show.title }).click();
+  await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
+  await page.getByRole('link', { name: 'Joins', exact: true }).click();
+  await expect(page.getByText('1 cut, 2 follow as they are.')).toBeVisible();
+  await expect(page.getByText(/^Cuts at 0:04 of the movie$/)).toBeVisible();
+  const how = page.getByRole('radiogroup', { name: 'How S01E02 follows' });
+  await expect(how.getByRole('radio', { name: 'Best' })).toBeChecked();
+  await how.getByRole('radio', { name: 'Blend' }).click();
+  await expect(page.getByText(/^Blends at 0:04 of the movie$/)).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'S01E02 begins a second earlier' }).click();
+  await expect(page.getByRole('link', { name: '0:02.0' })).toBeVisible({ timeout: 20000 });
+  const preview = await request.get(`/api/virtual/${id}/joins/1/preview`);
+  expect(preview.headers()['content-type']).toBe('video/mp4');
+  await page.getByRole('button', { name: /^Play S01E01 into S01E02/ }).click();
+  await expect(page.locator('.join-view video, .join-view .pick-none').first()).toBeVisible();
+
   await page.getByRole('link', { name: show.title }).click();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
   const { file } = await (await request.get(`/api/virtual/${id}`)).json();
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_chapters', '-show_entries', 'format=duration',
     '-of', 'json', `${baseURL}/api/virtual/drive/${encodeURI(file)}`], { encoding: 'utf8' }));
   expect(probe.chapters.map((c) => c.tags.title)).toEqual(['S01E01', 'S01E02', 'S01E03', 'S02E01']);
-  expect(Math.abs(Number(probe.format.duration) - 21)).toBeLessThan(1.5);
+  expect(Math.abs(Number(probe.format.duration) - 20)).toBeLessThan(1.5); // 4 + 4 + 6 + 6
 
   await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
   await page.getByRole('button', { name: 'Delete it? The episodes stay' }).click();

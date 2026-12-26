@@ -239,7 +239,8 @@ function Between({ v, save, drawing }) {
           onClick={() => save({ intermission: !v.intermission })} />
         {v.intermission && plain && <Seconds key={v.intermission_seconds} id="v-int-s" min={3} max={120} value={v.intermission_seconds} onSave={(n) => save({ intermission_seconds: n })} />}
       </span>
-      {!v.intermission && <span className="tiny muted">The next {nounOf(v)} starts right away.</span>}
+      {!v.intermission && <span className="tiny muted">{v.series ? 'Each episode leads into the next: a blend or a cut once you use its points.' : `The next ${nounOf(v)} starts right away.`}</span>}
+      <Link className="tiny" to={`/virtual/${enc(v.id)}/joins`}>See each join</Link>
       {v.intermission && (
         <Link className="scene scene-now" to={`/virtual/${enc(v.id)}/intermission`}>
           {plain ? <span className="scene-plain" aria-hidden="true"><b>Intermission</b><span>Next: {v.films[1]?.title}</span></span>
@@ -374,6 +375,7 @@ export function VirtualPage() {
           <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. Nothing is copied.</span>
         </div>
         {todo >= 0 && v.state !== 'blocked' && <Link className="btn btn-primary" to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
+        {v.series && <Link className="btn" to={`/virtual/${enc(id)}/joins`}>Joins</Link>}
         {v.series && <Link className={`btn${open ? ' btn-primary' : ''}`} to={`/virtual/${enc(id)}/points`}>{open ? 'Leave out openings and credits' : 'Starts and ends'}</Link>}
       </header>
       <Notice msg={msg} onClose={clear} />

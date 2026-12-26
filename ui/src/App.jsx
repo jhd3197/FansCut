@@ -39,6 +39,7 @@ const VirtualCredits = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ d
 const VirtualStart = lazy(() => import('./pages/Virtual.jsx').then((m) => ({ default: m.VirtualStart })));
 const VirtualPoints = lazy(() => import('./pages/VirtualShow.jsx').then((m) => ({ default: m.VirtualPoints })));
 const JoinShow = lazy(() => import('./pages/VirtualShow.jsx').then((m) => ({ default: m.JoinShow })));
+const VirtualJoins = lazy(() => import('./pages/VirtualJoins.jsx').then((m) => ({ default: m.VirtualJoins })));
 const VirtualIntermission = lazy(() => import('./pages/VirtualIntermission.jsx').then((m) => ({ default: m.VirtualIntermission })));
 const VirtualPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.VirtualPoster })));
 const CollectionPosterPage = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.CollectionPosterPage })));
@@ -225,6 +226,7 @@ export function App() {
           <Route path="/virtual/:id/credits/:n" element={<VirtualCredits />} />
           <Route path="/virtual/:id/start/:n" element={<VirtualStart />} />
           <Route path="/virtual/:id/points" element={<VirtualPoints />} />
+          <Route path="/virtual/:id/joins" element={<VirtualJoins />} />
           <Route path="/virtual/:id/intermission" element={<VirtualIntermission />} />
           <Route path="/virtual/:id/cover" element={<VirtualPoster />} />
           <Route path="/collections/:id/poster" element={<CollectionPosterPage />} />

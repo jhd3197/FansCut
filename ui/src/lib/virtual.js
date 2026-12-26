@@ -115,9 +115,48 @@ export function episodeLine(f, first, last, creditsSeconds) {
 }
 
 // What the server needs of an entry of a virtual movie, a film or an episode, to save it.
-export const choiceOf = ({ key, episode, start, credits, file }) => ({
-  key, credits: credits ?? null, file: file || '', ...(episode ? { episode, start: start || null } : {}),
+export const choiceOf = ({ key, episode, start, credits, file, join }) => ({
+  key, credits: credits ?? null, file: file || '', ...(start ? { start } : {}),
+  ...(episode ? { episode, start: start || null } : {}), ...(join ? { join } : {}),
 });
+
+// How one film can lead into the next: [id, name, what it does].
+export const JOINS = [
+  ['best', 'Best', 'Blends when the ending fades to one colour, else cuts.'],
+  ['blend', 'Blend', 'The next scene comes in where the fade was. The music rings out over it.'],
+  ['cut', 'Cut', 'Straight to the next scene at the last clean picture, under the ringing music.'],
+  ['straight', 'As they are', 'One file after the other. Fades and plain pictures stay.'],
+  ['intermission', 'Intermission', 'A card or a drawn scene, for a pause.'],
+];
+
+// "Blends in at 22:14 of the movie": what a join does now.
+export function joinText(f) {
+  const j = f.joined;
+  if (!j) return 'Not made yet';
+  const does = { blend: 'Blends', cut: 'Cuts', intermission: 'An intermission starts', straight: 'Follows straight on' }[j.mode];
+  return `${does} at ${fmtTime(j.at)} of the movie`;
+}
+
+// "41 blends, 12 cuts.": all of them in a line.
+export function joinLine(films) {
+  const n = {};
+  for (const f of films.slice(1)) if (f.joined) n[f.joined.mode] = (n[f.joined.mode] || 0) + 1;
+  const names = { blend: ['blend', 'blends'], cut: ['cut', 'cuts'], intermission: ['intermission', 'intermissions'], straight: ['follows as it is', 'follow as they are'] };
+  const said = Object.entries(names).filter(([k]) => n[k]).map(([k, [one, more]]) => `${n[k]} ${n[k] === 1 ? one : more}`);
+  return said.length ? `${said.join(', ')}.` : 'They are made when the movie is prepared.';
+}
+
+// The films with one point of the join into film `i` moved by some seconds, from where the
+// scenes really change now: the end of the one before it, or its own start. `after`: the
+// seconds a film plays past its saved end.
+export function nudged(films, i, side, by, after = 0) {
+  const k = side === 'start' ? i : i - 1;
+  const j = films[i].joined;
+  const seen = side === 'start' ? j?.begin : j?.end && j.end - after;
+  const was = seen ?? films[k][side];
+  const to = Math.min(Math.max(0.1, was + by), (films[k].duration || Infinity) - 0.1);
+  return films.map((f, x) => (x === k ? { ...f, [side]: Math.round(to * 1000) / 1000 } : f));
+}
 
 const near = (a, b) => (a == null || b == null ? (a ?? null) === (b ?? null) : Math.abs(a - b) < 0.05);
 

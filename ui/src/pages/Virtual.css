@@ -48,6 +48,23 @@
 .point-fixed:hover { color: var(--faint); }
 .point-fixed:hover img { outline: none; }
 
+/* how one leads into the next */
+.join-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px 20px; margin: 0; }
+.join-kinds dt { font-weight: 600; font-size: 13px; }
+.join-kinds dd { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.joins { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--raised); }
+.join { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 10px 20px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--raised); }
+.join-view { position: relative; display: block; min-width: 0; }
+.join-view video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 6px; }
+.join-view img, .join-view .pick-none { margin-bottom: 0; }
+.join-view:disabled { cursor: default; }
+.join-play { position: absolute; left: 10px; bottom: 10px; padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / .72); color: #fff; font: 600 12px var(--font); }
+.join-what { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; }
+.join-title { font-weight: 600; }
+.join-title .muted { font-weight: 400; }
+.join-meets { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 4px; }
+.join-meet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+
 .virt-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 20px; }
 .virt-opt { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .virt-opt .inp { max-width: 200px; }
@@ -110,6 +127,7 @@
   .virt-episode > .more { grid-column: 3; }
   .point { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .point .virt-name { grid-column: 1 / -1; }
+  .join { grid-template-columns: minmax(0, 1fr); }
   .pick-frames { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
   .scenes { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .scene-top { position: static; grid-template-columns: minmax(0, 1fr); gap: 14px; }
