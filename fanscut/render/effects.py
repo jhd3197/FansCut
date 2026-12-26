@@ -6,13 +6,15 @@ filter_complex built from numbers only (no text from a recipe reaches the
 graph except a title, which ffmpeg reads from a file we write).
 
 Timing model. Segment k lasts d_k = (end - start) / speed + hold in the
-output and starts at T_k = sum of earlier d. Video and audio are cut into
-pieces whose lengths add up to exactly sum(d), so sync never drifts:
+output and starts at T_k = sum of earlier d, rounded to a whole output frame
+(frame_ends). Its picture is held or cut to exactly that many frames and its
+sound to the same length in samples, so a segment whose edges fall between
+frames can't push picture and sound apart, however many there are:
 
 * dissolve into k (duration x): segment k-1's video runs x past its cut,
   taken from the source when it has room (else the last frame is held), and
   xfade overlaps it: the overlap and the extension cancel out. Audio does the
-  same with acrossfade.
+  same (see join_sounds).
 * J-cut on k (j): k's audio starts j early (from before its in-point) and
   k-1's audio stops j early. L-cut (l): k-1's audio runs l late, k's starts
   l late.
@@ -31,6 +33,7 @@ from ..models import Segment
 
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter-SemiBold.ttf"
 DECLICK = 0.01
+RATE = 48000  # output sample rate
 
 
 # HDR (PQ / HLG) to SDR BT.709 per segment, for 1080p "fast" builds: linear light,
@@ -67,6 +70,66 @@ def atempo(speed: float) -> str:
     return ",".join(parts)
 
 
+def frame_ends(durations: list[float], fps: float) -> list[int]:
+    """The output frame each segment ends on: its planned end, to the nearest frame.
+
+    Rounding the running total, not each length, keeps every join within half a frame
+    of its plan. A segment always gets at least one frame.
+    """
+    ends: list[int] = []
+    t = 0.0
+    for d in durations:
+        t += d
+        ends.append(max((ends[-1] if ends else 0) + 1, round(t * fps)))
+    return ends
+
+
+def exact_frames(n: int) -> str:
+    """Filters that make a picture n frames long: extra ones go, the last one is held."""
+    return f"tpad=stop_mode=clone:stop=-1,trim=end_frame={n}"
+
+
+def exact_samples(n: int) -> str:
+    """Filters that make a sound n samples long: cut, or filled with silence."""
+    return f"apad,atrim=end_sample={n}"
+
+
+def join_sounds(samples: list[int], overlap: list[int]) -> list[str]:
+    """Filters that join the sounds [a0], [a1]... into [a].
+
+    Sound k is samples[k] long, and its first overlap[k] samples fade in over the last
+    ones of the sound before it. The overlap is cut out, faded and mixed on its own.
+    ffmpeg's acrossfade is not used: it can drop both sounds when the second one sits
+    earlier in the file, and a fade longer than its scene changes the cut's length.
+    """
+    lines: list[str] = []
+    order: list[str] = []
+    for k, size in enumerate(samples):
+        head = overlap[k]
+        tail = overlap[k + 1] if k + 1 < len(samples) else 0
+        parts = [(f"[a{k}h]", 0, head, "in"), (f"[a{k}b]", head, size - tail, ""),
+                 (f"[a{k}t]", size - tail, size, "out")]
+        parts = [p for p in parts if p[2] > p[1]]
+        if head:
+            lines.append(f"[a{k - 1}t][a{k}h]amix=inputs=2:duration=longest:normalize=0,"
+                         f"{exact_samples(head)}[x{k}];")
+            order.append(f"[x{k}]")
+        if len(parts) == 1:
+            order.append(f"[a{k}]")
+            continue
+        lines.append(f"[a{k}]asplit={len(parts)}"
+                     + "".join(f"[a{k}s{i}]" for i in range(len(parts))) + ";")
+        for i, (name, start, end, fade) in enumerate(parts):
+            f = f",afade=t={fade}:ss=0:ns={end - start}:curve=tri" if fade else ""
+            lines.append(f"[a{k}s{i}]atrim=start_sample={start}:end_sample={end},"
+                         f"asetpts=N/SR/TB{f}{name};")
+            if not fade:
+                order.append(name)
+    lines.append(f"{''.join(order)}concat=n={len(order)}:v=0:a=1[a]" if len(order) > 1
+                 else f"{order[0]}anull[a]")
+    return lines
+
+
 def _grade(g: dict[str, float]) -> list[str]:
     out = []
     if "exposure" in g or "contrast" in g or "saturation" in g:
@@ -82,7 +145,7 @@ def _grade(g: dict[str, float]) -> list[str]:
 
 def filter_script(segs: list[Segment], at: list[tuple[int, float]],
                   bridge: list[tuple[int, float] | None], first: dict[str, Any],
-                  infos: dict[str, dict[str, Any]], audio: bool, workdir: Path,
+                  audio: bool, workdir: Path,
                   out: Out, audio_map: dict[str, int] | None = None
                   ) -> tuple[str, dict[str, str]]:
     """(filter_complex script, extra work files) for an edited part."""
@@ -90,34 +153,26 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
     fps = round(first.get("fps") or 24, 3) or 24
     n = len(segs)
     fx = [s.fx or {} for s in segs]
-    dur = [s.duration for s in segs]
+    ends = frame_ends([s.duration for s in segs], fps)
+    starts = [0, *ends[:-1]]
+    frames = [e - s for s, e in zip(starts, ends, strict=True)]
+    dur = [c / fps for c in frames]
     files: dict[str, str] = {}
 
     # transitions into k: dissolve overlaps, dip/fade are fades at the join
-    xd = [0.0] * n
+    xd = [0] * (n + 1)  # dissolve into k, in frames; k-1's picture runs that much longer
     for k in range(1, n):
         t = fx[k].get("transition") or {}
         if t.get("type") == "dissolve":
-            xd[k] = min(t["duration"], dur[k - 1] / 2, dur[k] / 2)
-    # video extension of k-1 for a dissolve into k: from the source if it has room
-    vext_src = [0.0] * n
-    vext_hold = [0.0] * n
-    for k in range(1, n):
-        if xd[k]:
-            p = segs[k - 1]
-            sp = fx[k - 1].get("speed", 1.0)
-            room = ((infos[p.file].get("duration") or p.end) - p.end) / sp
-            if fx[k - 1].get("hold"):
-                room = 0.0  # a held frame continues as a hold
-            vext_src[k - 1] = min(xd[k], max(room, 0.0))
-            vext_hold[k - 1] = xd[k] - vext_src[k - 1]
+            xd[k] = min(max(1, round(t["duration"] * fps)), frames[k - 1] // 2, frames[k] // 2)
 
     lines: list[str] = []
     for k, s in enumerate(segs):
         f = fx[k]
         sp = f.get("speed", 1.0)
         v = f.get("video") or {}
-        src_end = s.end + vext_src[k] * sp
+        # a dissolve shows the source past the cut, unless the last frame is already held
+        src_end = s.end + (0.0 if f.get("hold") else xd[k + 1] / fps * sp)
         n_in, off = at[k]  # the segment's (seeked) input: its times are file time - off
         chain = [f"trim=start={s.start - off:.3f}:end={src_end - off:.3f}",
                  "setpts=PTS-STARTPTS"]
@@ -125,7 +180,8 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
             chain.append(TONEMAP)
         if sp != 1.0:
             chain.append(f"setpts=PTS/{sp:.6f}")
-        chain.append(f"fps={fps}")
+        # hold, a dissolve past the end of the file and edges between frames all land here
+        chain += [f"fps={fps}", exact_frames(frames[k] + xd[k + 1])]
         if v.get("crop"):
             x, y, cw, ch = v["crop"]
             chain.append(f"crop=iw*{cw:.5f}:ih*{ch:.5f}:iw*{x:.5f}:ih*{y:.5f}")
@@ -135,9 +191,6 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
         chain += _grade(v.get("grade") or {})
         chain.append(f"format={out.pix_fmt}")
-        hold = f.get("hold", 0.0) + vext_hold[k]
-        if hold:
-            chain.append(f"tpad=stop_mode=clone:stop_duration={hold:.3f}")
         fin = v.get("fade_in", 0.0)
         fout = v.get("fade_out", 0.0)
         t_in = f.get("transition") or {}
@@ -162,21 +215,19 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
             chain.append(f"drawtext=fontfile={_q(FONT)}:textfile={_q(tf)}:fontcolor=white:"
                          f"fontsize=h*0.045:x=w*0.06:y=h*0.84:alpha='{alpha}':"
                          f"enable='lt(t\\,{td:.3f})':shadowcolor=black@0.6:shadowx=2:shadowy=2")
+        chain.append("settb=AVTB")  # what concat puts out: xfade needs both sides alike
         lines.append(f"[{n_in}:v:0]{','.join(chain)}[v{k}];")
 
     # join video: xfade where a dissolve asks, else concat
-    cur, cur_len = "[v0]", dur[0] + vext_src[0] + vext_hold[0]
+    cur = "[v0]"
     for k in range(1, n):
         nxt = f"[vj{k}]"
-        own = dur[k] + vext_src[k] + vext_hold[k]
         if xd[k]:
-            off = cur_len - xd[k]
-            lines.append(f"{cur}[v{k}]xfade=transition=fade:duration={xd[k]:.3f}:"
-                         f"offset={off:.3f}{nxt};")
-            cur_len = cur_len - xd[k] + own
+            # half a frame early, so rounding can't start the overlap one frame late
+            lines.append(f"{cur}[v{k}]xfade=transition=fade:duration={xd[k] / fps:.6f}:"
+                         f"offset={(starts[k] - 0.5) / fps:.6f}{nxt};")
         else:
             lines.append(f"{cur}[v{k}]concat=n=2:v=1:a=0{nxt};")
-            cur_len += own
         cur = nxt
     lines.append(f"{cur}null[v];" if audio else f"{cur}null[v]")
     if not audio:
@@ -184,7 +235,7 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
 
     # audio pieces
     lead = [0.0] * n     # extra audio before the in-point (J-cut on k)
-    tail = [0.0] * n     # extra audio after the out-point (L-cut on k+1, crossfades)
+    tail = [0.0] * n     # extra audio after the out-point (L-cut on k+1)
     cut_head = [0.0] * n
     cut_tail = [0.0] * n
     axf = [0.0] * n      # crossfade into k
@@ -196,30 +247,35 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
         cut_tail[k - 1] += j
         tail[k - 1] += ll
         cut_head[k] += ll
-        axf[k] = max(segs[k].xfade_ms / 1000, xd[k])
-        tail[k - 1] += axf[k]  # the crossfade overlap, taken from real content
+        axf[k] = max(segs[k].xfade_ms / 1000, xd[k] / fps)
+    samples = [round((ends[k] / fps + tail[k] - cut_tail[k]) * RATE)
+               - round((starts[k] / fps + cut_head[k] - lead[k]) * RATE) for k in range(n)]
+    # a sound can't take longer to fade in than it lasts
+    overlap = [min(round(x * RATE), size) for x, size in zip(axf, samples, strict=True)]
+    # the overlap is real sound from after the out-point
+    samples = [size + x for size, x in zip(samples, [*overlap[1:], 0], strict=True)]
     for k, s in enumerate(segs):
         f = fx[k]
         a = f.get("audio") or {}
         sp = f.get("speed", 1.0)
-        length = dur[k] + lead[k] + tail[k] - cut_head[k] - cut_tail[k]
+        length = samples[k] / RATE
         if a.get("src") and s.audio_file and bridge[k] is not None:
             b_in, b_off = bridge[k]  # type: ignore[misc]
             a0 = a.get("start", 0.0) - lead[k] + cut_head[k]
             src = f"[{b_in}:a:{(audio_map or {}).get(s.audio_file, 0)}]"
-            chain = [f"atrim=start={max(a0, 0) - b_off:.3f}:end={max(a0, 0) + length - b_off:.3f}",
+            chain = [f"atrim=start={max(a0, 0) - b_off:.3f}:end={max(a0, 0) + length - b_off:.6f}",
                      "asetpts=PTS-STARTPTS"]
         else:
             a0 = s.start + (cut_head[k] - lead[k]) * sp
-            a1 = s.end + (tail[k] - cut_tail[k]) * sp
+            a1 = a0 + (length - f.get("hold", 0.0)) * sp  # a held frame is silent
             n_in, off = at[k]
             src = f"[{n_in}:a:{(audio_map or {}).get(s.file, 0)}]"
-            chain = [f"atrim=start={max(a0, 0) - off:.3f}:end={a1 - off:.3f}",
+            chain = [f"atrim=start={max(a0, 0) - off:.3f}:end={a1 - off:.6f}",
                      "asetpts=PTS-STARTPTS"]
             if sp != 1.0:
                 chain.append(atempo(sp))
-        chain += ["aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo",
-                  f"apad=whole_dur={length:.3f}", f"atrim=end={length:.3f}"]
+        chain += [f"aresample={RATE}", "aformat=sample_fmts=fltp:channel_layouts=stereo",
+                  exact_samples(samples[k])]
         if a.get("volume") is not None:
             chain.append(f"volume={a['volume']:.4f}")
         fi = max(a.get("fade_in", 0.0), DECLICK if not axf[k] else 0.0)
@@ -234,13 +290,5 @@ def filter_script(segs: list[Segment], at: list[tuple[int, float]],
         if fo:
             chain.append(f"afade=t=out:st={max(length - fo, 0):.3f}:d={min(fo, length):.3f}")
         lines.append(f"{src}{','.join(chain)}[a{k}];")
-    cur = "[a0]"
-    for k in range(1, n):
-        nxt = f"[aj{k}]"
-        if axf[k]:
-            lines.append(f"{cur}[a{k}]acrossfade=d={axf[k]:.3f}:c1=tri:c2=tri{nxt};")
-        else:
-            lines.append(f"{cur}[a{k}]concat=n=2:v=0:a=1{nxt};")
-        cur = nxt
-    lines.append(f"{cur}anull[a]")
+    lines += join_sounds(samples, overlap)
     return "\n".join(lines) + "\n", files

@@ -124,7 +124,7 @@ def test_movie_source_sync_and_render(movie_client, movie_library, cfg):
         "Tide Pool (Film Cut)/Tide Pool (Film Cut).mkv")
     assert any("not in your edition" in w for w in part["warnings"])
     assert len(part["segments"]) == 3  # the missing scene is skipped
-    assert "acrossfade=d=0.400" in part["files"]["filter.txt"]
+    assert "afade=t=in:ss=0:ns=19200" in part["files"]["filter.txt"]
 
     # the estimate before any build on this machine uses typical speeds
     est = movie_client.get(f"/api/timelines/{tid}/estimate").json()
