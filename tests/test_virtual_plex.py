@@ -15,6 +15,7 @@ from marcarr.common.errors import AppError
 
 from fanscut.server import create_app
 from fanscut.virtual import drive as drives
+from fanscut.virtual import finder, readymade, sharing
 from fanscut.virtual import plex as plexes
 from tests.conftest import PLEX, needs_ffmpeg
 from tests.test_virtual import film
@@ -177,6 +178,33 @@ def test_one_button_when_a_film_needs_a_copy(client, plex, movies):
     now = client.get(f"/api/virtual/{vid}/plex").json()
     assert now["job"]["status"] == "done" and now["added"], now["job"]
     assert sum(f["converted"] for f in client.get(f"/api/virtual/{vid}").json()["films"]) == 1
+
+
+@pytest.mark.parametrize("odd", [False, True])
+def test_one_button_for_a_ready_made_cut(client, plex, movies, monkeypatch, odd):
+    """Its places are looked for before it is prepared, and Plex waits for all of it: also for
+    the copy of a film that does not fit."""
+    ids = {"M901": 901, "M902": 902}
+    monkeypatch.setattr(finder, "_titles", lambda: {
+        "tide pool": [(2001, 901)], "tide pool two": [(2003, 902)]})
+    cut = sharing.read({
+        "schema": 2, "kind": "timeline", "title": "Both Tides", "series": {"title": "Both Tides"},
+        "sources": {k: {"kind": "movie", "tmdb": n, "duration": 4} for k, n in ids.items()},
+        "parts": [{"title": "All", "segments": [{"src": k, "start": 0, "end": 4} for k in ids]}]})
+    monkeypatch.setattr(readymade, "known", lambda: {"tides": {"about": "", "cut": cut}})
+    file = movies / "Tide Pool Two (2003)" / "film.mkv"
+    whole = file.read_bytes()  # the other tests use it too
+    try:
+        if odd:
+            film(file, seconds=4, size="320x240")
+        r = client.post("/api/virtual/from-cut", json={"ready": "tides"})
+        assert r.status_code == 201, r.text
+        now = add(client, r.json()["id"])
+        v = client.get(f"/api/virtual/{r.json()['id']}").json()
+    finally:
+        file.write_bytes(whole)
+    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, odd]
+    assert now["job"]["status"] == "done" and now["added"], now["job"]
 
 
 def test_the_movie_in_plex_is_not_taken_for_a_film(client, plex):

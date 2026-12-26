@@ -43,7 +43,8 @@ shows the ones your library has films or episodes for:
 **Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
 finds where each film or episode starts and ends in your own files, so your
 release can be another one. Places it isn't sure of are marked, and what you
-don't have is left out and named. You can change everything after that, like in
+don't have is left out and named. A file that doesn't fit the others gets
+[a copy that does](#a-copy-that-fits). You can change everything after that, like in
 any virtual movie.
 
 The first time takes a while, because FansCut reads where everything is in the
