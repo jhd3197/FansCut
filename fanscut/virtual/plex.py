@@ -1,0 +1,311 @@
+"""Add to Plex: a virtual movie in the user's own Plex, with one button.
+
+The steps are the ones a person would do: turn on the drive (drive.py), add a library of
+type Other Videos for it, scan, and give the movie its cover. Every step looks first, so
+running it again brings Plex up to date and never makes a second library."""
+
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import re
+import socket
+import time
+from base64 import b64encode
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+
+from marcarr.common.clients import PlexClient
+from marcarr.common.errors import AppError, ClientError
+
+from ..categories.shelves import send_poster, tail
+from .drive import WINDOWS, Drive
+
+if TYPE_CHECKING:
+    from marcarr.common.jobs import JobContext
+
+    from ..core import Core
+
+KIND = "virtual_plex"
+ITEM = "virtual"  # its kind in the plex_items table
+LIBRARY = "FansCut movies"
+# (agent, scanner, language) of an "Other Videos" library, newest first: Plex renamed them
+# over the years and refuses the names it no longer has
+MAKERS = (("tv.plex.agents.none", "Plex Video Files", "xn"),
+          ("com.plexapp.agents.none", "Plex Video Files", "xn"),
+          ("com.plexapp.agents.none", "Plex Video Files Scanner", "xn"))
+# settings that make Plex read every film from start to end
+READS_ALL = ("enableBIFGeneration", "enableCreditsMarkerGeneration",
+             "enableIntroMarkerGeneration", "enableAdMarkerGeneration",
+             "enableVoiceActivityGeneration")
+FOUND_IN = 150.0  # seconds Plex gets to find the movie
+ASK_AGAIN = 30.0  # ...and how often it is asked to scan meanwhile
+
+
+def same_folder(a: str, b: str) -> bool:
+    return a.rstrip("\\/").casefold() == b.rstrip("\\/").casefold()
+
+
+def inside(root: str, *names: str) -> str:
+    """A path below `root`, written the way the computer that has it writes paths."""
+    sep = "\\" if "\\" in root or re.match(r"^[A-Za-z]:", root) else "/"
+    return sep.join([root.rstrip("\\/"), *names])
+
+
+def is_here(url: str) -> bool:
+    """Whether that address is this computer (a container is a computer of its own)."""
+    if Path("/.dockerenv").exists():
+        return False
+    host = urlsplit(url).hostname or ""
+    if host == "localhost":
+        return True
+    try:
+        found = {str(info[4][0]) for info in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False
+    for ip in found:
+        if ipaddress.ip_address(ip.split("%")[0]).is_loopback:
+            return True
+        kind = socket.AF_INET6 if ":" in ip else socket.AF_INET
+        with socket.socket(kind, socket.SOCK_DGRAM) as s:
+            try:
+                s.bind((ip, 0))  # only works with an address of this computer
+                return True
+            except OSError:
+                continue
+    return False
+
+
+class InPlex:
+    def __init__(self, core: Core):
+        self.core = core
+        self.drive = Drive(core)
+        self._here: tuple[str, bool] = ("", False)
+
+    # -- what the page shows ----------------------------------------------------------
+    @property
+    def _plex(self) -> PlexClient:
+        client = self.core.library.plex()
+        assert client is not None
+        return client
+
+    def set_up(self) -> bool:
+        return bool(self.core.cfg.library.plex.url and self.core.cfg.library.plex.token)
+
+    def here(self) -> bool:
+        """Whether Plex runs on this computer, so FansCut's own drive is there for it."""
+        url = self.core.cfg.library.plex.url
+        if self._here[0] != url:
+            self._here = (url, is_here(url))
+        return self._here[1]
+
+    def status(self) -> dict[str, Any]:
+        """What Add to Plex needs, the same for every movie."""
+        saved = self.drive.saved()
+        here = self.set_up() and self.here()
+        missing = self.drive.missing() if here else []
+        return {"set_up": self.set_up(), "here": here, "windows": WINDOWS, "missing": missing,
+                "ready": self.set_up() and not missing and bool(here or saved["folder"]),
+                "drive": {"on": bool(saved["on"]), "at": saved["at"],
+                          "running": self.drive.running()},
+                "folder": saved["folder"]}
+
+    def _item(self, vid: str) -> dict[str, Any] | None:
+        return next((i for i in self.core.plex_items(ITEM) if i["ref"] == vid), None)
+
+    def view(self, vid: str) -> dict[str, Any]:
+        row = self.core.virtual._row(vid)
+        job = next((j for j in self.core.jobs.list(limit=200)
+                    if j["kind"] == KIND and j["payload"].get("virtual_id") == vid), None)
+        item = self._item(vid)
+        return {**self.status(),
+                "added": {k: item["detail"].get(k) for k in ("url", "library", "notes")}
+                if item else None,
+                "old": item is not None and item["detail"].get("version") != self._version(row),
+                "job": {k: job[k] for k in ("id", "status", "progress", "message")}
+                if job else None}
+
+    def _version(self, row: dict[str, Any]) -> str:
+        """Changes when Plex has something new to show: other films, another cover."""
+        cover = self.core.virtual._cover_name(row["title"], row["doc"])
+        return f"{row['built'].get('signature', '')} {cover}"
+
+    # -- asking for it ----------------------------------------------------------------
+    def submit(self, vid: str, folder: str = "") -> dict[str, Any]:
+        """Queue it. It waits its turn after the job that prepares the movie."""
+        row = self.core.virtual._row(vid)
+        if folder.strip():
+            self.drive.save(folder=folder.strip())
+        now = self.status()
+        if not now["set_up"]:
+            raise AppError("Plex is not set up: add it in Settings")
+        if now["missing"]:
+            names = " and ".join(m["name"] for m in now["missing"])
+            raise AppError(f"Install {names} first")
+        if not now["ready"]:
+            raise AppError("Say which folder the drive is on the computer that runs Plex")
+        return self.core.worker.submit(KIND, f"Add {row['title']} to Plex",
+                                       {"virtual_id": vid})
+
+    def changed(self, vid: str) -> None:
+        """After a movie was prepared again: Plex should see the new version."""
+        if self._item(vid) and self.status()["ready"]:
+            self.submit(vid)
+
+    def files(self) -> set[str]:
+        """tail() of every file on the drive, so FansCut does not take them for films."""
+        return {tail(f"{n}/{n}.mkv") for n in self.core.virtual.folders()}
+
+    def forget(self, vid: str) -> None:
+        """After a movie was deleted: Plex drops it at its next scan."""
+        item = self._item(vid)
+        if item is None:
+            return
+        self.core.db.execute("DELETE FROM plex_items WHERE kind = ? AND ref = ?", (ITEM, vid))
+        section = item["detail"].get("section")
+        if section and self.set_up():
+            with contextlib.suppress(ClientError):  # Plex is off: it finds out later
+                self._plex.refresh_section(section)
+
+    # -- the job ----------------------------------------------------------------------
+    def add(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        vid = payload["virtual_id"]
+        row = self.core.virtual._row(vid)
+        if not row["built"].get("parts"):
+            raise AppError(f"{row['title']} can't play yet. Its page says why.")
+        name = self.core.virtual.name(row)
+        ctx.phase(1, 4, "Turning on the drive")
+        root = self._root(name, ctx)
+        ctx.phase(2, 4, "Finding the Plex library")
+        section, notes = self._library(root)
+        ctx.phase(3, 4, "Plex is looking at the movie")
+        item = self._find(section, root, name, ctx)
+        ctx.phase(4, 4, "Sending the cover")
+        self._cover(vid, item)
+        self.core._remember_plex(ITEM, vid, item, row["title"], {
+            "section": section["key"], "library": section["title"], "notes": notes,
+            "url": self.core._plex_web(item), "version": self._version(row)})
+        return {"message": f"{row['title']} is in Plex, in {section['title']}"}
+
+    def _root(self, name: str, ctx: JobContext) -> str:
+        """The folder with the movies, as Plex opens it."""
+        if not self.here():
+            return str(self.drive.saved()["folder"])
+        root = self.drive.start()
+        until = time.monotonic() + 30
+        while name not in self.drive.names(self.drive.saved()["at"]):  # it keeps a list
+            ctx.check()
+            if time.monotonic() > until:
+                raise AppError(f"{name} does not show up on the drive {root}")
+            time.sleep(0.5)
+        return root
+
+    def _sections(self) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = (self._plex.request("GET", "/library/sections").get(
+            "MediaContainer") or {}).get("Directory") or []
+        return [{**s, "key": str(s["key"])} for s in found if s.get("type") == "movie"]
+
+    def _library(self, root: str) -> tuple[dict[str, Any], list[str]]:
+        """(the library for that folder, what the user should know about it)."""
+        def there(found: list[dict[str, Any]]) -> dict[str, Any] | None:
+            return next((s for s in found for at in s.get("Location") or []
+                         if same_folder(str(at.get("path", "")), root)), None)
+
+        found = self._sections()
+        section = there(found)
+        if section:
+            on = [s for s in self._settings(section["key"]) if s in READS_ALL]
+            return section, [f"In Plex, turn off video previews and credits detection for "
+                             f"{section['title']}. Each reads every film from start to end."
+                             ] if on else []
+        # as on this server first: a library of the same kind that the user made
+        own = [(str(s["agent"]), str(s["scanner"]), str(s.get("language") or "xn"))
+               for s in found if str(s.get("agent", "")).endswith(".agents.none")
+               and s.get("scanner")]
+        said = ""
+        for agent, scanner, language in dict.fromkeys([*own, *MAKERS]):
+            try:
+                self._plex.request("POST", "/library/sections", expect="none", params={
+                    "name": LIBRARY, "type": "movie", "agent": agent, "scanner": scanner,
+                    "language": language, "location": root, "prefs[enableBIFGeneration]": 0})
+            except ClientError as exc:
+                said = str(exc)
+                if getattr(exc, "status", None) in (401, 403):
+                    raise
+            section = there(self._sections())
+            if section:
+                self._quiet(section)
+                return section, []
+        if self._sees(root) is False:
+            raise AppError(self._blind(root))
+        raise AppError(f"Plex did not take a new library for {root} ({said}). Add it in Plex: "
+                       "type Other Videos, that folder. Then choose Add to Plex again")
+
+    def _settings(self, section: str) -> dict[str, Any]:
+        """A library's settings that are on."""
+        try:
+            found = (self._plex.request("GET", f"/library/sections/{section}/prefs").get(
+                "MediaContainer") or {}).get("Setting") or []
+        except ClientError:
+            return {}
+        return {str(s.get("id")): s.get("value") for s in found
+                if str(s.get("value", "")).lower() not in ("", "0", "false", "none", "never")}
+
+    def _quiet(self, section: dict[str, Any]) -> None:
+        on = self._settings(section["key"])
+        for name in (n for n in READS_ALL if n in on):
+            with contextlib.suppress(ClientError):  # not a switch of one library here
+                self._plex.request("PUT", f"/library/sections/{section['key']}", expect="none",
+                                   params={"agent": section.get("agent", ""),
+                                           f"prefs[{name}]": 0})
+
+    def _find(self, section: dict[str, Any], root: str, name: str, ctx: JobContext) -> str:
+        """Its item in Plex, once Plex has scanned it."""
+        want = tail(f"{name}/{name}.mkv")
+        until, scan = time.monotonic() + FOUND_IN, 0.0
+        while True:
+            now = time.monotonic()
+            if now >= scan:
+                self._plex.request("GET", f"/library/sections/{section['key']}/refresh",
+                                   params={"path": inside(root, name)}, expect="none")
+                scan = now + ASK_AGAIN
+            for m in self._plex.movies(section["key"]):
+                for media in m.get("Media") or []:
+                    if any(tail(str(p.get("file", ""))) == want for p in media.get("Part") or []):
+                        return str(m["ratingKey"])
+            if now > until:
+                raise AppError(self._blind(root) if self._sees(root) is False else
+                               f"Plex has not found {name} yet. It may still be scanning: "
+                               "choose Add to Plex again in a minute")
+            ctx.check()
+            time.sleep(2)
+
+    def _sees(self, root: str) -> bool | None:
+        """Whether Plex can open that folder (None: it does not say)."""
+        coded = b64encode(root.encode()).decode()
+        if "/" in coded:
+            return None
+        try:
+            found = self._plex.request("GET", f"/services/browse/{coded}",
+                                       params={"includeFiles": 0}).get("MediaContainer") or {}
+        except ClientError:
+            return False
+        return bool(found.get("Path") or found.get("size"))
+
+    def _blind(self, root: str) -> str:
+        if not self.here():
+            return f"Plex can't open {root}. Check that the drive is on, on the computer with Plex"
+        if WINDOWS:
+            return (f"Plex can't open {root}. A drive is only there for the Windows user who "
+                    "started it: run FansCut and Plex as the same user, neither as administrator")
+        return (f"Plex can't open {root}. Plex has a user of its own: add the line "
+                "user_allow_other to /etc/fuse.conf, turn the drive off here and try again")
+
+    def _cover(self, vid: str, item: str) -> None:
+        picture = self.core.virtual.cover(vid)
+        if picture is None:
+            return
+        with contextlib.suppress(ClientError, OSError):  # then Plex shows a frame of it
+            send_poster(self._plex, item, picture.read_bytes())
+

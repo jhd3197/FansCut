@@ -68,11 +68,11 @@ export function stages(job) {
 
 const KIND = {
   timeline_render: 'Build', timeline_sync: 'Sync', render: 'Render', detect: 'Find OP/ED', find_similar: 'Search',
-  virtual_prepare: 'Prepare', virtual_find: 'Search', categories_sync: 'Sync', scene_index: 'Analyse', scene_signals: 'Analyse', scene_label: 'Tag', scene_tag: 'Tag',
+  virtual_prepare: 'Prepare', virtual_find: 'Search', virtual_plex: 'Add to Plex', categories_sync: 'Sync', scene_index: 'Analyse', scene_signals: 'Analyse', scene_label: 'Tag', scene_tag: 'Tag',
 };
 const BUILDS = ['timeline_render', 'render'];
 // The job's subject without the verb the server puts in front ("Render X" -> "X").
-const jobTitle = (j) => j.title.replace(/^(Render|Sync|Index scenes of|Measure signals of|Tag|Search|Prepare) /, '');
+const jobTitle = (j) => j.title.replace(/^Add (.+) to Plex$/, '$1').replace(/^(Render|Sync|Index scenes of|Measure signals of|Tag|Search|Prepare) /, '');
 const jobKind = (j) => KIND[j.kind] || 'Job';
 
 // Where a job's result is best looked at: [[to, label], ...], first one first.
@@ -81,7 +81,7 @@ export function jobLinks(job) {
   if (job.kind === 'timeline_sync' && p.timeline_id) return [[`/cuts/${enc(p.timeline_id)}/build`, 'Review']];
   if (job.kind === 'timeline_render' && p.timeline_id) return [[`/cuts/${enc(p.timeline_id)}`, 'Open cut']];
   if (job.kind === 'categories_sync') return [[p.category ? `/categories/${enc(p.category)}` : '/categories', p.category ? 'Open category' : 'Open categories']];
-  if (job.kind === 'virtual_prepare' && p.virtual_id) return [[`/virtual/${enc(p.virtual_id)}`, 'Open movie']];
+  if (['virtual_prepare', 'virtual_plex'].includes(job.kind) && p.virtual_id) return [[`/virtual/${enc(p.virtual_id)}`, 'Open movie']];
   if (job.kind.startsWith('scene_') && p.key) {
     return [[`/movies/${enc(p.key)}/scenes`, 'Scenes and tags'], [`/movies/${enc(p.key)}`, 'Open film']];
   }

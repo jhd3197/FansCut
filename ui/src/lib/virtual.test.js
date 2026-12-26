@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, coarseTimes, copyLabels, coverUrl, endLine, fileUrl, fineTimes, fmtBytes, mountCommand, moved, reasons, setGroups } from './virtual.js';
+import { byGroup, coarseTimes, copyLabels, coverUrl, endLine, fileUrl, fineTimes, fmtBytes, mountCommand, moved, plexStep, reasons, setGroups, wingetCommand } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -90,6 +90,17 @@ describe('series in the library', () => {
     expect(g.ready.map((s) => s.name)).toEqual(['Grown', 'Whole', 'Gaps']);
     expect([g.some.length, g.blocked.length, g.unchecked.length]).toEqual([0, 1, 1]);
     expect(setGroups(sets, ' f ').ready.map((s) => s.name)).toEqual(['Whole']);
+  });
+
+  it('says where a movie stands with Plex', () => {
+    const added = { library: 'FansCut movies' };
+    expect(plexStep(undefined)).toBe('');
+    expect(plexStep({ job: null, added: null })).toBe('new');
+    expect(plexStep({ job: { status: 'queued' }, added })).toBe('adding');
+    expect(plexStep({ job: { status: 'failed' }, added: null })).toBe('failed');
+    expect(plexStep({ job: { status: 'done' }, added, old: true })).toBe('old');
+    expect(plexStep({ job: { status: 'done' }, added, old: false })).toBe('added');
+    expect(wingetCommand('Rclone.Rclone')).toBe('winget install --exact --id Rclone.Rclone');
   });
 
   it('gives a cover an address that changes with it', () => {
