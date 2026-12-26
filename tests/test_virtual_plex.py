@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import time
+from base64 import b64decode
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -31,6 +32,8 @@ class FakePlex:
     def __init__(self, root: str):
         self.root, self.drive = root, []
         self.takes = {NEW}  # the kinds of library it can make
+        self.edits = True  # a library's folders can be changed
+        self.gone = set()  # folders it can't open any more
         self.sections = [{"key": "1", "type": "movie", "title": "Movies", "scanner": "Plex Movie",
                           "agent": "tv.plex.agents.movie", "Location": [{"path": "/films"}]}]
         self.prefs = {"enableBIFGeneration": "1", "enableCreditsMarkerGeneration": "scheduled",
@@ -45,7 +48,8 @@ class FakePlex:
 
     def __call__(self, request):
         url = urlsplit(request.url)
-        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        q = {k: v if k == "location" and request.method == "PUT" else v[0]
+             for k, v in parse_qs(url.query).items()}
         assert request.headers["X-Plex-Token"] == "tok"
         if request.method != "GET":
             self.calls.append((request.method, url.path, q))
@@ -65,10 +69,16 @@ class FakePlex:
             self.library(q["name"], (q["agent"], q["scanner"]))
             return {}
         if path.startswith("/services/browse/"):
+            if b64decode(path.rsplit("/", 1)[1]).decode() in self.gone:
+                return None
             return {"size": len(self.drive)} if self.drive else None
         if path.endswith("/prefs"):
             return {"Setting": [{"id": k, "value": v} for k, v in self.prefs.items()]}
         if m := re.fullmatch(r"/library/sections/(\d+)(/refresh|/all)?", path):
+            if method == "PUT" and "location" in q:
+                if not self.edits:
+                    return None
+                self.sections[int(m[1]) - 1]["Location"] = [{"path": at} for at in q["location"]]
             if method == "PUT" and not m[2]:
                 self.prefs |= {k[6:-1]: v for k, v in q.items() if k.startswith("prefs[")}
             if m[2] == "/refresh" and m[1] != "1":
@@ -369,6 +379,64 @@ def test_a_library_made_by_hand_is_used_and_left_as_it_is(client, plex):
     assert now["added"]["library"] == "My virtual films"
     assert made(plex) == [] and plex.prefs["enableBIFGeneration"] == "1"
     assert "turn off video previews" in now["added"]["notes"][0]
+
+
+def at(plex, key: int) -> list[str]:
+    return [f["path"] for f in plex.sections[key - 1]["Location"]]
+
+
+def move(client, plex, monkeypatch, root: str):
+    """The drive comes back under another letter."""
+    def start(self):
+        self.save(on=True, at=root.rstrip("\\"))
+        plex.root, plex.drive = root, client.core.virtual.folders()
+        return root
+    monkeypatch.setattr(drives.Drive, "start", start)
+
+
+def test_another_letter_moves_the_library_with_every_movie(client, plex, monkeypatch):
+    one, two = make(client), make(client, title="Tides Again")
+    add(client, one)
+    add(client, two)
+    move(client, plex, monkeypatch, "W:\\")
+    plex.gone = {"V:\\"}
+    assert add(client, one)["job"]["status"] == "done"
+    assert (len(made(plex)), at(plex, 2)) == (1, ["W:\\"])
+    # the other one has a new place in Plex too, and was looked up there
+    assert {i["ref"]: i["detail"]["root"] for i in client.core.plex_items(plexes.ITEM)} == {
+        one: "W:\\", two: "W:\\"}
+
+
+def test_the_old_letter_stays_when_something_else_has_it_now(client, plex, monkeypatch):
+    vid = make(client)
+    add(client, vid)
+    move(client, plex, monkeypatch, "W:\\")
+    add(client, vid)
+    assert (len(made(plex)), at(plex, 2)) == (1, ["V:\\", "W:\\"])
+
+
+def test_a_second_fanscut_shares_the_library_of_the_first(client, plex):
+    plex.library(plexes.LIBRARY)
+    plex.sections[-1]["Location"] = [{"path": "X:\\"}]
+    plex.gone = {"X:\\"}  # that one is not running now: its movies stay
+    now = add(client, make(client))
+    assert now["job"]["status"] == "done" and now["added"]["library"] == plexes.LIBRARY
+    assert (made(plex), at(plex, 2)) == ([], ["X:\\", "V:\\"])
+
+
+def test_only_a_library_of_that_kind_is_shared(client, plex):
+    plex.library(plexes.LIBRARY, ("tv.plex.agents.movie", "Plex Movie"))
+    plex.sections[-1]["Location"] = [{"path": "D:\\films"}]
+    add(client, make(client))
+    assert (len(made(plex)), at(plex, 2)) == (1, ["D:\\films"])
+
+
+def test_a_plex_that_refuses_the_folder_gets_a_new_library(client, plex):
+    plex.library(plexes.LIBRARY)
+    plex.sections[-1]["Location"] = [{"path": "X:\\"}]
+    plex.edits = False
+    assert add(client, make(client))["job"]["status"] == "done"
+    assert (len(made(plex)), at(plex, 2)) == (1, ["X:\\"])
 
 
 def test_when_plex_takes_no_library_it_says_how_to_add_one(client, plex):

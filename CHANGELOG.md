@@ -16,8 +16,8 @@ series in your library and joins them; a collection's page can too. You pick
 where each film's credits start from its own frames; a film without a picked
 point plays in full. Covers are collages of the films' own posters. **Add to
 Plex** does the rest with one button: a drive with the movies (it needs rclone,
-and WinFsp on Windows), a Plex library for it, and the cover. Jellyfin and VLC
-play a direct address. Films with the same picture size only, for now. Fifty
+and WinFsp on Windows), one Plex library for all of them, and the cover. Jellyfin
+and VLC play a direct address. Films with the same picture size only, for now. Fifty
 drawn intermissions name the film that comes next, and a poster editor with
 seven designs makes the cover, or upload your own. See `docs/virtual-movies.md`.
 
