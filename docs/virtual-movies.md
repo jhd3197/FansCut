@@ -222,6 +222,10 @@ starts and off when it stops, so the movie plays while FansCut is running.
   off, since each reads every film from start to end. If you already have a library for that
   drive, FansCut uses it, leaves its settings alone and tells you when one of
   those is on.
+- Every virtual movie goes in that one library. When the drive gets another letter,
+  or a second FansCut uses the same Plex, its folder is added to FansCut movies
+  instead of making another library. Movies on a new letter are new to Plex, so it
+  forgets how far you had watched them.
 - After you change a movie, FansCut shows Plex the new version by itself. After
   you only changed its cover, choose **Update in Plex**.
 - On Windows a drive is only there for the user who started it. Run FansCut and
