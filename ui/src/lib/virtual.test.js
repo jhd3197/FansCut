@@ -117,14 +117,14 @@ describe('the drawn intermissions', () => {
 
 describe('series in the library', () => {
   const film = (title, key) => ({ title, key });
-  const mp4 = (n) => ({ film: n, text: 'its file is MP4: only MKV films can be joined so far' });
+  const avi = (n) => ({ film: n, text: 'its file is AVI: only MKV and MP4 films can be joined so far' });
 
   it('says shortly why a series cannot be joined', () => {
     const films = [film('One', 'a'), film('Gone', null), film('Two', 'b'), film('Three', 'c')];
-    expect(reasons({ films, problems: [mp4(0), mp4(1), mp4(2)] })).toBe('All 3 are MP4 files');
-    expect(reasons({ films, problems: [mp4(0)] })).toBe('1 is an MP4 file');
+    expect(reasons({ films, problems: [avi(0), avi(1), avi(2)] })).toBe('All 3 are AVI files');
+    expect(reasons({ films, problems: [avi(0)] })).toBe('1 is an AVI file');
     // the number counts the films you have, so 2 is Three
-    expect(reasons({ films, problems: [mp4(0), mp4(1), { film: 2, text: 'it has HDR10' }] })).toBe('2 are MP4 files. Three: it has HDR10');
+    expect(reasons({ films, problems: [avi(0), avi(1), { film: 2, text: 'it has HDR10' }] })).toBe('2 are AVI files. Three: it has HDR10');
     expect(reasons({ films, problems: [{ film: null, text: 'No two fit.' }] })).toBe('No two fit');
   });
 

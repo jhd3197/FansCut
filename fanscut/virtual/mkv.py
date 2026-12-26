@@ -1,4 +1,4 @@
-"""Join MKV files without copying them.
+"""Join MKV files without copying them. An MP4 is read as an MKV: see `mp4.py`.
 
 A joined file is a small generated header (tracks, chapters, seek index) followed by
 clusters that still live in the original films. `Layout.read` answers any byte range by
@@ -24,9 +24,12 @@ from array import array
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 from marcarr.common.errors import AppError
+
+if TYPE_CHECKING:
+    from .mp4 import Film as Mp4
 
 INDEX_VERSION = 2  # bump when read_index learns something new; older indexes are re-read
 THREADS = 48  # a cluster hop is one round trip on a network share, so many at once
@@ -104,12 +107,34 @@ def num(b: bytes) -> int:
 
 
 # -- reading a film -----------------------------------------------------------------
+def _open(path: str) -> BinaryIO:
+    """A film as the bytes of an MKV, whatever it is."""
+    from . import mp4  # which builds on this module
+    f = open(path, "rb", buffering=0)  # noqa: SIM115 - whoever asked closes it
+    try:
+        if mp4.is_mp4(f.read(8)):
+            return cast(BinaryIO, mp4.File(path, cast(BinaryIO, f)))
+        f.seek(0)
+    except BaseException:
+        f.close()
+        raise
+    return cast(BinaryIO, f)
+
+
+def _as_mp4(path: str) -> Mp4 | None:
+    """What is where in a film, when it is an MP4: its own tables say so."""
+    from . import mp4
+    with open(path, "rb") as f:
+        return mp4.film(path) if mp4.is_mp4(f.read(8)) else None
+
+
 class Reader:
-    """Reads one file from many threads: a handle per thread, all closed at the end."""
+    """Reads one film from many threads: a handle per thread, all closed at the end."""
 
     def __init__(self, path: str):
         self.path = path
-        self.size = os.path.getsize(path)
+        with _open(path) as f:
+            self.size = f.seek(0, os.SEEK_END)
         self._local = threading.local()
         self._open: list[BinaryIO] = []
         self._lock = threading.Lock()
@@ -118,7 +143,7 @@ class Reader:
         """Up to n bytes from offset; fewer only at the end of the file."""
         f = getattr(self._local, "f", None)
         if f is None:
-            f = self._local.f = open(self.path, "rb", buffering=0)  # noqa: SIM115 - see close
+            f = self._local.f = _open(self.path)
             with self._lock:
                 self._open.append(f)
         f.seek(offset)
@@ -272,13 +297,16 @@ def _cues(data: bytes) -> list[tuple[int, int, int, int | None]]:
     return out
 
 
-def is_mkv(path: str) -> bool:
+def joinable(path: str) -> bool:
+    """Is it a kind of file that can be joined: an MKV or an MP4?"""
+    from . import mp4
     with open(path, "rb") as f:
-        return f.read(4) == b"\x1A\x45\xDF\xA3"
+        b = f.read(8)
+    return b[:4] == b"\x1A\x45\xDF\xA3" or mp4.is_mp4(b)
 
 
 def read_head(path: str) -> Head:
-    """Tracks, length and seek index of an MKV. Raises MkvError when it cannot be joined."""
+    """Tracks, length and seek index of a film. Raises MkvError when it cannot be joined."""
     st = os.stat(path)
     with Reader(path) as r:
         b = r.at(0, 4096)
@@ -378,6 +406,16 @@ def read_index(head: Head, tick: Callable[[float], None] | None = None) -> Index
     """Every cluster and keyframe of a film, walking from each known cluster to the next.
 
     `tick` gets how much is done (0..1); if it raises, the reading stops."""
+    if (film := _as_mp4(head.path)) is not None:  # it says itself where everything is
+        whole = Index(film.clusters())
+        keys = film.keys()
+        with Reader(head.path) as r, ThreadPoolExecutor(THREADS) as ex:
+            heads = ex.map(lambda k: r.at(k[2], BLOCK_HEAD), keys)
+            for i, ((cluster, ms, at), h) in enumerate(zip(keys, heads, strict=True)):
+                whole.keys.setdefault(cluster, []).append((ms, at, h))
+                if tick is not None and i % 100 == 0:
+                    tick(i / len(keys))
+        return whole
     halt = threading.Event()
     video = head.video.number
     cues: dict[int, dict[int, int | None]] = {}
@@ -484,7 +522,9 @@ def read_blocks(head: Head, index: Index, numbers: set[int],
                 tick: Callable[[float], None] | None = None) -> dict[int, Blocks]:
     """Where the blocks of these tracks are, for `Part.moves` and `Part.echoes`.
 
-    Every block has to be found, so this reads the whole film once."""
+    Every block of an MKV has to be found, so this reads the whole film once."""
+    if (film := _as_mp4(head.path)) is not None:
+        return {n: film.blocks(n) for n in numbers}
     halt = threading.Event()
 
     def look(r: Reader, start: int, end: int) -> list[tuple[int, int, int]]:
@@ -588,9 +628,10 @@ def read_sound(sound: Sound, index: Index, start: float, stop: float) -> list[Fr
             if start <= ms < stop:
                 a = sound.since(ms)
                 b = sound.since(clusters[k + 1][1]) if k + 1 < len(clusters) else sound.count
-                f.seek(a * sound.packet)
-                out += [Frame(sound.at(n), f.read(sound.packet), True, None, ms)
-                        for n in range(a, b)]
+                f.seek(sound.place(a))
+                data = f.read(sound.place(b) - sound.place(a))
+                out += [Frame(sound.at(a + n), packet, True, None, ms)
+                        for n, packet in enumerate(sound.cut(a, data))]
     return out
 
 
@@ -777,13 +818,15 @@ def _broken_link(h: bytes, width: int, new: bytes, used: int) -> tuple[bytes, in
 # -- the joined file ------------------------------------------------------------------
 @dataclass(frozen=True)
 class Sound:
-    """A track made for a film that lacks it: a file of packets, all of one size."""
+    """A track made for a film that lacks it: a file of packets."""
 
     path: str
-    packet: int  # bytes in each
+    packet: int  # bytes in each; 0 = they differ, and `places` says where each begins
     count: int
     each: float  # ms that one plays
     late: float  # ms that everything in it comes late: encoders put something in front
+    places: array[int] | None = field(default=None, repr=False, compare=False)
+    skip: int = 0  # bytes in front of each packet in the file that don't belong to it
 
     def at(self, n: int) -> int:
         """When packet `n` plays, in ms of the film."""
@@ -791,10 +834,24 @@ class Sound:
 
     def since(self, ms: float) -> int:
         """The first packet that plays at or after a moment."""
-        n = max(0, math.floor((ms + self.late) / self.each) - 1)
+        n = max(math.ceil(self.late / self.each - 0.5),  # without what is only an encoder's
+                math.floor((ms + self.late) / self.each) - 1)
         while n < self.count and self.at(n) < ms:
             n += 1
         return n
+
+    def place(self, n: int) -> int:
+        """Where packet `n` is in the file."""
+        return n * self.packet if self.places is None else self.places[n]
+
+    def cut(self, first: int, data: bytes) -> Iterator[bytes]:
+        """The packets in what the file has from packet `first` on."""
+        p, base = 0, self.place(first)
+        while p < len(data):
+            first += 1
+            end = self.place(first) - base
+            yield data[p + self.skip:end]
+            p = end
 
 
 @dataclass
@@ -846,19 +903,22 @@ class Packets:
     ms: int  # when the cluster starts
 
     @property
-    def lead(self) -> bytes:
-        return b"\xA3" + size(self.sound.packet + 4) + bytes((0x80 | self.number,))
+    def where(self) -> tuple[int, int]:
+        """(where they are in the track's file, how many bytes that is)."""
+        a = self.sound.place(self.first)
+        return a, self.sound.place(self.first + self.count) - a
 
     @property
     def size(self) -> int:
-        return self.count * (len(self.lead) + 3 + self.sound.packet)
+        return self.where[1] + self.count * (8 - self.sound.skip)
 
     def make(self, data: bytes) -> bytes:
-        s, lead = self.sound, self.lead
-        if len(data) != self.count * s.packet:
+        s = self.sound
+        if len(data) != self.where[1]:
             raise OSError(f"{s.path} is shorter than when it was made")
-        return b"".join(lead + struct.pack(">hB", s.at(self.first + k) - self.ms, 0x80)
-                        + data[k * s.packet:(k + 1) * s.packet] for k in range(self.count))
+        return b"".join(b"\xA3" + size(len(packet) + 4, 3) + bytes((0x80 | self.number,))
+                        + struct.pack(">hB", s.at(self.first + k) - self.ms, 0x80) + packet
+                        for k, packet in enumerate(s.cut(self.first, data)))
 
 
 def _exactly(f: BinaryIO, at: int, n: int) -> bytes:
@@ -1022,8 +1082,7 @@ class Layout:
                     s = x.sound
                     if s.path not in files:
                         files[s.path] = open(s.path, "rb", buffering=0)  # noqa: SIM115
-                    out = x.make(_exactly(files[s.path], x.first * s.packet,
-                                          x.count * s.packet))[skip:skip + length]
+                    out = x.make(_exactly(files[s.path], *x.where))[skip:skip + length]
                     yield out
                     offset += len(out)
                     length -= len(out)
@@ -1032,7 +1091,7 @@ class Layout:
                     if n not in files:
                         for f in files.values():  # playback moves on: one film open at a time
                             f.close()
-                        files = {n: open(self.paths[n], "rb", buffering=0)}  # noqa: SIM115
+                        files = {n: _open(self.paths[n])}
                     if isinstance(x, Echo):
                         out = x.make(_exactly(files[n], at, total))[skip:skip + length]
                         yield out
@@ -1112,6 +1171,6 @@ def renumber(path: str, numbers: dict[int, int]) -> None:
 
 
 __all__ = ["AUDIO", "AVC", "HEVC", "SUBTITLE", "VIDEO", "Blocks", "Echo", "Frame", "Head",
-           "Index", "Layout", "MkvError", "Packets", "Part", "Sound", "Track", "is_mkv",
+           "Index", "Layout", "MkvError", "Packets", "Part", "Sound", "Track", "joinable",
            "next_start", "param_sets", "read_blocks", "read_frames", "read_head", "read_index",
            "read_sound", "read_track", "renumber", "start_point", "write"]

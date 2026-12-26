@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from ..config import FFmpegCfg
 from ..render import ffmpeg
 from . import drawings, mkv
-from .check import SILENCE, audio_tracks
+from .check import SILENCE, audio_tracks, makeable
 
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter-SemiBold.ttf"
 INK, TITLE, NEXT, COUNT = "#0B0E14", "#FFFFFF", "#B8C0CC", "#8A94A3"
@@ -86,7 +86,7 @@ def make(cfg: FFmpegCfg, out: Path, title: str, seconds: float, heads: list[mkv.
     `scene`: the drawn one to use (drawings.py), instead of the plain card."""
     v = info["video"]
     w, h, fps = v["width"], v["height"], rate(v.get("fps") or 24)
-    audio = audio_tracks(heads)
+    audio = [t for t in audio_tracks(heads) if makeable(t)]
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f"{out.stem}.part.mkv")
     with tempfile.TemporaryDirectory(prefix="card-", dir=out.parent) as work:

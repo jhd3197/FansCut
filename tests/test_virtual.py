@@ -179,15 +179,15 @@ def test_a_film_that_shrank_stops_the_read(tmp_path):
 
 @needs_ffmpeg
 def test_files_that_cannot_be_read_say_why(tmp_path):
-    mp4 = tmp_path / "film.mp4"
+    avi = tmp_path / "film.avi"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "testsrc2=size=64x48:duration=1", *X264, str(mp4)], check=True)
-    assert not mkv.is_mkv(str(mp4))
+                    "testsrc2=size=64x48:duration=1", *X264, "-bf", "0", str(avi)], check=True)
+    assert not mkv.joinable(str(avi))
     with pytest.raises(mkv.MkvError, match="not an MKV"):
-        mkv.read_head(str(mp4))
+        mkv.read_head(str(avi))
     # written to a pipe: no sizes and no seek index, like a live recording
     live = tmp_path / "live.mkv"
-    live.write_bytes(subprocess.run(["ffmpeg", "-v", "error", "-i", str(mp4), "-c", "copy",
+    live.write_bytes(subprocess.run(["ffmpeg", "-v", "error", "-i", str(avi), "-c", "copy",
                                      "-f", "matroska", "-"], capture_output=True, check=True).stdout)
     with pytest.raises(mkv.MkvError, match="mkvmerge"):
         mkv.read_index(mkv.read_head(str(live)))
@@ -494,3 +494,18 @@ def test_card_text_fits_and_rates_are_exact():
     assert img.crop((0, 0, 8, 136)).getextrema() == ((11, 11), (14, 14), (20, 20))  # margins
     assert [cards.rate(x) for x in (23.976, 24, 25, 29.97, 59.94)] == [
         "24000/1001", "24", "25", "30000/1001", "60000/1001"]
+
+
+@needs_ffmpeg
+def test_an_intermission_is_silent_on_a_track_that_only_one_film_has(tmp_path):
+    one = film(tmp_path / "one.mkv", audio=("ac3", "flac"), subs=False)
+    two = film(tmp_path / "two.mkv", audio=("ac3",), subs=False)
+    films = [as_film(one), as_film(two)]
+    report = check(films, True)
+    assert report.problems == []
+    card = tmp_path / "card.mkv"
+    cards.make(CFG, card, "Two", 3, [f.head for f in films], films[0].info)
+    assert [t.codec for t in mkv.read_head(str(card)).tracks[1:]] == ["A_AC3"]
+    # but not on one that all of them play
+    films[1] = as_film(film(tmp_path / "three.mkv", audio=("ac3", "flac"), subs=False))
+    assert "can't match FLAC stereo audio (track 3)" in check(films, True).problems[0]["text"]

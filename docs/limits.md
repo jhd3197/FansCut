@@ -8,7 +8,7 @@
 - Stream copy needs all files to match (codec, size, frame rate, audio format);
   otherwise FansCut re-encodes, which is slower. Cuts happen between
   episodes, so mixed sources mean a re-encode.
-- Virtual movies join MKV files with the same picture size (black bars aside).
+- Virtual movies join MKV and MP4 files with the same picture size (black bars aside).
   FansCut can convert the ones that differ, but not HDR, and makes missing sound (see
   [Virtual movies](virtual-movies.md#what-fits-together)).
 - HDR films in a virtual movie follow each other as they are: no intermissions,

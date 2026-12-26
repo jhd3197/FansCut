@@ -9,7 +9,7 @@ where each film's credits start from its own frames; a film without a picked
 point plays in full. Covers are collages of the films' own posters. **Add to
 Plex** does the rest with one button: a drive with the movies (it needs rclone,
 and WinFsp on Windows), a Plex library for it, and the cover. Jellyfin and VLC
-play a direct address. MKV films with the same picture size only, for now. Fifty
+play a direct address. Films with the same picture size only, for now. Fifty
 drawn intermissions name the film that comes next, and a poster editor with
 seven designs makes the cover, or upload your own. See `docs/virtual-movies.md`.
 
@@ -40,10 +40,15 @@ Harry Potter films with intermissions, and The Lord of the Rings played straight
 on. The Virtual movies page shows the ones your library has, and **Add to Plex**
 makes one from your own files.
 
-Films whose sound is in different formats can be one virtual movie. FansCut makes
-the track a film lacks from its own sound, and plays it next to the untouched
-file: about 1 GB for a four-hour 4K film. A cut file now finds the version of a
-film it was made for, when you have both the extended one and the one from cinemas.
+MP4 films can be in a virtual movie, with each other and with MKVs, and nothing
+is copied for them either. FansCut reads where everything is from the MP4's own
+index, so they are ready faster than MKVs.
+
+Films whose sound is in different formats can be one virtual movie, also when it
+is AAC in stereo in one and in 5.1 in another. FansCut makes the track a film
+lacks from its own sound, and plays it next to the untouched file: about 1 GB for
+a four-hour 4K film. A cut file now finds the version of a film it was made for,
+when you have both the extended one and the one from cinemas.
 
 Films with and without Dolby Vision can be one virtual movie. It plays in HDR10,
 which all of them have; only a movie whose films all have the same Dolby Vision

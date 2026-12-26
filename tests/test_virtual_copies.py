@@ -96,16 +96,17 @@ def test_a_replaced_file_needs_a_new_copy(client, shows):
 
 
 def test_what_fits_already_is_not_encoded_again(client, shows, tmp_path):
-    """An MP4 with the right picture and sound only needs to be packed another way."""
+    """An MP4 made for streaming, with the right picture and sound, only needs to be packed
+    another way."""
     first = path_of(shows, 1, 1)
     mp4 = first.with_suffix(".mp4")
     subprocess.run(["ffmpeg", "-v", "error", "-i", str(first), "-map", "0", "-c", "copy",
-                    "-c:s", "mov_text", str(mp4)], check=True)
+                    "-c:s", "mov_text", "-movflags", "frag_keyframe", str(mp4)], check=True)
     pictures, sound = packets(first, "0:v"), packets(first, "0:a")
     first.unlink()
     client.core.library.refresh()
     v = make(client)
-    assert v["state"] == "blocked" and "is MP4" in v["problems"][0]["text"]
+    assert v["state"] == "blocked" and "MP4 in pieces" in v["problems"][0]["text"]
     assert v["films"][0]["fix"]["size"] == mp4.stat().st_size
     client.post(f"/api/virtual/{v['id']}/copies", json={"films": [f"{SHOW}#S01E01"]})
     v = view(client, v)

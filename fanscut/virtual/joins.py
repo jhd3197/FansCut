@@ -16,10 +16,12 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import IO, Any
 
@@ -47,6 +49,7 @@ LOOK = 4000  # ms around the end and the start in which fades are looked for
 WIDE = 96  # pixels: small pictures to measure fades on
 FLAT = 3.0  # how much a plain picture's brightness may vary (0-255)
 SKIP = 9  # packets made in front of the first one that plays, so that that one is whole
+NO_TIME = 2  # ms
 PATIENCE = 300  # seconds for a clip; one takes about ten
 
 
@@ -92,7 +95,9 @@ class _Reel:
         self.frames = mkv.read_frames(head, side.index, start, stop, {self.video})
         for n, sound in side.sounds.items():
             self.frames[-n] = mkv.read_sound(sound, side.index, start, stop)
-        self.times = sorted(f.ms for f in self.frames[self.video])
+        times = sorted(f.ms for f in self.frames[self.video])
+        # without those an MP4 hides: they pass in no time, and ffmpeg leaves them out
+        self.times = [t for t, after in pairwise([*times, math.inf]) if after - t > NO_TIME]
         if len(self.times) < 2:
             raise JoinError("there is no picture there")
         self.frame = 1000 / side.film.info["video"]["fps"]

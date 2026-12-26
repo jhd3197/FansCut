@@ -23,11 +23,12 @@ SILENCE = {"A_AC3": ("ac3", {1: "96k", 2: "192k", 6: "448k"}),
            "A_DTS": ("dca", {1: "768k", 2: "768k", 6: "1509k"}),
            "A_AAC": ("aac", {1: "64k", 2: "96k", 6: "192k"}),
            "A_MPEG/L3": ("libmp3lame", {1: "96k", 2: "128k"})}
-# What a film's main sound can be made in when the others have it: (ffmpeg encoder, bitrate).
-# All of its packets have one size, at 48 kHz.
+# What a film's main sound can be made in when the others have it, at 48 kHz: (ffmpeg encoder,
+# bitrate). All packets have one size, but for AAC's.
 MIXES = {"A_AC3": ("ac3", {1: "128k", 2: "256k", 6: "640k"}),
          "A_EAC3": ("eac3", {1: "128k", 2: "256k", 6: "640k"}),
-         "A_DTS": ("dca", {2: "768k", 6: "1509k"})}
+         "A_DTS": ("dca", {2: "768k", 6: "1509k"}),
+         "A_AAC": ("aac", {1: "128k", 2: "192k", 6: "448k"})}
 CODEC_NAMES = {"A_AC3": "AC3", "A_EAC3": "E-AC3", "A_AAC": "AAC", "A_DTS": "DTS",
                "A_TRUEHD": "TrueHD", "A_MPEG/L3": "MP3", "A_FLAC": "FLAC", "A_OPUS": "Opus",
                "A_VORBIS": "Vorbis", "S_TEXT/UTF8": "SRT", "S_TEXT/ASS": "ASS",
@@ -287,7 +288,7 @@ def _main(films: list[Film]) -> _Main | None:
         # stereo next to it is as likely someone talking about the film
         fine[i] = [t for t in said if t is source[i] or t.channels >= 6
                    and language(t) == language(source[i])]
-    best: tuple[int, int, bool] | None = None
+    best: tuple[int, int, bool, bool] | None = None
     out = None
     for t in [t for ts in fine.values() for t in ts]:
         if any(t.channels < min(6, s.channels) for s in source.values()):
@@ -297,7 +298,9 @@ def _main(films: list[Film]) -> _Main | None:
         lack = len(audio) - len(own)
         if lack and not mixable(t):
             continue
-        rank = lack, sum(own.get(i) is not s for i, s in source.items()), language(t) != lang
+        # receivers play AC3 and DTS as they are, but often get AAC as stereo
+        rank = (lack, sum(own.get(i) is not s for i, s in source.items()), language(t) != lang,
+                t.codec == "A_AAC")
         if best is None or rank < best:
             number = Counter(ts[0].number for ts in audio.values()).most_common(1)[0][0]
             best, out = rank, _Main(number, t, lang, own, source)
@@ -306,6 +309,8 @@ def _main(films: list[Film]) -> _Main | None:
 
 def mixable(t: Track) -> bool:
     """Can a film's sound be made into a track like this one?"""
+    if t.codec == "A_AAC" and aac(t.private)[::3] != (2, False):  # one of its newer forms
+        return False
     return t.rate == 48000 and not t.encodings and t.channels in MIXES.get(t.codec, ("", {}))[1]
 
 
@@ -449,17 +454,18 @@ def makeable(t: Track) -> bool:
 def unmade(films: list[Film], fits: list[Fit], extras: bool = True) -> str:
     """What about these films new pictures and sound can't match, "" = nothing. A picture
     between two films (an intermission, a join clip) is encoded to look like theirs.
-    `extras`: audio tracks after the first count too."""
+    `extras`: audio tracks after the first count too, if every film has them."""
     video = films[0].info.get("video") or {}
     if (video.get("hdr") or "SDR") != "SDR":
         return "HDR"
     if video.get("pix_fmt") not in ("yuv420p", "yuv420p10le"):
         return f"{video.get('pix_fmt')} colour"
-    for t in audio_tracks([fitted(f.head, fit) for f, fit in zip(films, fits, strict=True)]):
-        if not makeable(t):
+    heads = [fitted(f.head, fit) for f, fit in zip(films, fits, strict=True)]
+    for k, t in enumerate(audio_tracks(heads)):
+        # what is silent through a whole film anyway can be silent between two of them
+        needed = not k or extras and all(t.number in {x.number for x in h.tracks} for h in heads)
+        if needed and not makeable(t):
             return f"{_name(t)} (track {t.number})"
-        if not extras:
-            break
     return ""
 
 

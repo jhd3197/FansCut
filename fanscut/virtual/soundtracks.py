@@ -11,6 +11,7 @@ import json
 import math
 import shutil
 import threading
+from array import array
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,9 @@ from .copies import Copies
 from .fit import Fit, Made
 
 VERSION = 1  # bump when tracks come out differently: older ones are made again
-START = {"A_AC3": b"\x0b\x77", "A_EAC3": b"\x0b\x77", "A_DTS": b"\x7f\xfe\x80\x01"}
+START = {"A_AC3": b"\x0b\x77", "A_EAC3": b"\x0b\x77", "A_DTS": b"\x7f\xfe\x80\x01",
+         "A_AAC": b"\xff\xf1"}
+ADTS = 7  # bytes in front of each AAC packet, which say how long it is; an MKV has none
 LEVELLED = ("ac3", "eac3")
 WHOLE = 0.9  # of the film: a track that ends before that did not come out right
 
@@ -49,7 +52,29 @@ def read(notes: list[dict[str, Any]]) -> tuple[dict[int, Made], dict[int, mkv.So
 
 def _sound(track: mkv.Track, path: str, size: int, packet: int) -> mkv.Sound:
     codec, per = sounds.CODECS[track.codec], track.rate / 1000
+    if track.codec == "A_AAC":  # behind the packets: where each begins, and how many
+        with open(path, "rb") as f:
+            f.seek(size - 8)
+            n = int.from_bytes(f.read(8), "little")
+            f.seek(size - 8 - 8 * (n + 1))
+            places = array("Q", f.read(8 * (n + 1)))
+        return mkv.Sound(path, 0, n, codec.packet / per, codec.delay / per, places, ADTS)
     return mkv.Sound(path, packet, size // packet, codec.packet / per, codec.delay / per)
+
+
+def _listed(path: Path) -> None:
+    """Write behind a file of AAC packets where each begins."""
+    places = array("Q", (0,))
+    with path.open("r+b") as f:
+        while len(head := f.read(ADTS)) == ADTS:
+            n = (head[3] & 3) << 11 | head[4] << 3 | head[5] >> 5
+            if head[:2] != START["A_AAC"] or n <= ADTS:
+                raise SoundError("its packets can't be told apart")
+            f.seek(n - ADTS, 1)
+            places.append(places[-1] + n)
+        if f.seek(0, 2) != places[-1]:
+            raise SoundError("it ends in the middle of a packet")
+        f.write(places.tobytes() + (len(places) - 1).to_bytes(8, "little"))
 
 
 def _packet(t: mkv.Track) -> int:
@@ -60,12 +85,12 @@ def _packet(t: mkv.Track) -> int:
 
 def _prove(film: Film, t: mkv.Track, path: Path, packet: int) -> None:
     start, size = START[t.codec], path.stat().st_size
-    with path.open("rb") as f:
-        for n in range(0, size // packet, max(1, size // packet // 500)):
-            f.seek(n * packet)
-            if size % packet or f.read(len(start)) != start:
-                raise SoundError("its packets have different sizes")
     sound = _sound(t, str(path), size, packet)
+    with path.open("rb") as f:
+        for n in range(0, sound.count, max(1, sound.count // 500)):
+            f.seek(sound.place(n))
+            if sound.packet and size % packet or f.read(len(start)) != start:
+                raise SoundError("its packets have different sizes")
     if sound.at(sound.count) < film.head.duration * WHOLE:
         raise SoundError(f"it is only {sound.at(sound.count) / 1000:.0f} s long, and the film "
                          f"{film.head.duration / 1000:.0f} s")
@@ -98,6 +123,8 @@ class Soundtracks(Copies):
                 part = path.with_suffix(".part")
                 try:
                     self._encode(film, index, made, part, tick, cancel)
+                    if t.codec == "A_AAC":
+                        _listed(part)
                     _prove(film, t, part, packet)
                     part.replace(path)
                 finally:
@@ -130,5 +157,6 @@ class Soundtracks(Copies):
              # by the film's clock: silence where it has no sound, from its very beginning
              "-af", "aresample=async=1:min_hard_comp=0.03:first_pts=0", "-ac", str(t.channels),
              "-ar", str(int(t.rate)), "-c:a", encoder, "-b:a", rates[t.channels], *after,
-             "-strict", "-2", "-f", sounds.CODECS[t.codec].raw, str(out)],
+             "-strict", "-2", "-f", "adts" if t.codec == "A_AAC" else sounds.CODECS[t.codec].raw,
+             str(out)],
             film.head.duration / 1000, tick, cancel)

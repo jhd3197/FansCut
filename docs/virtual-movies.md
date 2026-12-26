@@ -115,7 +115,7 @@ too, once you picked where the credits start. HDR films can't.
 One episode in another size, frame rate or format would stop the whole show.
 **Make a copy that fits** converts just that one to what the others have, and
 says first how much room it takes at most. What already matches is copied as it
-is: an MP4 with the right picture and sound is only packed another way. An
+is: a file with the right picture and sound is only packed another way. An
 episode of 25 minutes takes about two minutes on a fast processor, less with
 `ffmpeg.nvenc` on.
 
@@ -126,11 +126,11 @@ can't be converted.
 
 ## When the sound is in another format
 
-One 4K film has E-AC3 sound, the next DTS, the third TrueHD: a player can't switch
-between them inside one file. FansCut first looks for a format that most of the
+One 4K film has E-AC3 sound, the next DTS, the third TrueHD, or one has AAC in 5.1
+and the next in stereo: a player can't switch between them inside one file. FansCut first looks for a format that most of the
 films have on any track, such as the AC3 track most discs carry next to a better
 one. For a film without it, FansCut makes that one track from the film's own
-sound, in AC3, E-AC3 or DTS. The picture is not copied, so a four-hour film
+sound, in AC3, E-AC3, DTS or AAC. The picture is not copied, so a four-hour film
 takes about 1 GB and not 50.
 
 This happens by itself while the movie is prepared. The movie's page says for
@@ -244,11 +244,13 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 
 ## What fits together
 
-- Every film must be an MKV with H.264 or HEVC video. For an MP4 FansCut can
-  [make a copy](#a-copy-that-fits), without encoding it again when it matches.
+- Every film must be an MKV or MP4 with H.264 or HEVC video, in any mix. A player
+  sees an MP4 as an MKV; the file stays as it is. For an AVI, or an MP4 made for
+  streaming, FansCut can [make a copy](#a-copy-that-fits), without encoding it
+  again when it matches.
 - Codec, bit depth, frame rate, HDR and picture size must match. The page names the
   film that is different and why. You can leave it out or make a copy that fits.
-- Sound can be in different formats when one of the films has AC3, E-AC3 or DTS:
+- Sound can be in different formats when one of the films has AC3, E-AC3, DTS or AAC:
   FansCut [makes the track that is missing](#when-the-sound-is-in-another-format).
 - Black bars in the file are the exception: a film with them fits films without,
   because FansCut tells the player to hide them. It never cuts into the picture.

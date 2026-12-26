@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
-CHECK_VERSION = 2  # raise when the checks change: every set is looked at again
+CHECK_VERSION = 3  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
 
@@ -188,7 +188,8 @@ class SetFinder:
         movies = self._movies()
         # the likely ones first, so there is something to join within seconds
         sets = sorted(find(movies), key=lambda f: sum(
-            not str(m.file).lower().endswith(".mkv") for m in f.movies) / len(f.movies))
+            not str(m.file).lower().endswith((".mkv", ".mp4", ".m4v"))
+            for m in f.movies) / len(f.movies))
         known_sets = {r["id"]: r for r in self.core.db.query("SELECT * FROM virtual_sets")}
         ready = 0
         for i, f in enumerate(sets):

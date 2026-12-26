@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from email.utils import formatdate
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -140,6 +141,11 @@ def _asked(doc: dict[str, Any], i: int) -> list[Any]:
 def _carded(doc: dict[str, Any]) -> list[str]:
     """The films with an intermission in front of them."""
     return [f["title"] for i, f in enumerate(doc["films"]) if i and _join(doc, i) == joins.CARD]
+
+
+@lru_cache(maxsize=64)  # the finder tries the same films in many arrangements
+def _head(path: str, _size: int, _changed: int) -> mkv.Head:
+    return mkv.read_head(path)
 
 
 @dataclass
@@ -1087,11 +1093,13 @@ class VirtualService:
                 try:
                     if not path or not os.path.isfile(path):
                         raise mkv.MkvError("its file is not in your library")
-                    if not mkv.is_mkv(path):
+                    if not mkv.joinable(path):
                         kind = Path(path).suffix.lstrip(".").upper()
-                        raise mkv.MkvError(f"its file is {kind or 'not MKV'}: only MKV films can "
-                                           "be joined so far")
-                    loaded[path] = Film(wanted[i][0], mkv.read_head(path), self.core.prober(path))
+                        raise mkv.MkvError(f"its file is {kind or 'not MKV'}: only MKV and MP4 "
+                                           "films can be joined so far")
+                    st = os.stat(path)
+                    loaded[path] = Film(wanted[i][0], _head(path, st.st_size, st.st_mtime_ns),
+                                        self.core.prober(path))
                 except mkv.MkvError as exc:
                     loaded[path] = str(exc)
                 except OSError as exc:
@@ -1130,12 +1138,14 @@ class VirtualService:
 
     def _area(self, film: Film | converting.Source) -> Area | None:
         binary = self.core.cfg.ffmpeg.binary
+        head: mkv.Head | Stamp
         if isinstance(film, Film):
-            head: mkv.Head | Stamp = film.head
-        elif mkv.is_mkv(film.path):
-            head = mkv.read_head(film.path)
+            head = film.head
         else:
             head = Stamp(film.path, film.size, os.stat(film.path).st_mtime)
+            if mkv.joinable(film.path):
+                with contextlib.suppress(mkv.MkvError):
+                    head = mkv.read_head(film.path)
         found = self._fact(head, "area", lambda: json.dumps(
             picture_area(binary, head) if isinstance(head, mkv.Head) else lit_area(
                 binary, head.path, self.length(head.path) or 0)).encode())

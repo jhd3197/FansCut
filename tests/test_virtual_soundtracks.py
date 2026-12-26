@@ -152,8 +152,9 @@ def test_which_format_is_taken(tmp_path):
     aac = film(tmp_path / "aac.mkv", subs=False, channels="6", audio=("aac",))
     flac = film(tmp_path / "flac.mkv", subs=False, channels="6", audio=("flac",))
     opus = film(tmp_path / "opus.mkv", subs=False, channels="6", audio=("libopus",))
-    # AC3 can be made, AAC as others encoded it can't: one film with AC3 is enough
-    assert those(aac, aac, ac3)[1] == [[2], [2], []]
+    # the fewest films get another sound, and of two formats the one receivers know
+    assert those(aac, aac, ac3)[1] == [[], [], [2]]
+    assert those(aac, ac3)[1] == [[2], []]
     r, made = those(flac, opus)
     assert made == [[], []] and "Opus 5.1 audio; in the others it is FLAC" in r.problems[0]["text"]
     # talk about the film is not its sound, however well it fits
@@ -163,8 +164,8 @@ def test_which_format_is_taken(tmp_path):
     assert made == [[2], []] and r.fits[0].made[2].source == 2
     # surround sound is not turned into stereo; stereo plays among surround
     two = film(tmp_path / "two.mkv", subs=False, channels="2", audio=("ac3",))
-    assert those(two, aac)[0].problems != []
-    assert those(two, ac3)[1] == [[2], []]
+    assert those(two, flac)[0].problems != []
+    assert those(two, ac3)[1] == those(two, aac)[1] == [[2], []]
     # the language most films are in, where a film has it
     both = film(tmp_path / "both.mkv", subs=False, channels="6", audio=("aac", "aac"),
                 langs=("spa", "eng"))
@@ -176,9 +177,10 @@ def test_which_format_is_taken(tmp_path):
 
 
 @pytest.mark.parametrize(("codec", "channels"), [
-    ("A_AC3", 1), ("A_AC3", 2), ("A_AC3", 6), ("A_EAC3", 2), ("A_EAC3", 6), ("A_DTS", 6)])
+    ("A_AC3", 1), ("A_AC3", 2), ("A_AC3", 6), ("A_EAC3", 2), ("A_EAC3", 6), ("A_DTS", 6),
+    ("A_AAC", 1), ("A_AAC", 2), ("A_AAC", 6)])
 def test_every_format_comes_out_in_packets_of_the_size_expected(tmp_path, codec, channels):
-    encoder = {"A_AC3": "ac3", "A_EAC3": "eac3", "A_DTS": "dca"}[codec]
+    encoder = {"A_AC3": "ac3", "A_EAC3": "eac3", "A_DTS": "dca", "A_AAC": "aac"}[codec]
     want = as_film(noisy(tmp_path / "want.mkv", 1, (encoder, channels, ""), seconds=2))
     have = as_film(noisy(tmp_path / "have.mkv", 2, ("flac", channels, ""), seconds=3))
     r = check([want, have], False)
@@ -186,6 +188,32 @@ def test_every_format_comes_out_in_packets_of_the_size_expected(tmp_path, codec,
     made = maker(tmp_path).make(have, mkv.read_index(have.head), r.fits[1], "x", lambda _: None)[2]
     assert made.at(made.count) == pytest.approx(3000, abs=60)
     assert made.each == sounds.CODECS[codec].packet / 48
+
+
+@pytest.mark.parametrize("suffix", ["mkv", "mp4"])
+def test_stereo_plays_among_surround_when_all_have_aac(tmp_path, suffix):
+    """As most MP4 films have it. AAC packets all have another size."""
+    paths = [noisy(tmp_path / f"a.{suffix}", 1, ("aac", 6, "")),
+             noisy(tmp_path / f"b.{suffix}", 2, ("aac", 2, ""))]
+    films = [as_film(p) for p in paths]
+    r = check(films, False)
+    assert r.problems == [] and [list(f.made) for f in r.fits] == [[], [2]]
+    layout = mkv.Layout([fitting(tmp_path, f, fit) for f, fit in zip(films, r.fits, strict=True)])
+    out = write(layout, tmp_path / "joined.mkv")
+    assert frames(out) == [x for p in paths for x in frames(p)]
+    frames(out, "0:a:0")
+    mine, theirs = by_clock(paths[1], 0, 2, 5), by_clock(out, 0, layout.starts[1] / 1000 + 2, 5)
+    k = late(mine, theirs)
+    # ffmpeg notes in an MKV that AAC starts a packet late, and players hold the whole track to
+    # it. mkvmerge does not, and an MP4 says it in its own way.
+    assert abs(k) <= OFF + (1024 if suffix == "mkv" else 0)
+    a, b = mine[4800:200_000], theirs[4800 + k:200_000 + k]
+    # by_clock's one channel is an average: of two that have it, or of five where two do
+    assert np.corrcoef(a, b)[0, 1] > 0.8
+    whole = out.read_bytes()
+    made = [i for i, x in enumerate(layout.pieces) if isinstance(x, mkv.Packets)]
+    for at in range(layout.offsets[made[1]] - 60, layout.offsets[made[1] + 1] + 60, 997):
+        assert b"".join(layout.read(at, 41)) == whole[at:at + 41]
 
 
 def test_a_track_that_stops_early_or_has_no_room_is_refused(tmp_path, monkeypatch):

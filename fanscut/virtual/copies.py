@@ -1,6 +1,6 @@
 """Copies of films that can't be joined as they are, made to look like the others.
 
-One episode in another size or frame rate, or in an MP4, keeps a whole show from being
+One episode in another size or frame rate, or in an AVI, keeps a whole show from being
 joined. A copy of just that one fits: what already matches goes in as it is, the rest is
 encoded again. The film's own file is never touched, and the copy counts as another file of
 the film, so every virtual movie can play it."""
@@ -201,7 +201,10 @@ def _picture(cfg: FFmpegCfg, like: Source, rate: int) -> list[str]:
 def make(cfg: FFmpegCfg, out: Path, film: Source, like: Source, how: Plan, lit: Area | None,
          tick: Callable[[float], None], cancel: threading.Event | None = None) -> None:
     """Write the copy and prove that it fits, or raise CopyError."""
-    head = mkv.read_head(like.path) if mkv.is_mkv(like.path) else None
+    try:
+        head = mkv.read_head(like.path) if mkv.joinable(like.path) else None
+    except mkv.MkvError:  # they will all be made like it
+        head = None
     tracks = [["-map", f"0:a:{n}"] for n, _ in how.sound]
     settings: list[str] = []
     for k, (_, want) in enumerate(how.sound):
