@@ -1,8 +1,10 @@
 """A virtual movie as a cut file, made again from someone else's copies of the episodes."""
 
 import subprocess
+import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,21 +18,36 @@ pytestmark = needs_ffmpeg
 SHOW = "folder:Harbor Lights"
 
 
+def sound(path: Path, n: int, seconds: int) -> Path:
+    """Noise whose pitches change every quarter of a second, never twice the same, so that a
+    fingerprint knows each moment of it again in any encoding."""
+    rng, rate, step = np.random.default_rng(n), 48000, 12000
+    pitch = np.fft.rfftfreq(step, 1 / rate)
+    band = np.digitize(pitch, np.geomspace(200, 6000, 24))
+    out = np.concatenate([np.fft.irfft(
+        np.fft.rfft(rng.normal(size=step)) * (10 ** rng.uniform(-2, 0, 25))[band] * (pitch < 7000))
+        for _ in range(seconds * 4)])
+    with wave.open(str(path), "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", ""))
+        w.writeframes((out / abs(out).max() * 20000).astype("<i2").tobytes())
+    return path
+
+
 def episode(path: Path, n: int, late: float = 0, seconds: int = 40) -> Path:
     """An episode with a sound of its own at every moment. `late`: another release of it,
     with that many seconds of something else in front and another size of picture."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    sound = (f"aevalsrc='0.3*sin(6.283*({300 + 97 * n}+400*t/40)*t)*(0.55+0.45*sin(6.283*0.9*t))"
-             f"+0.2*sin(6.283*({900 + 61 * n}-6*t)*t)':s=48000:d={seconds}")
+    heard = sound(path.with_suffix(".wav"), n, seconds)
     size = "192x108" if late else "160x90"
     video = f"testsrc2=size={size}:rate=24:duration={seconds}"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", video, "-f", "lavfi", "-i",
-                    sound, "-f", "lavfi", "-i", f"color=size={size}:rate=24:duration={late or 1}",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", video, "-i",
+                    str(heard), "-f", "lavfi", "-i", f"color=size={size}:rate=24:duration={late or 1}",
                     "-f", "lavfi", "-i", f"anoisesrc=amplitude=0.1:seed=3:r=48000:d={late or 1}",
                     "-filter_complex", "[2:v][3:a][0:v][1:a]concat=n=2:v=1:a=1[v][a]" if late else
                     "[0:v]null[v];[1:a]anull[a]", "-map", "[v]", "-map", "[a]", "-c:v", "libx264",
                     "-preset", "ultrafast", "-g", "24", "-c:a", "ac3", "-ac", "2",
                     "-metadata:s:a:0", "language=eng", str(path)], check=True)
+    heard.unlink()
     return path
 
 

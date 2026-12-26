@@ -31,6 +31,7 @@ AUDIO_FPS = 10  # fingerprint/audio.py frame rate
 VIDEO_FPS = 4
 AUDIO_BER_MAX = 0.32  # accept an audio match under this bit error rate
 VIDEO_DIST_MAX = 5.0  # true dHash matches score <1; unrelated content ~9+ (tuned on fixtures)
+VIDEO_CLEAR = 1.0  # and it must fit that much better than any place a second or more away
 SEARCH = 90.0  # seconds either side of the recipe time to search first
 
 
@@ -103,13 +104,17 @@ def decode_hashes(s: str) -> np.ndarray:
 
 
 def match_video(anchor: np.ndarray, hay: np.ndarray) -> tuple[int, float]:
-    """Slide (m,) uint64 hashes over (n,) -> (best frame, mean bit distance)."""
+    """Slide (m,) uint64 hashes over (n,) -> (best frame, mean bit distance). -1 when other
+    places fit as well: a picture that hardly changes says nothing about the moment."""
     m = len(anchor)
     if len(hay) < m or m == 0:
         return -1, 64.0
     wins = sliding_window_view(hay, m)  # (n-m+1, m)
     dists = _popcount(np.bitwise_xor(wins, anchor[None, :])).mean(axis=1)
     best = int(np.argmin(dists))
+    others = dists[np.abs(np.arange(len(dists)) - best) > VIDEO_FPS]
+    if len(others) and others.min() < dists[best] + VIDEO_CLEAR:
+        return -1, float(dists[best])
     return best, float(dists[best])
 
 
