@@ -38,7 +38,8 @@ class NewBody(BaseModel):
 
 
 class CutBody(BaseModel):
-    cut: dict[str, Any]  # a cut file's content
+    cut: dict[str, Any] = Field(default_factory=dict)  # a cut file's content
+    ready: str = Field(default="", max_length=80)  # or one that comes with FansCut, by id
     series: str = Field(default="", max_length=300)  # the show it is of; "" = found by its name
 
 
@@ -88,7 +89,13 @@ def create_from_cut(core: CoreDep, body: CutBody) -> dict[str, Any]:
     """Make the virtual movie a cut file describes, from the files in this library. `missing`:
     what it has that this library doesn't. Where each one starts and ends is found in the
     background."""
-    return core.virtual.create_from_cut(body.cut, body.series)
+    return core.virtual.create_from_cut(body.cut, body.series, body.ready)
+
+
+@router.get("/virtual/ready")
+def list_ready_made(core: CoreDep) -> dict[str, Any]:
+    """The cuts that come with FansCut and that this library has films or episodes for."""
+    return {"ready": core.virtual.ready_made()}
 
 
 @router.get("/virtual/sets")

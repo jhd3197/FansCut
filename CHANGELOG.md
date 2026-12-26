@@ -35,6 +35,11 @@ FansCut now needs Marcarr 0.3.7, which finds camera cuts in dark scenes, no
 longer tags light through a window as snow, and tags the rest of a scene when an
 older tag covers only part of it.
 
+Three cuts come with FansCut: Avatar: The Last Airbender as one film, the eight
+Harry Potter films with intermissions, and The Lord of the Rings played straight
+on. The Virtual movies page shows the ones your library has, and **Add to Plex**
+makes one from your own files.
+
 Films whose sound is in different formats can be one virtual movie. FansCut makes
 the track a film lacks from its own sound, and plays it next to the untouched
 file: about 1 GB for a four-hour 4K film. A cut file now finds the version of a

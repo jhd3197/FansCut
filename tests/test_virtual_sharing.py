@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from fanscut.server import create_app
 from fanscut.timeline import recipe
-from fanscut.virtual import finder, sharing
+from fanscut.virtual import finder, readymade, sharing
 from tests.conftest import needs_ffmpeg
 from tests.test_virtual_show import path_of, view
 
@@ -257,3 +257,39 @@ def test_a_join_is_a_plain_cut_when_a_cut_file_is_built():
         cut["parts"][0]["segments"][1]["transition"] = bad
         with pytest.raises(recipe.TimelineError, match="style"):
             recipe.validate(cut)
+
+
+def test_the_cuts_that_come_with_fanscut_are_good():
+    known = readymade.known()
+    assert {"avatar", "harry-potter", "lord-of-the-rings"} <= set(known)
+    for x in known.values():
+        segments = x["cut"]["parts"][0]["segments"]
+        assert x["about"].endswith(".") and len(segments) > 1
+        for seg in segments:  # a fingerprint wherever something is cut
+            assert set(sharing.cuts(x["cut"], seg)) == set(seg.get("anchors", {})), seg["src"]
+    potter = known["harry-potter"]["cut"]
+    assert sharing.all_cards(potter) and len(potter["sources"]) == 8
+
+
+def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch):
+    def cut(name: str, *episodes: int) -> dict:
+        return cut_of(title=name, series={"title": name}, sources={
+            f"S01E0{n}": {"duration": 40, "note": f"No. {n}"} for n in episodes}, parts=[
+                {"title": "All", "segments": [{"src": f"S01E0{n}", "start": 5, "end": 30}
+                                              for n in episodes]}])
+    cuts = {"harbor": cut("Harbor Lights", 1, 2, 4), "other": cut("Not Here", 1, 2),
+            "one": cut("Harbor Lights", 1, 9)}
+    monkeypatch.setattr(readymade, "known", lambda: {
+        k: {"about": "All of it.", "cut": sharing.read(c)} for k, c in cuts.items()})
+    with client_of(cfg, files[1], tmp_path / "b") as b:
+        b.core = b.app.state.core
+        [row] = b.get("/api/virtual/ready").json()["ready"]  # not a show that isn't here
+        assert (row["id"], row["count"], row["have"], row["missing"]) == (
+            "harbor", 3, 2, ["No. 4"])
+        assert row["episodes"] and row["art"] and row["duration"] == 50 and not row["joined"]
+        r = b.post("/api/virtual/from-cut", json={"ready": "harbor"})
+        assert r.status_code == 201 and r.json()["missing"] == ["No. 4"]
+        assert len(view(b, r.json())["films"]) == 2
+        [row] = b.get("/api/virtual/ready").json()["ready"]
+        assert row["joined"] == {"id": r.json()["id"], "title": "Harbor Lights"}
+        assert b.post("/api/virtual/from-cut", json={"ready": "nope"}).status_code == 404

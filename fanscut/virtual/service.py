@@ -40,7 +40,18 @@ from ..render import ffmpeg
 from ..render.plan import safe_name
 from ..schema import dumps
 from ..timeline import anchors, recipe
-from . import cards, covers, drawings, finder, joins, mkv, points, sharing, soundtracks
+from . import (
+    cards,
+    covers,
+    drawings,
+    finder,
+    joins,
+    mkv,
+    points,
+    readymade,
+    sharing,
+    soundtracks,
+)
 from . import copies as converting
 from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
@@ -748,27 +759,65 @@ class VirtualService:
                                  sharing.to_cut(row["title"], about, entries),
                                  [e.path for e in entries], anchors.AnchorCache(self.core.db))
 
-    def create_from_cut(self, raw: Any, series: str = "") -> dict[str, Any]:
-        """The movie a cut file describes, of what this library has. Its starts and ends are
-        looked for in the user's files first; then it is prepared."""
-        if len(dumps(raw)) > recipe.MAX_BYTES:
-            raise AppError("this cut file is over the 2 MB limit")
-        cut = sharing.read(raw)
+    def _of_cut(self, cut: dict[str, Any], series: str = "") -> tuple[str, list[Any]]:
+        """(the show a cut file is of, what this library has for each of its entries)."""
         segments, sources = cut["parts"][0]["segments"], cut["sources"]
         shows = [s["src"] for s in segments if sources[s["src"]].get("kind") != "movie"]
         library: dict[str, Any] = {}
-        films_here: list[Movie] = []
         if shows:
             series = series or self.core._timeline_key(cut)
             library |= self._show(series)
         if len(shows) < len(segments):
-            films_here = self.core.library.list_movies(merged=False)[0]
-            library |= {f"M{tmdb}": m for tmdb, m in finder.by_tmdb(films_here).items()}
+            library |= {f"M{tmdb}": m for tmdb, m in finder.by_tmdb(
+                self.core.library.list_movies(merged=False)[0]).items()}
+        found = [library.get(f"M{about['tmdb']}" if about.get("kind") == "movie" else seg["src"])
+                 for seg in segments for about in [sources[seg["src"]]]]
+        return (series if len(shows) == len(segments) else "",
+                [m if m is not None and m.file else None for m in found])
+
+    def ready_made(self) -> list[dict[str, Any]]:
+        """The cuts that come with FansCut and that this library has something for."""
+        made = {doc["ready"]: {"id": r["id"], "title": r["title"]} for r in self.core.db.query(
+            "SELECT id, title, doc FROM virtuals ORDER BY updated_at")
+            if (doc := json.loads(r["doc"])).get("ready")}
+        out = []
+        for rid, x in readymade.known().items():
+            cut = x["cut"]
+            try:
+                series, here = self._of_cut(cut)
+            except AppError:  # not that show, or its app is away: other cuts may be there
+                continue
+            segments = cut["parts"][0]["segments"]
+            have = [(s, m) for s, m in zip(segments, here, strict=True) if m is not None]
+            if len(have) < 2:
+                continue
+            art = [art_ref(self.core.library.get_series(series))] if series else [
+                art_ref(m) for _, m in have]
+            out.append({
+                "id": rid, "title": cut["title"], "about": x["about"], "count": len(segments),
+                "episodes": bool(series), "have": len(have), "art": [a for a in art if a],
+                "duration": sum(s["end"] - s["start"] for s, _ in have),
+                "missing": [cut["sources"][s["src"]].get("note") or s["src"]
+                            for s, m in zip(segments, here, strict=True) if m is None],
+                "joined": made.get(rid)})
+        return out
+
+    def create_from_cut(self, raw: Any, series: str = "", ready: str = "") -> dict[str, Any]:
+        """The movie a cut file describes, of what this library has. Its starts and ends are
+        looked for in the user's files first; then it is prepared. `ready`: one that comes
+        with FansCut, in place of a file."""
+        if ready:
+            raw = readymade.cut(ready)
+        if len(dumps(raw)) > recipe.MAX_BYTES:
+            raise AppError("this cut file is over the 2 MB limit")
+        cut = sharing.read(raw)
+        segments, sources = cut["parts"][0]["segments"], cut["sources"]
+        series, here = self._of_cut(cut, series)
+        films_here = self.core.library.list_movies(merged=False)[0] if not series else []
         films, missing = [], []
-        for seg in segments:
+        for seg, m in zip(segments, here, strict=True):
             about = sources[seg["src"]]
-            m = library.get(f"M{about['tmdb']}" if about.get("kind") == "movie" else seg["src"])
-            if m is None or not m.file:
+            if m is None:
                 missing.append(about.get("note") or seg["src"])
                 continue
             films.append({"key": m.key, "join": "" if sharing.all_cards(cut)
@@ -777,10 +826,13 @@ class VirtualService:
         if len(films) < 2:
             raise AppError(f"your library has {len(films) or 'none'} of the {len(segments)} "
                            "episodes or films in this cut file")
+        chosen = self._films(films)
         doc = {**DEFAULTS, "intermission": sharing.all_cards(cut), "credits_seconds": 0,
-               "films": self._films(films), "cut": True}
-        if len(shows) == len(segments):
+               "films": chosen, "cut": True} | ({"ready": ready} if ready else {})
+        if series:
             doc |= {"series": series, "cover": f"film:{series}"}
+        elif sharing.all_cards(cut):
+            doc["style"] = scene_for(f["tmdb"] for f in chosen)
         vid = self._insert(cut["title"], doc)
         self._folder(vid).mkdir(parents=True, exist_ok=True)
         (self._folder(vid) / CUT_FILE).write_text(dumps(cut), "utf-8")

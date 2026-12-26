@@ -37,6 +37,12 @@ export function copyLabels(copies, length) {
   });
 }
 
+// What a cut has that this library doesn't.
+export const leftOut = (titles, most = 4) => `Not in your library, so left out: ${titles.slice(0, most).join(', ')}${titles.length > most ? ` and ${titles.length - most} more` : ''}`;
+
+// "58 of 61 episodes" of a ready-made cut.
+export const haveOf = (r) => `${r.have === r.count ? `All ${r.count}` : `${r.have} of ${r.count}`} ${r.episodes ? 'episodes' : 'films'}`;
+
 // Why a series can't be joined whole: "3 films are MP4; The Third: it has HEVC video".
 export function reasons(s) {
   const here = s.films.filter((f) => f.key);

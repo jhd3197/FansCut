@@ -27,6 +27,23 @@ Order, films, the seconds of credits and the intermission can change at any
 time. FansCut prepares the movie again in a few seconds, and the last version
 keeps playing meanwhile.
 
+## Ready-made
+
+Some cuts come with FansCut, already made and checked. The Virtual movies page
+shows the ones your library has films or episodes for:
+
+| Cut | What plays |
+|---|---|
+| Avatar: The Last Airbender | All 61 episodes as one film, without the openings, recaps and credits in between |
+| Harry Potter | The eight films with an intermission before each one |
+| The Lord of the Rings | The three films straight on, without the logos and credits in between |
+
+**Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
+finds where each film or episode starts and ends in your own files, so your
+release can be another one. Places it isn't sure of are marked, and what you
+don't have is left out and named. You can change everything after that, like in
+any virtual movie.
+
 ## A whole show
 
 On a show's page choose **Join into one movie** and pick the seasons. The
@@ -112,9 +129,8 @@ one. For a film without it, FansCut makes that one track from the film's own
 sound, in AC3, E-AC3 or DTS. The picture is not copied, so a four-hour film
 takes about 1 GB and not 50.
 
-This happens by itself while the movie is prepared, and takes as long as reading
-the film once: 10 minutes for a large one on a hard disk. The movie's page says for each
-film which track plays. The film's own sound stays as a track you can pick, but
+This happens by itself while the movie is prepared. The movie's page says for
+each film which track plays. The film's own sound stays as a track you can pick, but
 only that film has it: the others are silent there. The tracks are in
 `virtual/sounds` in FansCut's data folder, and go when no virtual movie has
 that film any more.
@@ -265,7 +281,8 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/{id}/joins/{n}/preview` | The seconds around where film `n` follows the one before it, as an MP4 |
 | `POST /api/virtual/{id}/copies` | Make copies of the films that don't fit; `{"films": ["…"]}` for some of them. Each film's `fix` has the size |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
-| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}` |
+| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "harry-potter"}` |
+| `GET /api/virtual/ready` | The ready-made cuts that your library has something for |
 | `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |
