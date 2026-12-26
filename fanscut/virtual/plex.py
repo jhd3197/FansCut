@@ -176,6 +176,7 @@ class InPlex:
         if not row["built"].get("parts"):
             raise AppError(f"{row['title']} can't play yet. Its page says why.")
         name = self.core.virtual.name(row)
+        self.core.virtual.open(name)  # says which file is gone or changed; Plex would not
         ctx.phase(1, 4, "Turning on the drive")
         root = self._root(name, ctx)
         ctx.phase(2, 4, "Finding the Plex library")

@@ -239,6 +239,16 @@ def test_a_movie_that_cannot_play_is_not_added(client, plex):
     assert not made(plex)
 
 
+def test_a_film_that_changed_since_is_said_at_once(client, plex):
+    vid = make(client)
+    client.core.worker.run_pending()
+    built = json.loads(client.core.db.query("SELECT built FROM virtuals")[0]["built"])
+    built["parts"][0]["mtime"] -= 60
+    client.core.db.execute("UPDATE virtuals SET built = ?", (json.dumps(built),))
+    assert "has changed; open this movie in FansCut" in add(client, vid)["job"]["message"]
+    assert not made(plex)
+
+
 def test_deleting_the_movie_asks_plex_to_look_again(client, plex):
     vid = make(client)
     add(client, vid)
