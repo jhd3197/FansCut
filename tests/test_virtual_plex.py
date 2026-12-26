@@ -33,6 +33,7 @@ class FakePlex:
         self.sections = [{"key": "1", "type": "movie", "title": "Movies", "scanner": "Plex Movie",
                           "agent": "tv.plex.agents.movie", "Location": [{"path": "/films"}]}]
         self.prefs = {"enableBIFGeneration": "1", "enableCreditsMarkerGeneration": "scheduled",
+                      "enableLoudnessAnalysis": "true",
                       "hidden": "0"}
         self.items, self.posters, self.calls = {}, {}, []
 
@@ -157,6 +158,7 @@ def test_one_button_from_nothing_to_a_movie_in_plex(client, plex):
     assert (library["type"], library["location"]) == ("movie", "V:\\")
     # nothing that would read 60 GB of films from start to end
     assert plex.prefs == {"enableBIFGeneration": "0", "enableCreditsMarkerGeneration": "0",
+                          "enableLoudnessAnalysis": "0",
                           "hidden": "0"}
     assert plex.posters["100"][0].startswith(b"\xff\xd8")
 

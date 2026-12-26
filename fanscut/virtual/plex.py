@@ -39,7 +39,7 @@ MAKERS = (("tv.plex.agents.none", "Plex Video Files", "xn"),
 # settings that make Plex read every film from start to end
 READS_ALL = ("enableBIFGeneration", "enableCreditsMarkerGeneration",
              "enableIntroMarkerGeneration", "enableAdMarkerGeneration",
-             "enableVoiceActivityGeneration")
+             "enableVoiceActivityGeneration", "enableLoudnessAnalysis")
 FOUND_IN = 150.0  # seconds Plex gets to find the movie
 ASK_AGAIN = 30.0  # ...and how often it is asked to scan meanwhile
 
@@ -218,8 +218,9 @@ class InPlex:
         section = there(found)
         if section:
             on = [s for s in self._settings(section["key"]) if s in READS_ALL]
-            return section, [f"In Plex, turn off video previews and credits detection for "
-                             f"{section['title']}. Each reads every film from start to end."
+            return section, [f"In Plex, turn off video previews, credits detection and loudness "
+                             f"analysis for {section['title']}. Each reads every film from "
+                             "start to end."
                              ] if on else []
         # as on this server first: a library of the same kind that the user made
         own = [(str(s["agent"]), str(s["scanner"]), str(s.get("language") or "xn"))
