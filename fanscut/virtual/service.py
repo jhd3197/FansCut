@@ -56,7 +56,7 @@ from . import (
 from . import copies as converting
 from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
-from .fit import Fit, fitted, lit_area, picture_area
+from .fit import Fit, alike, fitted, lit_area, picture_area
 from .fit import part as fit_part
 
 if TYPE_CHECKING:
@@ -1437,7 +1437,7 @@ class VirtualService:
             out.append(fit_part(head, self._index(head), fit, self._blocks(head, fit.scan),
                                 p["stop"], p["chapter"], p.get("start", 0),
                                 p.get("gap", mkv.GAP_MS), p.get("mark", 0), sounds))
-        return mkv.Layout(out, title)
+        return mkv.Layout(alike(out), title)
 
     def _remember(self, signature: str, layout: mkv.Layout) -> None:
         self._layouts.pop(signature, None)
