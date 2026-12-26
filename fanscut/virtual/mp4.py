@@ -23,7 +23,7 @@ from typing import Any, BinaryIO
 
 import numpy as np
 
-from .mkv import (
+from .ebml import (
     AUDIO,
     AVC,
     DOLBY,
@@ -33,7 +33,7 @@ from .mkv import (
     VIDEO,
     Blocks,
     MkvError,
-    _header,
+    header,
     master,
     num,
     size,
@@ -466,7 +466,7 @@ class Film:
         shown = np.flatnonzero(self._keys & (self._numbers == video.number))
         body = int(self._begin[-1])
         opened = self._begin[self._clusters[self._which[shown]]]
-        self.head = _header([t.raw for t in tracks], video.number, float(max(
+        self.head = header([t.raw for t in tracks], video.number, float(max(
             int((t.ms + t.lasts).max()) for t in tracks if t.kind != SUBTITLE)), "", [],
             list(zip(ms[shown].tolist(), opened.tolist(), strict=True)), body)
         self.size = len(self.head) + body

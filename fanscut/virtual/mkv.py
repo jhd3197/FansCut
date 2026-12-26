@@ -24,12 +24,43 @@ from array import array
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, BinaryIO, cast
+from typing import BinaryIO, cast
 
-from marcarr.common.errors import AppError
-
-if TYPE_CHECKING:
-    from .mp4 import Film as Mp4
+from . import mp4
+from .ebml import (
+    AUDIO,
+    AVC,
+    BLOCK,
+    BLOCK_GROUP,
+    CLUSTER,
+    CRC,
+    CUES,
+    DOLBY,
+    DOLBY_ALL,
+    HEVC,
+    INFO,
+    MAPPING,
+    POSITION,
+    PREV_SIZE,
+    SEEKHEAD,
+    SEGMENT,
+    SIMPLE_BLOCK,
+    SUBTITLE,
+    TIMESTAMP,
+    TRACKS,
+    VIDEO,
+    VOID,
+    Blocks,
+    MkvError,
+    children,
+    elem,
+    header,
+    master,
+    num,
+    size,
+    uint,
+    vint,
+)
 
 INDEX_VERSION = 2  # bump when read_index learns something new; older indexes are re-read
 THREADS = 48  # a cluster hop is one round trip on a network share, so many at once
@@ -37,79 +68,14 @@ GAP_MS = 200  # after each part: its last audio must not overlap the next part
 BLOCK_HEAD = 256  # bytes kept of each key block: its headers and the parameter sets
 CHUNK = 1 << 20
 
-EBML, SEGMENT, CLUSTER, SEEKHEAD, VOID, CRC = (
-    0x1A45DFA3, 0x18538067, 0x1F43B675, 0x114D9B74, 0xEC, 0xBF)
-INFO, TRACKS, CUES, CHAPTERS = 0x1549A966, 0x1654AE6B, 0x1C53BB6B, 0x1043A770
-SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0xA3, 0xA0, 0xA1
-TIMESTAMP, POSITION, PREV_SIZE = 0xE7, 0xA7, 0xAB
-VIDEO, AUDIO, SUBTITLE = 1, 2, 17
-AVC, HEVC = "V_MPEG4/ISO/AVC", "V_MPEGH/ISO/HEVC"
 # HEVC keyframes: "clean random access" (frames shown before it may need earlier pictures)
 # and "broken link" (the same, and those earlier pictures are gone)
 CRA, BLA = 21, 16
 
 
-class MkvError(AppError):
-    """This file cannot be joined; the text says why."""
-
-
-# -- EBML --------------------------------------------------------------------------
-def vint(b: bytes | bytearray, p: int, marker: bool = False) -> tuple[int | None, int]:
-    """(value, next position). None = "unknown size". `marker` keeps the length bits (ids)."""
-    if p >= len(b) or not b[p]:
-        raise MkvError("the file is damaged or incomplete")
-    n = 9 - b[p].bit_length()
-    if p + n > len(b):
-        raise MkvError("the file is damaged or incomplete")
-    v = int.from_bytes(b[p:p + n], "big")
-    if marker:
-        return v, p + n
-    v &= (1 << (7 * n)) - 1
-    return (None if v == (1 << (7 * n)) - 1 else v), p + n
-
-
-def elem(b: bytes | bytearray, p: int) -> tuple[int, int | None, int]:
-    """(id, size, where the data starts) of the element at p."""
-    i, p = vint(b, p, True)
-    s, p = vint(b, p)
-    return i or 0, s, p
-
-
-def children(b: bytes) -> Iterator[tuple[int, bytes, bytes]]:
-    """(id, data, whole element) for each child in a master element's data."""
-    p = 0
-    while p < len(b):
-        i, s, q = elem(b, p)
-        if s is None or q + s > len(b):
-            raise MkvError("the file is damaged or incomplete")
-        yield i, b[q:q + s], b[p:q + s]
-        p = q + s
-
-
-def size(n: int, width: int | None = None) -> bytes:
-    if width is None:
-        width = 1
-        while n >= (1 << (7 * width)) - 1:
-            width += 1
-    return ((1 << (7 * width)) | n).to_bytes(width, "big")
-
-
-def master(i: int, data: bytes) -> bytes:
-    return i.to_bytes((i.bit_length() + 7) // 8, "big") + size(len(data)) + data
-
-
-def uint(i: int, v: int, width: int | None = None) -> bytes:
-    return master(i, v.to_bytes(width or max(1, (v.bit_length() + 7) // 8), "big"))
-
-
-def num(b: bytes) -> int:
-    return int.from_bytes(b, "big")
-
-
 # -- reading a film -----------------------------------------------------------------
 def _open(path: str) -> BinaryIO:
     """A film as the bytes of an MKV, whatever it is."""
-    from . import mp4  # which builds on this module
     f = open(path, "rb", buffering=0)  # noqa: SIM115 - whoever asked closes it
     try:
         if mp4.is_mp4(f.read(8)):
@@ -121,9 +87,8 @@ def _open(path: str) -> BinaryIO:
     return cast(BinaryIO, f)
 
 
-def _as_mp4(path: str) -> Mp4 | None:
+def _as_mp4(path: str) -> mp4.Film | None:
     """What is where in a film, when it is an MP4: its own tables say so."""
-    from . import mp4
     with open(path, "rb") as f:
         return mp4.film(path) if mp4.is_mp4(f.read(8)) else None
 
@@ -174,12 +139,6 @@ class Track:
     channels: int = 0
     rate: float = 0.0
     encodings: bytes = b""  # compression inside the file (mkvmerge's zlib or header stripping)
-
-
-# What a track says about data next to its frames, and the kinds that are Dolby Vision's:
-# its settings, and those of the second picture that discs carry for it.
-MAPPING, DOLBY = 0x41E4, {b"dvcC", b"dvvC", b"dvwC"}
-DOLBY_ALL = DOLBY | {b"hvcE", b"avcE"}
 
 
 def _inside(entry: bytes) -> list[tuple[int, bytes, bytes]]:
@@ -299,7 +258,6 @@ def _cues(data: bytes) -> list[tuple[int, int, int, int | None]]:
 
 def joinable(path: str) -> bool:
     """Is it a kind of file that can be joined: an MKV or an MP4?"""
-    from . import mp4
     with open(path, "rb") as f:
         b = f.read(8)
     return b[:4] == b"\x1A\x45\xDF\xA3" or mp4.is_mp4(b)
@@ -500,24 +458,6 @@ def _blocks_of(b: bytes, numbers: set[int]) -> Iterator[tuple[int, int, int, int
         p = q + n
 
 
-@dataclass
-class Blocks:
-    """One track's blocks: where each keeps its track number, and their bytes per cluster."""
-
-    places: array[int] = field(default_factory=lambda: array("Q"))
-    sizes: array[int] = field(default_factory=lambda: array("Q"))
-
-    def dump(self) -> bytes:
-        return zlib.compress(struct.pack("<Q", len(self.sizes)) + self.sizes.tobytes()
-                             + self.places.tobytes(), 6)
-
-    @staticmethod
-    def load(blob: bytes) -> Blocks:
-        raw = zlib.decompress(blob)
-        end = 8 + 8 * struct.unpack_from("<Q", raw)[0]
-        return Blocks(array("Q", raw[end:]), array("Q", raw[8:end]))
-
-
 def read_blocks(head: Head, index: Index, numbers: set[int],
                 tick: Callable[[float], None] | None = None) -> dict[int, Blocks]:
     """Where the blocks of these tracks are, for `Part.moves` and `Part.echoes`.
@@ -658,7 +598,7 @@ def write(path: str, tracks: list[bytes], video: int, frames: list[tuple[int, Fr
                 if f.duration is None else master(BLOCK_GROUP, master(BLOCK, block + b"\0" + f.data)
                                                   + uint(0x9B, f.duration))
         body += master(CLUSTER, uint(TIMESTAMP, base) + blocks)
-    head = _header(tracks, video, duration, "", [], cues, len(body))
+    head = header(tracks, video, duration, "", [], cues, len(body))
     with open(path, "wb") as out:
         out.write(head + body)
 
@@ -936,34 +876,6 @@ def _chosen(raw: bytes, on: bool) -> bytes:
                   + uint(0x88, int(on)))
 
 
-def _header(tracks: list[bytes], video: int, duration: float, title: str,
-            chapters: list[tuple[int, str]], cues: list[tuple[int, int]], body: int) -> bytes:
-    """Everything in front of the clusters. `cues`: (ms, where in the `body` bytes of
-    clusters) of each keyframe."""
-    info = master(INFO, uint(0x2AD7B1, 1_000_000)
-                  + master(0x4489, struct.pack(">d", duration))
-                  + (master(0x7BA9, title.encode()) if title else b"")
-                  + master(0x4D80, b"FansCut") + master(0x5741, b"FansCut"))
-    atoms = b"".join(
-        master(0xB6, uint(0x73C4, n + 1) + uint(0x91, at * 1_000_000)
-               + master(0x80, master(0x85, name.encode()) + master(0x437C, b"und")))
-        for n, (at, name) in enumerate(chapters))
-    front = (info + master(TRACKS, b"".join(tracks))
-             + (master(CHAPTERS, master(0x45B9, atoms)) if atoms else b""))
-
-    def index(base: int) -> bytes:
-        return master(CUES, b"".join(
-            master(0xBB, uint(0xB3, at, 5)
-                   + master(0xB7, uint(0xF7, video) + uint(0xF1, base + pos, 8)))
-            for at, pos in cues))
-
-    base = len(front) + len(index(0))  # fixed-width numbers: the real one is as long
-    ebml = master(EBML, uint(0x4286, 1) + uint(0x42F7, 1) + uint(0x42F2, 4)
-                  + uint(0x42F3, 8) + master(0x4282, b"matroska")
-                  + uint(0x4287, 4) + uint(0x4285, 2))
-    return ebml + b"\x18\x53\x80\x67" + size(base + body, 8) + front + index(base)
-
-
 # generated bytes, (part, offset, length) of a film, a track played twice, or a made one
 Piece = bytes | tuple[int, int, int] | Echo | Packets
 
@@ -1054,7 +966,7 @@ class Layout:
         if made:  # the one all of them have: not one that is silent in most
             tracks |= {t.number: _chosen(tracks[t.number], t.number == min(made))
                        for p in parts for t in p.head.tracks if t.kind == AUDIO}
-        head = _header([tracks[k] for k in sorted(tracks)], parts[0].head.video.number,
+        head = header([tracks[k] for k in sorted(tracks)], parts[0].head.video.number,
                        self.duration, title, chapters, cues, pos)
         self.offsets = [0]
         self.pieces: list[Piece] = [head]
