@@ -214,4 +214,5 @@ def prepare_virtual(core: CoreDep, vid: str) -> dict[str, Any]:
 def delete_virtual(core: CoreDep, vid: str) -> dict[str, bool]:
     """Forget the virtual movie. The films are not touched."""
     core.virtual.delete(vid)
+    core.in_plex.forget(vid)
     return {"ok": True}

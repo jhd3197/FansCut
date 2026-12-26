@@ -1,0 +1,142 @@
+{
+  "title": "The Lord of the Rings",
+  "about": [
+    "Where the three films are cut to play as one movie: no credits, no logos, no intermission.",
+    "Times are seconds in that film's own file. `at` is seconds in the joined movie.",
+    "They only fit a copy with the same edition and duration. Measure again for any other copy."
+  ],
+  "length": 36731.403,
+  "films": [
+    {
+      "id": "fellowship",
+      "tmdb": 120,
+      "year": 2001,
+      "edition": "Extended",
+      "duration": 13686.464,
+      "start": null,
+      "credits": 12034.1,
+      "credits_seen": 12036.9,
+      "sound": "E-AC3 5.1 English"
+    },
+    {
+      "id": "two_towers",
+      "tmdb": 121,
+      "year": 2002,
+      "edition": "Theatrical",
+      "duration": 10765.76,
+      "start": 44.002,
+      "credits": 10298.15,
+      "credits_seen": 10301.416,
+      "sound": "AC3 5.1 English"
+    },
+    {
+      "id": "return",
+      "tmdb": 122,
+      "year": 2003,
+      "edition": "Extended",
+      "duration": 15797.728,
+      "start": 43.043,
+      "credits": 14497.483,
+      "credits_seen": 14498.275,
+      "sound": "AC3 5.1 English"
+    }
+  ],
+  "picture": "3840x2160 HEVC 10-bit HDR10, 24000/1001 frames a second, the same black bars in all three",
+  "films_about": [
+    "`start` and `credits` are the plain version, with no new clips: each film ends on its own black and the next one starts on its own black, after its logo and title.",
+    "Both starts are places where FansCut can start a film. Two Towers begins one nearly black frame into its fade-in: the point before that, 42.626, still shows the last of the title. Fellowship stops one nearly black frame before full black, because stopping any later adds 2 seconds of black. `credits` is where the film stops, so add no seconds of credits after it.",
+    "`credits_seen` is the first frame with credits on it."
+  ],
+  "joins_about": [
+    "The seamless version. A short new clip replaces the end of one film and the start of the next; the originals play untouched up to `original_until` and again from `original_from`, which is always a keyframe.",
+    "`clip_shows` is the part of each film that is in the clip. In joins 1 and 2 the two parts run at the same time and are added together, fade-out over fade-in, so there is no black between them.",
+    "`sound` says where each film's own sound stops and starts. It is null for Fellowship: this copy has no AC3 5.1 track, so its sound was converted."
+  ],
+  "joins": [
+    {
+      "at": 12032.103,
+      "seconds": 2.879,
+      "frames": 69,
+      "out": {
+        "film": "fellowship",
+        "original_until": 12032.103,
+        "clip_shows": [
+          12032.103,
+          12034.982
+        ]
+      },
+      "in": {
+        "film": "two_towers",
+        "original_from": 46.63,
+        "clip_shows": [
+          43.751,
+          46.63
+        ]
+      },
+      "sound": {
+        "out_until": null,
+        "in_from": 46.016
+      },
+      "how": "fade over fade"
+    },
+    {
+      "at": 22283.804,
+      "seconds": 3.17,
+      "frames": 76,
+      "out": {
+        "film": "two_towers",
+        "original_until": 10295.452,
+        "clip_shows": [
+          10295.452,
+          10298.622
+        ]
+      },
+      "in": {
+        "film": "return",
+        "original_from": 46.046,
+        "clip_shows": [
+          42.876,
+          46.046
+        ]
+      },
+      "sound": {
+        "out_until": 10295.936,
+        "in_from": 45.312
+      },
+      "how": "fade over fade",
+      "note": "Two Towers has open keyframes (CRA). The one at 10295.535 comes after two frames that need it, 10295.452 and 10295.494, so the clip starts at the first of those. The one at 46.63 in join 1 has two such frames as well, and the clip in join 1 covers them."
+    },
+    {
+      "at": 29895.575,
+      "seconds": 1.0,
+      "frames": 24,
+      "out": {
+        "film": "return",
+        "original_until": 7654.647,
+        "clip_shows": [
+          7654.647,
+          7655.231
+        ]
+      },
+      "in": {
+        "film": "return",
+        "original_from": 7662.655,
+        "clip_shows": [
+          7662.238,
+          7662.655
+        ]
+      },
+      "sound": {
+        "out_until": 7654.912,
+        "in_from": 7666.048
+      },
+      "how": "straight cut",
+      "note": "Inside one film: 7 seconds of black where the Extended Edition changed discs. A list of films with one start and one end each can't leave this out."
+    }
+  ],
+  "end": {
+    "film": "return",
+    "original_until": 14497.483,
+    "why": "'The End' has faded out and the credits have not started"
+  }
+}

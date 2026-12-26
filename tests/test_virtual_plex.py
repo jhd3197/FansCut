@@ -1,0 +1,371 @@
+"""Add to Plex: the library, the scan and the cover with a Plex that answers as the real one
+does, and the drive with a stand-in for rclone."""
+
+import json
+import re
+import sys
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+import responses
+from fastapi.testclient import TestClient
+from marcarr.common.errors import AppError
+
+from fanscut.server import create_app
+from fanscut.virtual import drive as drives
+from fanscut.virtual import plex as plexes
+from tests.conftest import PLEX, needs_ffmpeg
+from tests.test_virtual import film
+
+pytestmark = needs_ffmpeg
+NEW = ("tv.plex.agents.none", "Plex Video Files")
+OLD = ("com.plexapp.agents.none", "Plex Video Files Scanner")
+
+
+class FakePlex:
+    """A Plex that sees the folders in `drive`."""
+
+    def __init__(self, root: str):
+        self.root, self.drive = root, []
+        self.takes = {NEW}  # the kinds of library it can make
+        self.sections = [{"key": "1", "type": "movie", "title": "Movies", "scanner": "Plex Movie",
+                          "agent": "tv.plex.agents.movie", "Location": [{"path": "/films"}]}]
+        self.prefs = {"enableBIFGeneration": "1", "enableCreditsMarkerGeneration": "scheduled",
+                      "hidden": "0"}
+        self.items, self.posters, self.calls = {}, {}, []
+
+    def library(self, title="Mine", kind=NEW):
+        self.sections.append({"key": str(len(self.sections) + 1), "type": "movie", "title": title,
+                              "agent": kind[0], "scanner": kind[1], "language": "xn",
+                              "Location": [{"path": self.root}]})
+
+    def __call__(self, request):
+        url = urlsplit(request.url)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        assert request.headers["X-Plex-Token"] == "tok"
+        if request.method != "GET":
+            self.calls.append((request.method, url.path, q))
+        found = self.answer(request.method, url.path, q, request.body)
+        if found is None:
+            return 400, {}, "<html>bad request</html>"
+        return 200, {}, json.dumps({"MediaContainer": found})
+
+    def answer(self, method, path, q, body):
+        if path in ("/", "/identity"):
+            return {"machineIdentifier": "abc"}
+        if path == "/library/sections":
+            if method == "GET":
+                return {"Directory": self.sections}
+            if (q["agent"], q["scanner"]) not in self.takes or q["location"] != self.root:
+                return None
+            self.library(q["name"], (q["agent"], q["scanner"]))
+            return {}
+        if path.startswith("/services/browse/"):
+            return {"size": len(self.drive)} if self.drive else None
+        if path.endswith("/prefs"):
+            return {"Setting": [{"id": k, "value": v} for k, v in self.prefs.items()]}
+        if m := re.fullmatch(r"/library/sections/(\d+)(/refresh|/all)?", path):
+            if method == "PUT" and not m[2]:
+                self.prefs |= {k[6:-1]: v for k, v in q.items() if k.startswith("prefs[")}
+            if m[2] == "/refresh" and m[1] != "1":
+                self.items = {str(100 + i): n for i, n in enumerate(self.drive)}
+            if m[2] == "/all" and m[1] != "1":
+                return {"Metadata": [
+                    {"ratingKey": k, "title": n, "Media": [{"Part": [
+                        {"file": plexes.inside(self.root, n, f"{n}.mkv")}]}]}
+                    for k, n in self.items.items()]}
+            return {}
+        if m := re.fullmatch(r"/library/metadata/(\d+)/posters?", path):
+            if method == "POST":
+                self.posters.setdefault(m[1], []).append(body)
+            return {"Metadata": [{"ratingKey": f"upload://{i}"}
+                                 for i in range(len(self.posters.get(m[1], [])))]}
+        return None
+
+
+@pytest.fixture(scope="module")
+def movies(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("films")
+    for i, name in enumerate(("Tide Pool (2001)", "Tide Pool Two (2003)")):
+        film(root / name / "film.mkv", seconds=4, tone=300 + 200 * i)
+    return root
+
+
+@pytest.fixture
+def plex(cfg):
+    fake = FakePlex("V:\\")
+    cfg.library.plex.url, cfg.library.plex.token = PLEX, "tok"
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rs:
+        for method in ("GET", "POST", "PUT", "DELETE"):
+            rs.add_callback(method, re.compile(re.escape(PLEX) + "/.*"), fake)
+        yield fake
+
+
+@pytest.fixture
+def client(cfg, tmp_path, movies, plex, monkeypatch):
+    """Plex on this computer, with the drive on as soon as it is asked for."""
+    cfg.library.movies.path = str(movies)
+    cfg.catalogues.offline = True
+    monkeypatch.setattr(plexes, "is_here", lambda url: True)
+    monkeypatch.setattr(plexes, "ASK_AGAIN", 0.0)
+    monkeypatch.setattr(plexes.time, "sleep", lambda s: None)
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: []))
+    with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
+        core = c.app.state.core
+
+        def start(self):
+            self.save(on=True, at="V:")
+            plex.drive = core.virtual.folders()
+            return "V:\\"
+
+        monkeypatch.setattr(drives.Drive, "start", start)
+        monkeypatch.setattr(drives.Drive, "names", lambda self, at: set(plex.drive))
+        c.core = core  # type: ignore[attr-defined]
+        yield c
+
+
+def make(client, **body) -> str:
+    keys = sorted(m["key"] for m in client.get("/api/library/movies").json()["movies"]
+                  if "Tide" in m["title"])
+    r = client.post("/api/virtual", json={"title": "All the Tides", "movies": keys, **body})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def add(client, vid, **body) -> dict:
+    r = client.post(f"/api/virtual/{vid}/plex", json=body)
+    assert r.status_code == 202, r.text
+    client.core.worker.run_pending()
+    return client.get(f"/api/virtual/{vid}/plex").json()
+
+
+def made(plex) -> list[dict]:
+    return [q for m, path, q in plex.calls if (m, path) == ("POST", "/library/sections")]
+
+
+def test_one_button_from_nothing_to_a_movie_in_plex(client, plex):
+    assert client.get("/api/virtual/plex").json()["ready"]
+    vid = make(client)  # asked for at once: it waits until the movie is prepared
+    now = add(client, vid)
+    assert now["job"]["status"] == "done", now["job"]
+    assert now["added"]["library"] == plexes.LIBRARY
+    assert now["added"]["url"].endswith("key=%2Flibrary%2Fmetadata%2F100")
+    assert not now["old"]
+    library = made(plex)[0]
+    assert (library["type"], library["location"]) == ("movie", "V:\\")
+    # nothing that would read 60 GB of films from start to end
+    assert plex.prefs == {"enableBIFGeneration": "0", "enableCreditsMarkerGeneration": "0",
+                          "hidden": "0"}
+    assert plex.posters["100"][0].startswith(b"\xff\xd8")
+
+
+def test_the_movie_in_plex_is_not_taken_for_a_film(client, plex):
+    before = client.get("/api/library/movies").json()["movies"]
+    add(client, make(client))
+    client.core.library.cache.clear()
+    listed = client.get("/api/library/movies").json()["movies"]
+    assert [m["key"] for m in listed] == [m["key"] for m in before]
+    assert "Metadata" in plex.answer("GET", "/library/sections/2/all", {}, None)  # Plex has it
+
+
+def test_again_brings_plex_up_to_date_without_a_second_library(client, plex):
+    vid = make(client)
+    add(client, vid)
+    assert add(client, vid)["job"]["status"] == "done"
+    assert len(made(plex)) == 1
+
+    client.put(f"/api/virtual/{vid}", json={"style": "plain"})
+    client.put(f"/api/virtual/{vid}", json={"cover": "fan"})
+    assert client.get(f"/api/virtual/{vid}/plex").json()["old"]
+    sent = len(plex.posters["100"])
+    client.core.worker.run_pending()  # preparing it again asks for Plex too
+    now = client.get(f"/api/virtual/{vid}/plex").json()
+    assert (now["old"], now["job"]["status"]) == (False, "done")
+    assert len(plex.posters["100"]) == sent + 1
+
+
+@pytest.mark.parametrize("takes", [{OLD}, {("com.plexapp.agents.none", "Plex Video Files")}])
+def test_older_and_newer_plex_name_the_library_kind_differently(client, plex, takes):
+    plex.takes = takes
+    assert add(client, make(client))["added"]["library"] == plexes.LIBRARY
+    assert (plex.sections[-1]["agent"], plex.sections[-1]["scanner"]) in takes
+
+
+def test_a_kind_the_user_already_has_is_tried_first(client, plex):
+    kind = ("some.new.agents.none", "Some New Scanner")
+    plex.takes = {kind}
+    plex.library("Home videos", kind)
+    plex.sections[-1]["Location"] = [{"path": "D:\\home"}]
+    assert add(client, make(client))["job"]["status"] == "done"
+    assert [(q["agent"], q["scanner"]) for q in made(plex)] == [kind]
+
+
+def test_a_library_made_by_hand_is_used_and_left_as_it_is(client, plex):
+    plex.library("My virtual films")
+    plex.sections[-1]["Location"] = [{"path": "v:"}]
+    now = add(client, make(client))
+    assert now["added"]["library"] == "My virtual films"
+    assert made(plex) == [] and plex.prefs["enableBIFGeneration"] == "1"
+    assert "turn off video previews" in now["added"]["notes"][0]
+
+
+def test_when_plex_takes_no_library_it_says_how_to_add_one(client, plex):
+    plex.takes = set()
+    job = add(client, make(client))["job"]
+    assert job["status"] == "failed"
+    assert "type Other Videos" in job["message"] and "V:\\" in job["message"]
+
+
+def test_when_plex_never_finds_it(client, plex, monkeypatch):
+    monkeypatch.setattr(plexes, "FOUND_IN", 0.0)
+    vid = make(client)
+    client.core.worker.run_pending()
+    monkeypatch.setattr(FakePlex, "answer", lambda self, method, path, q, body, was=FakePlex.answer:
+                        {} if path.endswith("/refresh") else was(self, method, path, q, body))
+    assert "has not found All the Tides yet" in add(client, vid)["job"]["message"]
+    plex.drive = []
+    monkeypatch.setattr(drives.Drive, "names", lambda self, at: {"All the Tides"})
+    monkeypatch.setattr(drives.Drive, "start", lambda self: "V:\\")
+    assert "Plex can't open V:\\" in add(client, vid)["job"]["message"]
+
+
+def test_a_movie_that_cannot_play_is_not_added(client, plex):
+    vid = make(client)
+    client.core.worker.run_pending()
+    client.core.db.execute("UPDATE virtuals SET built = '{}'")
+    assert "can't play yet" in add(client, vid)["job"]["message"]
+    assert not made(plex)
+
+
+def test_a_film_that_changed_since_is_said_at_once(client, plex):
+    vid = make(client)
+    client.core.worker.run_pending()
+    built = json.loads(client.core.db.query("SELECT built FROM virtuals")[0]["built"])
+    built["parts"][0]["mtime"] -= 60
+    client.core.db.execute("UPDATE virtuals SET built = ?", (json.dumps(built),))
+    assert "has changed; open this movie in FansCut" in add(client, vid)["job"]["message"]
+    assert not made(plex)
+
+
+def test_deleting_the_movie_asks_plex_to_look_again(client, plex):
+    vid = make(client)
+    add(client, vid)
+    plex.calls.clear()
+    client.delete(f"/api/virtual/{vid}")
+    assert [c[1] for c in plex.calls] == ["/library/sections/2/refresh"]
+    assert client.core.plex_items(plexes.ITEM) == []
+
+
+def test_plex_on_another_computer_needs_the_folder_once(client, plex, monkeypatch):
+    monkeypatch.setattr(plexes, "is_here", lambda url: False)
+    client.core.in_plex._here = ("", False)
+    vid = make(client)
+    client.core.worker.run_pending()
+    r = client.post(f"/api/virtual/{vid}/plex", json={})
+    assert r.status_code == 400 and "which folder" in r.json()["detail"]
+    plex.root, plex.drive = "/mnt/fanscut", ["All the Tides"]
+    now = add(client, vid, folder=" /mnt/fanscut ")
+    assert now["job"]["status"] == "done" and now["folder"] == "/mnt/fanscut" and now["ready"]
+    assert not now["drive"]["on"]  # FansCut's own drive has no part in it
+
+
+def test_what_is_missing_is_said_before_anything_is_queued(client, monkeypatch):
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: [drives.RCLONE,
+                                                                       drives.WINFSP]))
+    vid = make(client)
+    now = client.get(f"/api/virtual/{vid}/plex").json()
+    assert ([m["name"] for m in now["missing"]], now["ready"]) == (["rclone", "WinFsp"], False)
+    r = client.post(f"/api/virtual/{vid}/plex", json={})
+    assert r.json()["detail"] == "Install rclone and WinFsp first"
+    client.core.cfg.library.plex.token = ""
+    assert not client.get("/api/virtual/plex").json()["set_up"]
+    assert "Settings" in client.post(f"/api/virtual/{vid}/plex", json={}).json()["detail"]
+
+
+# -- the drive ------------------------------------------------------------------------------
+
+class Movies:
+    def folders(self):
+        return ["All the Tides"]
+
+
+class LittleCore:
+    def __init__(self, cfg):
+        self.cfg, self.virtual = cfg, Movies()
+
+
+@pytest.fixture
+def drive(cfg, tmp_path, monkeypatch):
+    """A drive whose rclone is a small program that makes the folder and stays."""
+    Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(drives, "PAUSE", 0.05)
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: []))
+    monkeypatch.setattr(drives.Drive, "_free_place", lambda self: str(tmp_path / "mount"))
+    program = ("import os, sys, time\nos.makedirs(sys.argv[1] + '/All the Tides', exist_ok=True)"
+               "\ntime.sleep(60)")
+    monkeypatch.setattr(drives.Drive, "_command",
+                        lambda self, at: [sys.executable, "-c", program, at])
+    d = drives.Drive(LittleCore(cfg))
+    yield d
+    d.close()
+
+
+def until(ask, seconds=20.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if ask():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_the_drive_starts_comes_back_and_stops(drive, tmp_path):
+    assert drive.start() == str(tmp_path / "mount")
+    assert drive.saved() == {"on": True, "at": str(tmp_path / "mount"), "folder": ""}
+    first = drive._proc
+    assert drive.start() and drive._proc is first  # on already: the same one
+    first.kill()
+    assert until(lambda: drive._proc is not first and drive.running())
+    again = drive._proc
+    drive.close()  # with FansCut: it is on again next time
+    assert again.poll() is not None and not drive.running() and drive.saved()["on"]
+    drive.off()
+    assert drive.saved()["on"] is False and drive.saved()["at"] == ""
+
+
+def test_a_drive_that_fails_says_why(drive, monkeypatch):
+    said = "2026/12/26 05:00:00 CRITICAL: Fatal error: cannot find winfsp"
+    monkeypatch.setattr(drives.Drive, "_command",
+                        lambda self, at: [sys.executable, "-c", f"print({said!r})"])
+    with pytest.raises(AppError, match="did not start: Fatal error: cannot find winfsp"):
+        drive.start()
+    assert not drive.running() and not drive.saved()["on"]
+
+
+def test_the_key_is_not_on_the_command_line(cfg, monkeypatch):
+    monkeypatch.setattr(drives, "find_rclone", lambda: "rclone")
+    cfg.server.auth, cfg.server.api_key, cfg.server.viewer_key = "api_key", "all", 'look,"only'
+    cfg.server.host, cfg.server.port = "0.0.0.0", 7000
+    d = drives.Drive(LittleCore(cfg))
+    command = d._command("V:")
+    assert "http://127.0.0.1:7000/api/virtual/drive/" in command and "--read-only" in command
+    assert not any("look" in part for part in command)
+    assert d._environment()["RCLONE_HTTP_HEADERS"] == 'X-Api-Key,"look,""only"'
+    d.listening = ("::1", 7001)  # from the command line, not the settings
+    assert d.address() == "http://[::1]:7001/api/virtual/drive/"
+
+
+def test_which_computer_plex_runs_on(monkeypatch):
+    if Path("/.dockerenv").exists():
+        pytest.skip("in a container nothing else is here")
+    assert plexes.is_here("http://localhost:32400") and plexes.is_here("http://127.0.0.1:32400")
+    assert not plexes.is_here("http://192.0.2.7:32400")  # an address nobody has
+    assert not plexes.is_here("http://no-such-host.invalid:32400")
+
+
+def test_paths_are_written_as_the_computer_with_plex_writes_them():
+    assert plexes.inside("V:\\", "A", "A.mkv") == "V:\\A\\A.mkv"
+    assert plexes.inside("/mnt/fanscut/", "A") == "/mnt/fanscut/A"
+    assert plexes.same_folder("v:", "V:\\") and not plexes.same_folder("V:\\", "W:\\")

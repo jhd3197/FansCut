@@ -5,13 +5,14 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime, parseTime } from '../lib/time.js';
-import { COARSE, LOOK, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, fileUrl, fineTimes, fmtBytes, mountCommand, moved } from '../lib/virtual.js';
-import { ArtPoster, Crumbs, Poster, Section, Seg, enc, hm } from '../components/kit.jsx';
+import { COARSE, LOOK, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, fileUrl, fineTimes, fmtBytes, moved } from '../lib/virtual.js';
+import { ArtPoster, Crumbs, Poster, Section, enc, hm } from '../components/kit.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
 import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { useScenes } from '../lib/intermissions/useScenes.js';
 import { thumb } from '../lib/intermissions/thumbs.js';
+import { Copy, InPlex, PlexButton, usePlex } from './VirtualPlex.jsx';
 import './Virtual.css';
 
 const HOME = ['Virtual movies', '/virtual'];
@@ -218,57 +219,22 @@ function Options({ v, save, drawing }) {
 
 // -- how to watch it ------------------------------------------------------------------
 
-function Copy({ text, label }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* not allowed on http: the text can be selected */ }
-  };
-  return (
-    <div className="virt-copy">
-      <code>{text}</code>
-      <button type="button" className="btn btn-sm" onClick={copy} aria-label={`Copy ${label}`}>{done ? 'Copied' : 'Copy'}</button>
-    </div>
-  );
-}
-
-function Watch({ v }) {
+function Watch({ v, plex }) {
   const settings = useApi('/settings', { quiet: true });
-  const [os, setOs] = useState(v.platform === 'nt' ? 'win' : 'unix');
   const auth = settings.data?.server?.auth === 'api_key';
   // on Windows "localhost" is tried over IPv6 first, which makes every read slower
   const origin = window.location.origin.replace('//localhost', '//127.0.0.1');
-  const windows = os === 'win';
-  const local = /^https?:\/\/(localhost|127\.|\[::1\])/.test(origin);
   return (
     <div className="virt-ways">
       <div>
         <h3>In Plex</h3>
-        <ol className="virt-steps">
-          <li>
-            On the computer that runs Plex, install <a href="https://rclone.org/downloads/" target="_blank" rel="noreferrer">rclone</a>
-            {windows ? <> and <a href="https://winfsp.dev/rel/" target="_blank" rel="noreferrer">WinFsp</a>.</> : ' and FUSE.'}
-          </li>
-          <li>
-            <span className="row wrap" style={{ gap: 10 }}>
-              Show FansCut’s virtual movies there as a drive. Keep this running while you watch.
-              <Seg label="Plex runs on" options={[['win', 'Windows'], ['unix', 'Linux or macOS']]} value={os} onChange={setOs} />
-            </span>
-            <Copy label="the mount command" text={mountCommand({ windows, origin, auth })} />
-            {auth && <span className="tiny muted">Put your viewer key in place of YOUR_KEY.</span>}
-            {local && <span className="tiny muted" style={{ display: 'block' }}>If Plex runs on another computer, use this computer’s address in place of 127.0.0.1.</span>}
-          </li>
-          <li>
-            In Plex, add a library of type Other Videos with the folder <code className="mono">{windows ? 'V:\\' : '/mnt/fanscut'}</code>.
-            In its advanced settings turn off video previews and credits detection: each would read every film from start to end.
-          </li>
-          <li>After changing a virtual movie, scan that library again.</li>
-        </ol>
+        <InPlex v={v} plex={plex} origin={origin} auth={auth} />
       </div>
       <div>
         <h3>In Jellyfin or VLC</h3>
         <p className="muted" style={{ margin: '6px 0 0' }}>VLC opens this address as a network stream. For Jellyfin, save it as the only line of a .strm file in a library folder.</p>
         <Copy label="the address" text={fileUrl(origin, v.file)} />
-        {auth && <p className="tiny muted">The address needs your key, which these players can’t send. Use the drive above.</p>}
+        {auth && <p className="tiny muted">The address needs your key, which these players can’t send. Use the drive for Plex instead.</p>}
       </div>
       <p className="tiny muted" style={{ margin: 0 }}>It plays while FansCut is running. All your virtual movies are in one folder: <a href={driveUrl(origin)} target="_blank" rel="noreferrer">open it</a>.</p>
     </div>
@@ -291,6 +257,7 @@ export function VirtualPage() {
   const { act, msg, busy, clear } = useAct();
   const v = q.data;
   const drawing = useScenes(v, q.reload);
+  const plex = usePlex(id, v);
   usePageTitle(v?.title);
   if (!v) return <div className="page">{q.error ? <><Crumbs items={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
 
@@ -307,9 +274,10 @@ export function VirtualPage() {
           <h1>{v.title}</h1>
           <span className="muted">{plural(v.films.length, 'film')} played as one movie, straight from their own files. Nothing is copied.</span>
         </div>
-        {todo >= 0 && v.state !== 'blocked' && <Link className="btn btn-primary" to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
+        <PlexButton v={v} plex={plex} />
+        {todo >= 0 && v.state !== 'blocked' && <Link className={plex.state?.ready ? 'btn' : 'btn btn-primary'} to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
       </header>
-      <Notice msg={msg} onClose={clear} />
+      <Notice msg={msg || plex.msg} onClose={() => { clear(); plex.clear(); }} />
       <ErrorBox error={q.error} onRetry={q.reload} />
       <Status v={v} onRetry={retry} busy={busy} />
       {v.warnings.length > 0 && (
@@ -323,14 +291,14 @@ export function VirtualPage() {
       </Section>
       <Section id="v-between" title="Between films"><Options key={v.title} v={v} save={save} drawing={drawing} /></Section>
       <Section id="v-cover" title="Cover">
-        <span className="muted">Made from the films’ own posters. Plex and Jellyfin show it too, once they scan the library again.</span>
+        <span className="muted">Made from the films’ own posters. Plex shows a new one after Update in Plex, Jellyfin once it scans the library again.</span>
         <div className="row wrap">
           <Link className="btn btn-sm" to={`/virtual/${enc(id)}/cover`}>Design a poster</Link>
           <PictureButton disabled={busy} onPick={(file) => act(async () => { await api(`/virtual/${enc(id)}/cover`, { method: 'PUT', body: file }); await q.reload(); })} />
         </div>
         <Cover v={v} save={save} busy={busy} />
       </Section>
-      {v.served && <Section id="v-watch" title="Watch it"><Watch v={v} /></Section>}
+      {v.served && <Section id="v-watch" title="Watch it"><Watch v={v} plex={plex} /></Section>}
       <div><ConfirmButton className="btn btn-danger" confirmText="Delete it? The films stay" disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
     </div>
   );

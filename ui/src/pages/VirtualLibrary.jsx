@@ -29,13 +29,14 @@ function Mine({ v }) {
   );
 }
 
-function SetTile({ s, join, busy }) {
+function SetTile({ s, join, busy, plex }) {
   const from = useFrom();
   const here = s.films.filter((f) => f.key);
   const missing = s.films.filter((f) => !f.key);
   const some = s.state === 'some';
   const use = some ? here.filter((f) => s.fits.includes(f.key)) : here;
   const label = some ? `Join ${use.length} of them` : 'Join';
+  const go = (toPlex) => join({ title: s.name, movies: use.map((f) => f.key), intermission: s.intermission }, toPlex);
   return (
     <div className="vset">
       <ArtPoster keys={use.map((f) => f.art)} layout="slices" fallback={<Poster title={s.name} kind="merge" bare />} />
@@ -51,13 +52,17 @@ function SetTile({ s, join, busy }) {
       </div>
       {s.joined
         ? <Link className="btn btn-sm" to={`/virtual/${enc(s.joined.id)}`} state={from}>Open {s.joined.title}</Link>
-        : <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${label}: ${s.name}`}
-          onClick={() => join({ title: s.name, movies: use.map((f) => f.key), intermission: s.intermission })}>{label}</button>}
+        : (
+          <div className="vset-do">
+            {plex && <button type="button" className="btn btn-sm btn-primary" disabled={busy} aria-label={`Add to Plex: ${s.name}`} onClick={() => go(true)}>Add to Plex</button>}
+            <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${label}: ${s.name}`} onClick={() => go(false)}>{label}</button>
+          </div>
+        )}
     </div>
   );
 }
 
-function Tiles({ id, title, note, sets, join, busy }) {
+function Tiles({ id, title, note, sets, join, busy, plex }) {
   const [all, setAll] = useState(false);
   if (!sets.length) return null;
   const shown = all ? sets : sets.slice(0, FIRST);
@@ -65,7 +70,7 @@ function Tiles({ id, title, note, sets, join, busy }) {
     <Section id={id} title={title} count={sets.length}
       end={sets.length > FIRST ? <button type="button" className="btn btn-sm" onClick={() => setAll((x) => !x)}>{all ? 'Show fewer' : 'Show all'}</button> : null}>
       {note && <span className="muted">{note}</span>}
-      <div className="grid">{shown.map((s) => <SetTile key={s.id} s={s} join={join} busy={busy} />)}</div>
+      <div className="grid">{shown.map((s) => <SetTile key={s.id} s={s} join={join} busy={busy} plex={plex} />)}</div>
     </Section>
   );
 }
@@ -94,6 +99,7 @@ export function VirtualLibrary() {
   const mine = useApi('/virtual');
   const { q, job, active, look, msg, busy, clear } = useFinder();
   const { join, msg: joinMsg, busy: joining, clear: clearJoin } = useJoinFilms();
+  const toPlex = Boolean(useApi('/virtual/plex', { quiet: true }).data?.ready);
   const [find, setFind] = useState('');
   const own = mine.data?.virtual || [];
   usePoll(mine.reload, 3000, own.some((v) => !v.served && !v.problems));
@@ -127,8 +133,8 @@ export function VirtualLibrary() {
           )}
           {job?.status === 'failed' && <div className="virt-status"><span className="state state-look">{job.message || 'Checking your library failed'}</span></div>}
           {q.data.sets.length > 8 && <div className="virt-find"><Search value={find} onChange={setFind} label="Find a series" /></div>}
-          <Tiles id="v-ready" title="Ready to join" sets={g.ready} join={join} busy={joining} />
-          <Tiles id="v-some" title="Some films fit" note="The others can’t be joined yet, so this makes a movie without them." sets={g.some} join={join} busy={joining} />
+          <Tiles id="v-ready" title="Ready to join" sets={g.ready} join={join} busy={joining} plex={toPlex} />
+          <Tiles id="v-some" title="Some films fit" note="The others can’t be joined yet, so this makes a movie without them." sets={g.some} join={join} busy={joining} plex={toPlex} />
           {g.blocked.length > 0 && (
             <Section id="v-blocked" title="Not yet" count={g.blocked.length}>
               <ul className="vset-list">
