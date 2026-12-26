@@ -58,21 +58,26 @@ export function reasons(s) {
   return [...files, ...rest].join('. ');
 }
 
+// "2 films need a copy that fits, up to 9.1 GB": what all of a series takes.
+export const needsCopies = ({ films, size }) => `${films.length} ${films.length === 1 ? 'film needs' : 'films need'} a copy that fits, up to ${fmtBytes(size)}`;
+
 // The found series by what can be done with them; `find` narrows by series or film name.
 // One that is joined already is left out, unless it could have more films now.
+// `copy`: no two fit as they are, but copies can make all of them fit.
 export function setGroups(sets, find = '') {
   const q = find.trim().toLowerCase();
-  const out = { ready: [], some: [], blocked: [], unchecked: [] };
+  const out = { ready: [], some: [], copy: [], blocked: [], unchecked: [] };
   for (const s of sets) {
     if (q && ![s.name, ...s.films.map((f) => f.title)].some((x) => x.toLowerCase().includes(q))) continue;
     const could = s.state === 'some' ? s.fits.length : s.films.filter((f) => f.key).length;
     if (s.joined && s.joined.films >= could) continue;
-    out[s.state].push(s);
+    out[s.state === 'blocked' && s.copies ? 'copy' : s.state].push(s);
   }
   // whole series before ones with gaps, then the longest
   const gaps = (s) => s.films.filter((f) => !f.key).length;
   out.ready.sort((a, b) => Number(gaps(a) > 0) - Number(gaps(b) > 0) || b.films.length - a.films.length);
   out.some.sort((a, b) => b.fits.length - a.fits.length);
+  out.copy.sort((a, b) => a.copies.size - b.copies.size);
   return out;
 }
 

@@ -1056,6 +1056,19 @@ def _spans(b: bytes | bytearray, p: int, end: int) -> Iterator[tuple[int, int, i
         p = q + n
 
 
+def no_delay(path: str) -> None:
+    """Take out the notes that a track has to play earlier than its times say: ffmpeg writes
+    one for sound it encodes, and a joined file has one per track for all its films."""
+    tracks = read_head(path).tracks
+    with open(path, "r+b") as f:
+        front = f.read(1 << 20)
+        for t in tracks:
+            for i, p, end in _spans(t.raw, elem(t.raw, 0)[2], len(t.raw)):
+                if i == 0x56AA and (at := front.find(t.raw)) >= 0:
+                    f.seek(at + p)
+                    f.write(bytes(end - p))
+
+
 def renumber(path: str, numbers: dict[int, int]) -> None:
     """Change a small file's track numbers in place (an intermission made to match films)."""
     if any(not 0 < n < 127 for n in [*numbers, *numbers.values()]):
@@ -1084,5 +1097,5 @@ def renumber(path: str, numbers: dict[int, int]) -> None:
 
 __all__ = ["AUDIO", "AVC", "HEVC", "SUBTITLE", "VIDEO", "Blocks", "Echo", "Frame", "Head",
            "Index", "Layout", "MkvError", "Packets", "Part", "Sound", "Track", "joinable",
-           "next_start", "param_sets", "read_blocks", "read_frames", "read_head", "read_index",
-           "read_sound", "read_track", "renumber", "start_point", "write"]
+           "next_start", "no_delay", "param_sets", "read_blocks", "read_frames", "read_head",
+           "read_index", "read_sound", "read_track", "renumber", "start_point", "write"]

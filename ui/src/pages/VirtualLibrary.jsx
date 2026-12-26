@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
-import { coverUrl, haveOf, leftOut, reasons, setGroups, virtualState } from '../lib/virtual.js';
+import { coverUrl, fmtBytes, haveOf, leftOut, needsCopies, reasons, setGroups, virtualState } from '../lib/virtual.js';
 import { ArtPoster, Poster, Search, Section, enc, hm } from '../components/kit.jsx';
 import { ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
@@ -33,17 +33,27 @@ function SetTile({ s, join, busy, plex }) {
   const from = useFrom();
   const here = s.films.filter((f) => f.key);
   const missing = s.films.filter((f) => !f.key);
+  const [all, setAll] = useState(false); // the films that need a copy too
   const some = s.state === 'some';
-  const use = some ? here.filter((f) => s.fits.includes(f.key)) : here;
-  const label = some ? `Join ${use.length} of them` : 'Join';
-  const go = (toPlex) => join({ title: s.name, movies: use.map((f) => f.key), intermission: s.intermission }, toPlex);
+  const copies = Boolean(s.copies) && (!some || all);
+  const use = some && !copies ? here.filter((f) => s.fits.includes(f.key)) : here;
+  const long = copies ? s.copies.duration : s.duration;
+  const label = some ? `Join ${copies ? 'all' : use.length} of them` : 'Join';
+  const go = (toPlex) => join({ title: s.name, movies: use.map((f) => f.key), intermission: s.intermission, copies }, toPlex);
   return (
     <div className="vset">
       <ArtPoster keys={use.map((f) => f.art)} layout="slices" fallback={<Poster title={s.name} kind="merge" bare />} />
       <div className="cap">
         <b className="cap-title">{s.name}</b>
-        <span className="meta">{[missing.length ? `${here.length} of ${s.films.length} films` : `All ${here.length} films`, s.duration && hm(s.duration / 60)].filter(Boolean).join(' · ')}</span>
-        {some && <span className="tiny muted">{reasons(s)}</span>}
+        <span className="meta">{[missing.length ? `${here.length} of ${s.films.length} films` : `All ${here.length} films`, long && hm(long / 60)].filter(Boolean).join(' · ')}</span>
+        {s.problems.length > 0 && <span className="tiny muted">{reasons(s)}</span>}
+        {s.copies && !some && <span className="tiny">{needsCopies(s.copies)}</span>}
+        {s.copies && some && !s.joined && (
+          <label className="check tiny">
+            <input type="checkbox" checked={all} disabled={busy} onChange={(e) => setAll(e.target.checked)} aria-label={`Include all films of ${s.name}`} />
+            With {s.copies.films.length === 1 ? 'a copy' : `copies of ${s.copies.films.length}`} that fit{s.copies.films.length === 1 ? 's' : ''}, up to {fmtBytes(s.copies.size)}
+          </label>
+        )}
         {missing.length > 0 && (
           <span className="tiny muted" title={missing.map((f) => f.title).join('\n')}>
             Not in your library: {missing.slice(0, 2).map((f) => f.title).join(', ')}{missing.length > 2 ? ` and ${missing.length - 2} more` : ''}
@@ -156,7 +166,7 @@ export function VirtualLibrary() {
       <header className="virt-head">
         <div>
           <h1>Virtual movies</h1>
-          <span className="muted">A film series or a show played as one long movie, straight from the files you have. Nothing is copied.</span>
+          <span className="muted">A film series or a show played as one long movie, straight from the files you have. Nothing is copied unless it says so.</span>
         </div>
         <FromCut act={act} join={join} busy={busy || joining} />
         <button type="button" className="btn" disabled={busy || active || !q.data} onClick={look}>{active ? 'Checking' : 'Check my library again'}</button>
@@ -189,7 +199,8 @@ export function VirtualLibrary() {
           {job?.status === 'failed' && <div className="virt-status"><span className="state state-look">{job.message || 'Checking your library failed'}</span></div>}
           {q.data.sets.length > 8 && <div className="virt-find"><Search value={find} onChange={setFind} label="Find a series" /></div>}
           <Tiles id="v-ready" title="Ready to join" sets={g.ready} join={join} busy={joining} plex={toPlex} />
-          <Tiles id="v-some" title="Some films fit" note="The others can’t be joined yet, so this makes a movie without them." sets={g.some} join={join} busy={joining} plex={toPlex} />
+          <Tiles id="v-some" title="Some films fit" note="This makes a movie of the films that fit together, without the others." sets={g.some} join={join} busy={joining} plex={toPlex} />
+          <Tiles id="v-copy" title="With a copy" note="FansCut first converts the films that don’t fit to what the others have. That takes room and time, and your own files stay as they are." sets={g.copy} join={join} busy={joining} plex={toPlex} />
           {g.blocked.length > 0 && (
             <Section id="v-blocked" title="Not yet" count={g.blocked.length}>
               <ul className="vset-list">
@@ -199,7 +210,7 @@ export function VirtualLibrary() {
           )}
           {g.unchecked.length > 0 && !active && <span className="muted">{g.unchecked.length} more series not checked yet.</span>}
           {!q.data.sets.length && <span className="muted">No film series with two or more films in your library. FansCut knows {q.data.known.toLocaleString('en')} of them, and uses your Plex and Radarr collections too.</span>}
-          {find && !g.ready.length && !g.some.length && !g.blocked.length && <span className="muted">No series called “{find}” among the ones checked.</span>}
+          {find && !g.ready.length && !g.some.length && !g.copy.length && !g.blocked.length && <span className="muted">No series called “{find}” among the ones checked.</span>}
         </>
       )}
     </div>

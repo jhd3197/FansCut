@@ -146,8 +146,8 @@ class InPlex:
             raise AppError(f"Install {names} first")
         if not now["ready"]:
             raise AppError("Say which folder the drive is on the computer that runs Plex")
-        return self.core.worker.submit(KIND, f"Add {row['title']} to Plex",
-                                       {"virtual_id": vid})
+        return self.core.worker.submit(KIND, f"Add {row['title']} to Plex", {"virtual_id": vid},
+                                       lane="heavy" if self.core.virtual.copying(vid) else None)
 
     def changed(self, vid: str) -> None:
         """After a movie was prepared again: Plex should see the new version."""

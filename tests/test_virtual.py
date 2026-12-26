@@ -378,6 +378,26 @@ def test_films_with_and_without_dolby_vision_play_in_hdr10(tmp_path):
     assert check([as_film(only), as_film(only)], False).problems == []
 
 
+@needs_ffmpeg
+def test_24_and_23_976_frames_a_second_play_as_they_are(tmp_path):
+    a, b = film(tmp_path / "a.mkv"), film(tmp_path / "b.mkv", rate="24", tone=700)
+    c = film(tmp_path / "c.mkv", rate="25")
+    assert check([as_film(a), as_film(b)], False).problems == []
+    r = check([as_film(a), as_film(b), as_film(c)], False)
+    assert r.problems == [{"film": 2, "text": "it has 25 frames a second; "
+                                              "the others have 23.98 frames a second"}]
+    out = write(mkv.Layout([part(a, chapter="a"), part(b, chapter="b")]), tmp_path / "out.mkv")
+    assert frames(out) == frames(a) + frames(b)
+    times = [round(float(x) * 1000) for x in subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+         "-of", "csv=p=0", str(out)], capture_output=True, text=True, check=True
+        ).stdout.replace(",", "").split()]
+    times.sort()
+    first, second = times[:192], times[192:]
+    for own, rate in ((first, 24000 / 1001), (second, 24)):  # each at its own speed
+        assert all(abs(t - own[0] - k * 1000 / rate) <= 1.01 for k, t in enumerate(own))
+
+
 def cropped(path: Path, to: str) -> list[str]:
     r = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-vf", f"crop={to}",
