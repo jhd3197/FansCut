@@ -556,6 +556,11 @@ class VirtualService:
                 "virtual_id": vid, "copies": True}, lane="heavy")
         return self.core.worker.submit(KIND, f"Prepare {row['title']}", {"virtual_id": vid})
 
+    def coming(self, vid: str) -> bool:
+        """Is it still to be prepared, or on the way?"""
+        return self._busy(vid) or bool(
+            self._row(vid)["doc"].get("cut") and self._busy(vid, POINTS))
+
     def copying(self, vid: str) -> bool:
         """Is it being prepared with copies? What has to come after that waits with it."""
         job = self._job(vid)
@@ -936,7 +941,8 @@ class VirtualService:
                         f["length"] = at_["length"]
             self.core.db.execute("UPDATE virtuals SET doc = ?, points = ? WHERE id = ?",
                                  (dumps(doc), dumps(places), vid))
-        self.submit(vid)
+        # one that comes with FansCut is meant to be whole
+        self.submit(vid, copies=bool(doc.get("ready")))
         sure_of = sum(1 for p in places.values() if not p["look"])
         return {"message": f"Found the places of {sure_of} of {len(places)} in your files",
                 "found": sure_of, "episodes": len(places)}
