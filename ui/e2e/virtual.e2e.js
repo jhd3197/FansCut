@@ -92,6 +92,9 @@ test('finds a film series in the library and joins the films that fit', async ({
   await expect(page).toHaveURL(/\/virtual\/.+/);
   await expect(page.getByRole('heading', { name: 'Toy Story', level: 1 })).toBeVisible();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
+  // no Plex here: the page says so, and offers no button that can't work
+  await expect(page.getByRole('link', { name: 'Connect it in Settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /to Plex/ })).toHaveCount(0);
   await page.goto('/virtual');
   await expect(page.getByRole('heading', { name: 'Yours' })).toBeVisible();
   await expect(join).toHaveCount(0); // already done

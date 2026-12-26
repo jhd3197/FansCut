@@ -101,7 +101,7 @@ Open **Discover** to see which sources you have and which are missing. You can a
 | A chronological rewatch | [Arrange scenes](docs/timelines.md) from several episodes or movies into a new order. Save alternate versions with optional scenes. |
 | A character or theme compilation | Connect [Marcarr](https://github.com/jhd3197/Marcarr) to [find and tag scenes](docs/scene-tagging.md) across films, then build a cut from a tag. |
 | A Plex watch order | Turn a collection into a [playlist](docs/discover.md) without rendering another video. |
-| A whole series as one movie | [Join the films](docs/virtual-movies.md) with intermissions. Your player reads the original files, so nothing is rendered or copied. |
+| A whole series as one movie | [Join the films](docs/virtual-movies.md) with intermissions. Your player reads the original files, so nothing is rendered or copied. One button adds it to Plex. |
 | Magic night, heist night, every Pixar film | [Categories](docs/categories.md): FansCut's own film lists, kept as collections in Plex and Jellyfin with a poster. |
 | An edit from written notes | With an optional model configured, [turn notes into a draft](docs/ai-cuts.md) and review the proposed ranges. |
 | A cut that follows new episodes | Use the [Sonarr webhook](docs/automation.md) to queue detection and rendering when an episode arrives. |
