@@ -861,6 +861,15 @@ class Packets:
                         + data[k * s.packet:(k + 1) * s.packet] for k in range(self.count))
 
 
+def _exactly(f: BinaryIO, at: int, n: int) -> bytes:
+    """These bytes: one read may give fewer. Fewer only at the end of the file."""
+    f.seek(at)
+    data = bytearray()
+    while len(data) < n and (more := f.read(n - len(data))):
+        data += more
+    return bytes(data)
+
+
 def _chosen(raw: bytes, on: bool) -> bytes:
     """A track's description, saying whether players should pick it by themselves."""
     return master(0xAE, b"".join(whole for i, _, whole in _inside(raw) if i != 0x88)
@@ -1013,8 +1022,8 @@ class Layout:
                     s = x.sound
                     if s.path not in files:
                         files[s.path] = open(s.path, "rb", buffering=0)  # noqa: SIM115
-                    files[s.path].seek(x.first * s.packet)
-                    out = x.make(files[s.path].read(x.count * s.packet))[skip:skip + length]
+                    out = x.make(_exactly(files[s.path], x.first * s.packet,
+                                          x.count * s.packet))[skip:skip + length]
                     yield out
                     offset += len(out)
                     length -= len(out)
@@ -1025,11 +1034,7 @@ class Layout:
                             f.close()
                         files = {n: open(self.paths[n], "rb", buffering=0)}  # noqa: SIM115
                     if isinstance(x, Echo):
-                        files[n].seek(at)
-                        data = bytearray()
-                        while len(data) < total and (out := files[n].read(total - len(data))):
-                            data += out
-                        out = x.make(bytes(data))[skip:skip + length]
+                        out = x.make(_exactly(files[n], at, total))[skip:skip + length]
                         yield out
                         offset += len(out)
                         length -= len(out)

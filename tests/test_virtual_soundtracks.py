@@ -112,12 +112,14 @@ def test_only_the_missing_sound_is_made(tmp_path):
     assert info[0]["tags"]["language"] == "eng" and "title" not in info[0]["tags"]
     # players pick the one that never stops, not one that a single film has
     assert [s["disposition"]["default"] for s in info] == [1] + [0] * (len(info) - 1)
-    for n, p in enumerate(paths):  # what each film says, when it says it, and as loud
-        mine, theirs = by_clock(p, 0, 2, 5), by_clock(out, 0, layout.starts[n] / 1000 + 2, 5)
+    # what each film says, when it says it, and as loud: made from its E-AC3, or its own AC3
+    for n, (p, own, alike) in enumerate(zip(paths, (0, 2, 1), (0.8, 0.99, 0.99), strict=True)):
+        mine, theirs = by_clock(p, own, 2, 5), by_clock(out, 0, layout.starts[n] / 1000 + 2, 5)
         k = late(mine, theirs)
         assert abs(k) <= OFF, n
         a, b = mine[4800:200_000], theirs[4800 + k:200_000 + k]
-        assert np.corrcoef(a, b)[0, 1] > 0.8 and b.std() / a.std() == pytest.approx(1, abs=.12), n
+        assert np.corrcoef(a, b)[0, 1] > alike, n
+        assert b.std() / a.std() == pytest.approx(1, abs=.12 if alike < 0.9 else .01), n
     whole = out.read_bytes()  # any range is right, also one inside the made packets
     made = [i for i, x in enumerate(layout.pieces) if isinstance(x, mkv.Packets)]
     assert len(made) > 5
