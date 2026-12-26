@@ -28,7 +28,7 @@ from .sounds import CODECS
 if TYPE_CHECKING:
     from ..core import Core
 
-VERSION = 1
+VERSION = 2
 VIDEO = {"h264": mkv.AVC, "hevc": mkv.HEVC}
 SOUND = {"ac3": "A_AC3", "eac3": "A_EAC3", "dts": "A_DTS", "aac": "A_AAC", "mp3": "A_MPEG/L3"}
 KEPT_SUBS = ("subrip", "ass", "hdmv_pgs_subtitle", "dvd_subtitle")
@@ -214,7 +214,10 @@ def make(cfg: FFmpegCfg, out: Path, film: Source, like: Source, how: Plan, lit: 
             codec = CODECS[SOUND[want["codec"]]]
             settings += [f"-c:a:{k}", codec.encoder, f"-b:a:{k}", codec.rates[want["channels"]],
                          f"-ac:a:{k}", str(want["channels"]), f"-ar:a:{k}",
-                         str(want["sample_rate"]), *codec.extra]
+                         str(want["sample_rate"]), *codec.extra, f"-filter:a:{k}",
+                         # it comes out this much late, and a joined file can't say so
+                         f"aresample={want['sample_rate']},atrim=start_sample={codec.delay},"
+                         f"asetpts=PTS-{codec.delay}/SR/TB"]
     subs = [s for s in film.info.get("subtitle_tracks") or []
             if s["codec"] in KEPT_SUBS + TEXT_SUBS]
     for k, s in enumerate(subs):
@@ -233,7 +236,9 @@ def make(cfg: FFmpegCfg, out: Path, film: Source, like: Source, how: Plan, lit: 
         ffmpeg.run_with_progress(
             [cfg.binary, "-nostdin", "-v", "error", "-y", "-progress", "pipe:1", "-i", film.path,
              *(x for t in tracks for x in t), *settings, "-map_chapters", "-1", "-strict", "-2",
-             "-f", "matroska", str(part)], film.info.get("duration") or 0, tick, cancel)
+             "-f", "matroska", "-write_crc32", "0", str(part)],
+            film.info.get("duration") or 0, tick, cancel)
+        mkv.no_delay(str(part))
         _prove(cfg, part, film, Film(like.title, head, like.info) if head else None)
         part.replace(out)
     except FFmpegError as exc:
