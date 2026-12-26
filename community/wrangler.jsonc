@@ -1,0 +1,12 @@
+// How Cloudflare runs worker.js. README.md has the steps.
+{
+  "name": "fanscut-community",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "community.fanscut.com", "custom_domain": true }],
+  // "on" = a new cut waits until you let it in (README.md, "Looking first")
+  "vars": { "REVIEW": "off" },
+  // `npx wrangler d1 create fanscut-community` prints the id
+  "d1_databases": [{ "binding": "DB", "database_name": "fanscut-community", "database_id": "PUT-THE-ID-HERE" }],
+  "observability": { "enabled": true }
+}

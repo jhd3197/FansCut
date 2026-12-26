@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "kind": "timeline",
+  "title": "Every field a shared cut can have",
+  "series": {"title": "Harbor Lights", "year": 2019, "tvdb_id": 4242, "anilist_id": 7, "mal_id": 8},
+  "sources": {
+    "S01E01": {"duration": 1400.5, "note": "Low tide"},
+    "S01E02": {"duration": 1401.0, "note": "High tide"},
+    "M603": {"duration": 7200.0, "kind": "movie", "tmdb": 603, "edition": "Extended", "note": "Harbor Lights: The Film"},
+    "TP": {"kind": "movie", "tmdb": 555, "note": "Tide Pool", "optional": true}
+  },
+  "parts": [
+    {"title": "One", "segments": [
+      {"src": "S01E01", "start": 0.0, "end": 60.5, "xfade_ms": 20.0,
+       "anchors": {"start": {"a": "a1:AAAAAAAAAAA=", "v": "v1:AAAAAAAAAAA="}, "end": {"v": "v1:AAAAAAAAAAA="}},
+       "audio": {"src": "M603", "start": 12.0, "fade_in": 1.0, "fade_out": 0.5, "volume": 0.8},
+       "speed": 0.9, "hold": 1.5,
+       "video": {"fade_in": 0.5, "fade_out": 1.0, "crop": [0.05, 0.0, 0.9, 1.0], "mirror": true,
+                 "grade": {"exposure": 0.1, "saturation": 0.95, "temperature": -3.0, "contrast": 1.1}},
+       "j_cut": 0.4, "title": {"text": "Sixty years later", "duration": 3.0}},
+      {"src": "S01E02", "start": 10.0, "end": 20.0, "l_cut": 0.3, "transition": {"type": "dissolve", "duration": 0.5}},
+      {"src": "M603", "start": 100.0, "end": 200.0, "transition": {"type": "join", "style": "intermission"}},
+      {"src": "TP", "start": 1.0, "end": 9.0, "when": "tide"}
+    ]}
+  ],
+  "toggles": [{"id": "tide", "label": "With the tide pool", "default": false, "needs": ["TP"]}],
+  "variants": [{"id": "long", "label": "The long one", "toggles": {"tide": true}, "description": "With everything"}]
+}
