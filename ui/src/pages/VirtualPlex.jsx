@@ -35,7 +35,7 @@ export function usePlex(id, v) {
 
 export function PlexButton({ v, plex }) {
   const { state, step, add, busy } = plex;
-  if (!state?.ready || v.state === 'blocked' || v.state === 'failed') return null;
+  if (!state?.ready || (v.state === 'blocked' && !v.mends) || v.state === 'failed') return null;
   if (step === 'adding') return <button type="button" className="btn btn-primary" disabled>Adding to Plex</button>;
   if (step === 'added') return <a className="btn btn-primary" href={state.added.url} target="_blank" rel="noreferrer">Open in Plex</a>;
   return <button type="button" className="btn btn-primary" disabled={busy} onClick={() => add()}>{step === 'old' ? 'Update in Plex' : 'Add to Plex'}</button>;

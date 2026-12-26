@@ -11,11 +11,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import responses
 from fastapi.testclient import TestClient
-from marcarr.common.errors import AppError
+from marcarr.common.errors import AppError, JobCancelled
 
 from fanscut.server import create_app
+from fanscut.virtual import copies, finder, readymade, service, sharing
 from fanscut.virtual import drive as drives
-from fanscut.virtual import finder, readymade, sharing
 from fanscut.virtual import plex as plexes
 from tests.conftest import PLEX, needs_ffmpeg
 from tests.test_virtual import film
@@ -180,10 +180,9 @@ def test_one_button_when_a_film_needs_a_copy(client, plex, movies):
     assert sum(f["converted"] for f in client.get(f"/api/virtual/{vid}").json()["films"]) == 1
 
 
-@pytest.mark.parametrize("odd", [False, True])
-def test_one_button_for_a_ready_made_cut(client, plex, movies, monkeypatch, odd):
-    """Its places are looked for before it is prepared, and Plex waits for all of it: also for
-    the copy of a film that does not fit."""
+@pytest.fixture
+def ready_made(monkeypatch):
+    """A cut that comes with FansCut, of the two films in the library."""
     ids = {"M901": 901, "M902": 902}
     monkeypatch.setattr(finder, "_titles", lambda: {
         "tide pool": [(2001, 901)], "tide pool two": [(2003, 902)]})
@@ -192,19 +191,134 @@ def test_one_button_for_a_ready_made_cut(client, plex, movies, monkeypatch, odd)
         "sources": {k: {"kind": "movie", "tmdb": n, "duration": 4} for k, n in ids.items()},
         "parts": [{"title": "All", "segments": [{"src": k, "start": 0, "end": 4} for k in ids]}]})
     monkeypatch.setattr(readymade, "known", lambda: {"tides": {"about": "", "cut": cut}})
+
+
+@pytest.fixture
+def odd(movies):
+    """The second film at another frame rate than the first."""
     file = movies / "Tide Pool Two (2003)" / "film.mkv"
     whole = file.read_bytes()  # the other tests use it too
+    film(file, seconds=4, rate="30000/1001")
+    yield file
+    file.write_bytes(whole)
+
+
+def from_ready(client) -> str:
+    r = client.post("/api/virtual/from-cut", json={"ready": "tides"})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def jobs(client, *kinds) -> list[dict]:
+    """The jobs of these kinds, the oldest first."""
+    return [j for j in reversed(client.core.jobs.list(limit=200)) if j["kind"] in kinds]
+
+
+def test_one_button_for_a_ready_made_cut(client, plex, ready_made):
+    """Its places are looked for before it is prepared, and Plex waits for all of it."""
+    vid = from_ready(client)
+    now = add(client, vid)
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert v["state"] == "ready" and not any(f["converted"] for f in v["films"])
+    assert now["job"]["status"] == "done" and now["added"], now["job"]
+
+
+def test_one_button_makes_the_copies_a_ready_made_cut_needs(client, plex, ready_made, odd):
+    """One film has another frame rate: it is converted without a question, then Plex has it."""
+    assert not client.get("/api/virtual/ready").json()["ready"][0]["checked"]
+    for _ in range(2):  # the second time it is still known
+        client.post("/api/virtual/sets/look")
+        client.core.worker.run_pending()
+    [tile] = client.get("/api/virtual/ready").json()["ready"]  # it says so before that
+    assert tile["checked"] and len(tile["copies"]["films"]) == 1
+    vid = from_ready(client)
+    now = add(client, vid)
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, True]
+    assert now["job"]["status"] == "done" and now["added"], now["job"]
+    assert list(plex.items.values()) == ["Both Tides"]
+    assert 0 < v["extra"] <= tile["copies"]["size"]
+
+
+def test_a_ready_made_cut_plays_the_copy_that_is_there(client, plex, ready_made, odd, monkeypatch):
+    """Another movie has made it: it is not made a second time."""
+    make(client, copies=True)
+    client.core.worker.run_pending()
+    monkeypatch.setattr(client.core.virtual.converted, "make", None)
+    vid = from_ready(client)
+    now = add(client, vid)
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, True]
+    assert now["job"]["status"] == "done" and now["added"], now["job"]
+
+
+def test_a_ready_made_cut_that_waits_for_copies_gets_them(client, plex, ready_made, odd,
+                                                          monkeypatch):
+    """One from before FansCut made them by itself, or whose copies were cancelled."""
+    def stopped(*a):
+        raise JobCancelled("cancelled")
+    with monkeypatch.context() as m:
+        m.setattr(client.core.virtual, "_convert", stopped)
+        vid = from_ready(client)
+        client.core.worker.run_pending()
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert (v["state"], v["mends"]) == ("blocked", True)
+    now = add(client, vid)
+    assert now["job"]["status"] == "done" and now["added"], now["job"]
+    assert not client.get(f"/api/virtual/{vid}").json()["mends"]
+
+
+def test_a_film_that_was_replaced_gets_its_copy_by_itself(client, plex, ready_made, movies):
+    """A quick job prepares it again; the copy is made in one with the renders."""
+    vid = from_ready(client)
+    add(client, vid)
+    file = movies / "Tide Pool Two (2003)" / "film.mkv"
+    whole = file.read_bytes()
     try:
-        if odd:
-            film(file, seconds=4, size="320x240")
-        r = client.post("/api/virtual/from-cut", json={"ready": "tides"})
-        assert r.status_code == 201, r.text
-        now = add(client, r.json()["id"])
-        v = client.get(f"/api/virtual/{r.json()['id']}").json()
+        film(file, seconds=4, rate="30000/1001")
+        client.post(f"/api/virtual/{vid}/prepare")
+        assert client.core.worker.run_pending("light") == 1
+        v = client.get(f"/api/virtual/{vid}").json()
+        assert v["state"] == "preparing"
+        client.core.worker.run_pending()
+        v = client.get(f"/api/virtual/{vid}").json()
+        now = client.get(f"/api/virtual/{vid}/plex").json()
     finally:
         file.write_bytes(whole)
-    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, odd]
-    assert now["job"]["status"] == "done" and now["added"], now["job"]
+    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, True]
+    assert (now["old"], now["job"]["status"]) == (False, "done")  # Plex has the new one
+
+
+def test_a_copy_that_fails_is_not_tried_for_ever(client, plex, ready_made, odd, monkeypatch):
+    tried = []
+
+    def make(*a, **kw):
+        tried.append(1)
+        raise copies.CopyError("the encoder gave up")
+    monkeypatch.setattr(client.core.virtual.converted, "make", make)
+    vid = from_ready(client)
+    job = add(client, vid)["job"]
+    assert job["status"] == "failed" and "Its page says why" in job["message"]
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert (v["state"], v["mends"], len(tried)) == ("blocked", False, 1)
+    assert "the encoder gave up" in v["films"][1]["fix"]["why"]
+    add(client, vid)  # asked again: nothing has changed
+    assert len(tried) == 1
+    client.post(f"/api/virtual/{vid}/prepare")  # "Check again" does try once more
+    client.core.worker.run_pending()
+    assert len(tried) == 2 and not made(plex)
+    assert not [j for j in client.core.jobs.list(limit=200) if j["status"] in ("queued", "running")]
+
+
+def test_a_movie_the_user_put_together_asks_before_it_copies(client, plex, odd):
+    """Copies take room on the disk: Add to Plex leaves that to the user."""
+    vid = make(client)
+    job = add(client, vid)["job"]
+    assert job["status"] == "failed" and "Its page says why" in job["message"]
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert (v["state"], v["mends"]) == ("blocked", False)
+    assert v["films"][1]["fix"]["size"] and not any(f["converted"] for f in v["films"])
+    assert not made(plex) and not any(j["payload"].get("copies") for j in jobs(client, service.KIND))
 
 
 def test_the_movie_in_plex_is_not_taken_for_a_film(client, plex):

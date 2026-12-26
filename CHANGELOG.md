@@ -38,7 +38,9 @@ older tag covers only part of it.
 Three cuts come with FansCut: Avatar: The Last Airbender as one film, the eight
 Harry Potter films with intermissions, and The Lord of the Rings played straight
 on. The Virtual movies page shows the ones your library has, and **Add to Plex**
-makes one from your own files.
+makes one from your own files. When some of them don't fit the others, such as two
+Avatar episodes at another frame rate, that one button makes their copies too. The
+page says first how much room these take.
 
 MP4 films can be in a virtual movie, with each other and with MKVs, and nothing
 is copied for them either. FansCut reads where everything is from the MP4's own
