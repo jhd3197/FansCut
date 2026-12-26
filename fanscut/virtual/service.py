@@ -789,8 +789,14 @@ class VirtualService:
                 "found": found, "episodes": len(out)}
 
     # -- cut files ------------------------------------------------------------------------
-    def cut_file(self, vid: str) -> dict[str, Any]:
+    def cut_file(self, vid: str, tick: Callable[[float], None] | None = None) -> dict[str, Any]:
         """This movie as a cut file, for someone else to make it from their own files."""
+        cut, paths = self.cut_plan(vid)
+        return sharing.add_marks(self.core.cfg.ffmpeg, self.core.cfg.fingerprint, cut, paths,
+                                 anchors.AnchorCache(self.core.db), tick)
+
+    def cut_plan(self, vid: str) -> tuple[dict[str, Any], list[str]]:
+        """(its cut file without the fingerprints yet, the file each entry plays)."""
         row = self._row(vid)
         doc = row["doc"]
         found, _ = self._files(doc)
@@ -815,9 +821,7 @@ class VirtualService:
             show = self.core.library.get_series(doc["series"])
             about = {"title": show.title} | {
                 k: v for k, v in (("year", show.year), ("tvdb_id", show.tvdb_id)) if v}
-        return sharing.add_marks(self.core.cfg.ffmpeg, self.core.cfg.fingerprint,
-                                 sharing.to_cut(row["title"], about, entries),
-                                 [e.path for e in entries], anchors.AnchorCache(self.core.db))
+        return sharing.to_cut(row["title"], about, entries), [e.path for e in entries]
 
     def _of_cut(self, cut: dict[str, Any], series: str = "") -> tuple[str, list[Any]]:
         """(the show a cut file is of, what this library has for each of its entries)."""

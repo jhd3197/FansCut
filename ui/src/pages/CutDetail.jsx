@@ -16,6 +16,8 @@ import { Dialog, ErrorBox, Loading } from '../components/ui.jsx';
 import { PreviewBadge, filmColours } from '../components/v2.jsx';
 import { CutPlayer } from '../components/CutPlayer.jsx';
 import { sourceFrameUrl } from '../components/ScenePlayer.jsx';
+import { sharePath } from '../lib/community.js';
+import { ShareAsk } from './Community.jsx';
 import { filmsBySource } from './CutScenes.jsx';
 import './CutDetail.css';
 
@@ -450,6 +452,7 @@ export function CutDetail() {
   const syncRep = useApi(`/timelines/${enc(id)}/sync`);
   const films = useApi('/scenes/films', { quiet: true });
   const settings = useApi('/settings', { quiet: true });
+  const sharing = Boolean(useApi('/community', { quiet: true }).data?.up);
   const ai = useAiPoster(id);
   const jobs = useCutJobs(id);
   const [scene, setScene] = useUrlState('scene', '1');
@@ -527,11 +530,13 @@ export function CutDetail() {
         )}
 
         <BuildBand id={id} tl={tl.data} report={report} segs={segs} total={total} jobs={jobs} plex={plex} onSynced={syncRep.reload} />
+        <ShareAsk only={{ kind: 'timeline', id }} now={jobs.render?.status} />
 
         <section className="cutp-build" aria-labelledby="cutp-in">
           <div className="cutp-build-head">
             <h2 id="cutp-in">In this build</h2>
             <span className="mono tiny cutp-dim">{segs.length} scene{segs.length === 1 ? '' : 's'} · {nFilms} film{nFilms === 1 ? '' : 's'} · {fmtTime(total)}</span>
+            {sharing && segs.length > 0 && <Link className="cutp-find" to={sharePath('timeline', id)}>Share</Link>}
             <Link className="cutp-find" to={`/cuts/${enc(id)}/find`}>Find scenes</Link>
           </div>
           {segs.length > 0

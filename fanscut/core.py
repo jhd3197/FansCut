@@ -118,6 +118,9 @@ class Core:
         from .categories.service import Categories
 
         self.categories = Categories(self)
+        from .shares import Shares
+
+        self.shares = Shares(self)
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
@@ -127,7 +130,8 @@ class Core:
                     "virtual_copies": self.virtual.make_copies,
                     "virtual_plex": self.in_plex.add,
                     "virtual_find": self.virtual_sets.look,
-                    "categories_sync": self.categories.sync}
+                    "categories_sync": self.categories.sync,
+                    "share": self.shares.send}
         from .scenes.service import SceneService
 
         self.scenes = SceneService(self)
@@ -711,8 +715,10 @@ class Core:
         self.db.execute("DELETE FROM timelines WHERE id = ?", (tid,))
 
     # -- timeline anchors: export (author) and sync (user) ------------------------
-    def export_timeline(self, tid: str, kinds: tuple[str, ...] = ("a", "v")) -> dict[str, Any]:
-        """The recipe with anchors computed from the author's own files."""
+    def export_timeline(self, tid: str, kinds: tuple[str, ...] = ("a", "v"),
+                        tick: Callable[[float], None] | None = None) -> dict[str, Any]:
+        """The recipe with anchors computed from the author's own files. `tick`: told how far
+        it is, from 0 to 1."""
         from .timeline import anchors as anchors_mod
 
         row = self.db.one("SELECT * FROM timelines WHERE id = ?", (tid,))
@@ -722,8 +728,13 @@ class Core:
         files = self._source_files(row["series_key"], doc)
         cache = anchors_mod.AnchorCache(self.db)
         missing: list[str] = []
+        total = max(1, sum(len(part["segments"]) for part in doc["parts"]))
+        done = 0
         for part in doc["parts"]:
             for seg in part["segments"]:
+                if tick:
+                    tick(done / total)
+                done += 1
                 path, _dur = files.get(seg["src"], (None, None))
                 if not path or not Path(path).is_file():
                     if seg["src"] not in missing:

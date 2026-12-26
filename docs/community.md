@@ -1,0 +1,72 @@
+# Sharing with the community
+
+You can share a cut you made, and add one somebody else shared. What travels is where each
+film or scene starts and stops. The video never does: everyone makes the cut from their own
+files.
+
+## Share a cut
+
+When a virtual movie is in Plex, or a scene cut is built, FansCut asks if you want to share
+it. **Not now** ends the question for that cut. You can still share it later from **My cuts**
+(More, Share), from the cut's page, or under **Share it** on a virtual movie's page.
+
+The share page has a name, a few words on what makes it good, and a name for you, which can
+stay empty. Next to it is what people get. FansCut then reads a fingerprint of each place
+from your files, about a minute for a long show, and sends the cut. You get a link to pass
+on.
+
+What is sent:
+
+- the films by TMDB id and title, or the show with its season and episode numbers
+- the times, the order, and how scenes are joined
+- short fingerprints of the picture and sound at those times, so the cut also fits another
+  release
+- the name, the note, and your name if you gave one
+
+What isn't: the films, the cover, file and folder names, notes you kept on scenes, links,
+and anything about your Plex. Links in the name or the note are refused.
+
+**Share the changes** sends your cut again after you changed it, and the link stays the same.
+**Take it down** removes it. There is no account: your FansCut keeps a key for each cut you
+shared, in its database. Without that database you can't change or remove the cut any more,
+so keep it in your backups.
+
+A cut you added from the community can't be shared again as yours.
+
+## Add a shared cut
+
+**Community** opens from **My cuts** and **Discover**. Cuts you have every film for come
+first, with a button that adds them: to Plex if Plex is set up, otherwise to FansCut. The
+others say what is missing. **Make it with what I have** leaves those films out.
+
+A film is found by its TMDB id. Virtual movies also find it by title and year, for a library
+of plain folders. Your release can be another one than the sharer's; the fingerprints find
+the same places in it.
+
+A link to a cut opens a page that says what it needs, with a button that opens the cut in
+your own FansCut.
+
+## Turn it off
+
+**Settings, General, Ask to share** stops the question. To cut the connection altogether,
+empty the address in `config.yaml`:
+
+```yaml
+community:
+  share_url: ""
+```
+
+FansCut reads the list about every ten minutes while you use a page that shows it, and once
+more when you open a link to a cut it doesn't know yet. The service is in this repository, under `community/`, and you can run your own.
+
+## API
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/community` | The shared cuts, what you have for each, and which of yours to ask about |
+| `GET /api/community/{id}` | One of them |
+| `POST /api/community/{id}/add` | Make it from your files |
+| `DELETE /api/community/{id}` | Take your own one down |
+| `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |
+| `POST /api/community/mine/{kind}/{id}` | Share it, or send its changes: `{"name": "", "note": "", "by": ""}` |
+| `POST /api/community/mine/{kind}/{id}/later` | Don't ask about it again |

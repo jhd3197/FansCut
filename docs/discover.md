@@ -40,3 +40,6 @@ for and pulls updates (the `cut_updates` schedule does the check daily). A
 cut's poster is downloaded once and used on render. An optional `tag_rules`
 object on an index entry (same shape as a built-in supercut template) is
 shown on the tile; the recipe in the cut repo remains the source of truth.
+
+Cuts people shared straight from their FansCut are in the same gallery and on
+the Community page. See [Sharing with the community](community.md).

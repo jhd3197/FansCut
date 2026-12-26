@@ -155,6 +155,9 @@ stereo.
 
 ## Share it
 
+**Share with the community** puts the movie on the list other people see in their
+FansCut. See [Sharing with the community](community.md).
+
 **Save as a cut file** writes down which episodes or films play, from where to
 where and how they are joined. It has no video or sound in it, and no names of
 your files. Someone else chooses **Open a cut file** on the Virtual movies page
