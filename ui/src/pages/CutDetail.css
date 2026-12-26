@@ -29,6 +29,7 @@
 .cutp-build-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding-bottom: 10px; }
 .cutp-build-head h2 { font-size: 18px; }
 .cutp-find { margin-left: auto; font-size: 13px; }
+.cutp-find + .cutp-find { margin-left: 6px; }
 .cutp-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px 16px; align-items: start; }
 .cutp-groups .film-group { background: var(--panel); }
 .cutp-group-name { display: block; font-size: 14px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

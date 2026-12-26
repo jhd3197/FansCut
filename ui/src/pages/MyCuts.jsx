@@ -7,7 +7,9 @@ import { useAct, usePoll } from '../lib/hooks.js';
 import { enc, hm, Poster } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
+import { sharePath } from '../lib/community.js';
 import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
+import { ShareAsk } from './Community.jsx';
 import './MyCuts.css';
 
 const ACTIVE = ['queued', 'running'];
@@ -117,6 +119,7 @@ export function MyCuts() {
   const jobsQ = useApi('/jobs');
   const settingsQ = useApi('/settings', { quiet: true });
   const suggQ = useApi('/suggestions', { quiet: true });
+  const sharing = Boolean(useApi('/community', { quiet: true }).data?.up);
   const [doomed, setDoomed] = useState(null);
   const [starting, setStarting] = useState(false);
   const [updates, setUpdates] = useState(null);
@@ -183,6 +186,7 @@ export function MyCuts() {
             <span className={look}>{state}</span>
             <MoreMenu LinkAs={Link} className="btn btn-sm btn-quiet" items={[
               ['Open', { to: cutTo(c) }],
+              sharing && c.served && [c.shared ? 'Shared' : 'Share', { to: sharePath('virtual', c.id) }],
               ['Delete…', () => setDoomed(c), { danger: true }],
             ]} />
           </span>
@@ -210,6 +214,7 @@ export function MyCuts() {
             u?.update && ['Update', () => update(c), { disabled: busy }],
             building ? ['Open in Jobs', { to: '/jobs' }] : ['Build', { to: `/cuts/${enc(c.id)}/build` }],
             plex && job?.status === 'done' && ['Open in Plex', () => act(() => openInPlex(`/cuts/${enc(c.id)}/plex`))],
+            sharing && c.segments > 0 && [c.shared ? 'Shared' : 'Share', { to: sharePath('timeline', c.id) }],
             ['Delete…', () => setDoomed(c), { danger: true }],
           ]} />
         </span>
@@ -222,11 +227,13 @@ export function MyCuts() {
       <header className="mycuts-head">
         <h1>My cuts</h1>
         <span className="mono mycuts-count">{cuts.length}</span>
+        <Link className="btn btn-sm btn-quiet" to="/community">Community</Link>
         <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={checkUpdates}>Check for updates</button>
         <button type="button" className="btn btn-primary" onClick={() => setStarting(true)}>New cut</button>
       </header>
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={jobsQ.error} onRetry={jobsQ.reload} />
+      <ShareAsk />
 
       {cuts.length > 0 ? (
         <ul className="mycuts-grid" aria-label="Your cuts">

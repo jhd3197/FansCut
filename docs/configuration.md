@@ -265,6 +265,14 @@ See [Automation](automation.md#notifications).
 template" push to a private GitHub repo. See
 [Discover and community cuts](discover.md).
 
+```yaml
+community:
+  share_url: https://community.fanscut.com  # where cuts are shared; "" turns it off
+  ask: true                                 # ask to share a cut when it is done
+```
+
+See [Sharing with the community](community.md).
+
 ## Secrets
 
 The addresses and keys of Sonarr, Radarr, Plex and Jellyfin, and the AI and TMDB

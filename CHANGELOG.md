@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+You can share what you make. When a virtual movie is in Plex or a cut is built,
+FansCut asks if you want to share it with the community. The share page shows
+what people get and what stays with you: only the places where the films are cut
+leave your computer. The Community page lists what others shared, starting with
+the cuts you have every film for, and adds one with one button. Share your
+changes or take a cut down whenever you like, without an account. Settings,
+General, turns the question off. See `docs/community.md`.
+
 ## 0.1.7
 
 Virtual movies play several films as one, with a short intermission between

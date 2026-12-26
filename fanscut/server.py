@@ -23,6 +23,7 @@ from .routes import (
     auth,
     browse,
     categories,
+    community,
     cut,
     fillers,
     jobs,
@@ -217,7 +218,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
     for r in (auth.router, system.router, library.router, cut.router, jobs.router, fillers.router,
               renders.router, webhooks.router, timeline.router, suggestions.router,
               browse.router, plex.router, scenes.router, virtual_plex.router, virtual.router,
-              categories.router):
+              categories.router, community.router):
         app.include_router(r)
 
     ui = ui_dir()

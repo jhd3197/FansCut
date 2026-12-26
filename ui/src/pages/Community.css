@@ -1,0 +1,60 @@
+/* The community pages: shared cuts as rows with their cover, and the share page. */
+.comm { max-width: 1080px; gap: 22px; }
+.comm h1 { margin: 0; font-size: 28px; line-height: 1.1; text-wrap: balance; overflow-wrap: anywhere; }
+.comm h2 { margin: 0 0 12px; font-size: 18px; line-height: 1.25; }
+.comm p { margin: 0; max-width: 62ch; }
+.comm-dim { color: var(--dim); font-size: 13px; line-height: 1.4; }
+.comm-note { color: var(--dim); }
+.comm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.comm-head .search { flex: 0 1 320px; margin-left: auto; }
+
+.comm-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px; }
+.comm-card { display: flex; gap: 14px; padding: 10px; border-radius: 12px; background: var(--panel); min-width: 0; }
+.comm-art { flex: none; width: 84px; }
+.comm-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.comm-name { font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--porcelain); overflow-wrap: anywhere; }
+.comm-card .comm-note { font-size: 13px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.comm-foot { margin-top: auto; padding-top: 6px; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.comm-foot > span { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.comm-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hover); border-radius: 12px; overflow: hidden; }
+.comm-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 12px 14px; }
+.comm-rows li + li { border-top: 1px solid var(--hover); }
+.comm-rows li > span:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.comm-rows li > span:first-child > .comm-dim { display: block; }
+.comm-rows li > span:first-child > a { color: var(--porcelain); }
+.comm-rows li > span:first-child > a:hover { color: var(--sky-text); }
+
+.comm-one { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; }
+.comm-cover { flex: none; width: 200px; }
+.comm-cover > img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; }
+.comm-cover:empty { display: none; }
+.comm-side { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; overflow-wrap: anywhere; }
+.comm-side h1 { font-size: 34px; }
+.comm-link { display: flex; gap: 8px; width: 100%; max-width: 460px; }
+.comm-link .btn { height: 38px; }
+
+.comm-two { display: flex; flex-wrap: wrap; gap: 28px 40px; align-items: flex-start; }
+.comm-form { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.comm-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.comm-form .inp { height: 42px; font-size: 15px; font-weight: 400; }
+.comm-form textarea.inp { height: auto; padding: 10px 12px; line-height: 1.45; resize: vertical; }
+.comm-form .btn { height: 42px; padding: 0 18px; font-size: 14px; }
+.comm-gets { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.comm-gets ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.comm-gets li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+.comm-gets li + li { border-top: 1px solid var(--hover); }
+.comm-gets li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.comm-gets li > span:last-child { flex: none; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.comm-gets .box > .btn { margin-bottom: 12px; }
+.comm-wait { display: flex; flex-direction: column; gap: 14px; max-width: 560px; }
+
+.comm-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); }
+.comm-ask p { flex: 1 1 320px; margin: 0; font-size: 15px; line-height: 1.4; }
+.comm-ask p span { display: block; margin-top: 2px; font-size: 13px; color: var(--dim); }
+
+@media (max-width: 760px) {
+  .comm-head .search { flex: 1 1 100%; margin-left: 0; }
+  .comm .btn, .comm-ask .btn { min-height: 44px; }
+  .comm-link .inp { height: 44px; }
+}

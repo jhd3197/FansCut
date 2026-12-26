@@ -94,6 +94,8 @@ A [cut file](docs/cut-files.md) shares your edit decisions without sharing the v
 
 Open **Discover** to see which sources you have and which are missing. You can also choose **Add by repo URL** to install a [community cut](docs/discover.md). Check the sync report before rendering, especially if you own a different edition.
 
+Made something good? FansCut asks if you want to [share it with the community](docs/community.md), and anyone with the same films can add it with one button.
+
 ## More ways to edit
 
 | What you want to make | How to do it |

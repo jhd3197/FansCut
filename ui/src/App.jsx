@@ -21,6 +21,7 @@ import { SuggestionPage } from './pages/Suggestion.jsx';
 import { NewCutPage } from './pages/NewCut.jsx';
 import { MatchPage } from './pages/Match.jsx';
 import { MyCuts } from './pages/MyCuts.jsx';
+import { Community, CommunityCut, SharePage } from './pages/Community.jsx';
 import { Jobs } from './pages/Jobs.jsx';
 import { Health } from './pages/Health.jsx';
 import { Settings } from './pages/Settings.jsx';
@@ -220,7 +221,10 @@ export function App() {
           <Route path="/cuts/:id/poster" element={<CutPosterRedirect />} />
           <Route path="/cuts/:id/scenes" element={<CutScenes />} />
           <Route path="/cuts/:id/edit" element={<OldEdit />} />
+          <Route path="/cuts/:id/share" element={<SharePage key="timeline" kind="timeline" />} />
           <Route path="/my-cuts" element={<MyCuts />} />
+          <Route path="/community" element={<Community />} />
+          <Route path="/community/:id" element={<CommunityCut />} />
           <Route path="/virtual" element={<VirtualLibrary />} />
           <Route path="/virtual/:id" element={<VirtualPage />} />
           <Route path="/virtual/:id/credits/:n" element={<VirtualCredits />} />
@@ -229,6 +233,7 @@ export function App() {
           <Route path="/virtual/:id/joins" element={<VirtualJoins />} />
           <Route path="/virtual/:id/intermission" element={<VirtualIntermission />} />
           <Route path="/virtual/:id/cover" element={<VirtualPoster />} />
+          <Route path="/virtual/:id/share" element={<SharePage key="virtual" kind="virtual" />} />
           <Route path="/collections/:id/poster" element={<CollectionPosterPage />} />
           <Route path="/categories" element={<Categories />} />
           <Route path="/categories/:id" element={<CategoryPage />} />

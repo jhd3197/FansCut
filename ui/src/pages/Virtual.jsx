@@ -14,6 +14,8 @@ import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '..
 import { useApi } from '../lib/store.js';
 import { useScenes } from '../lib/intermissions/useScenes.js';
 import { thumb } from '../lib/intermissions/thumbs.js';
+import { sharePath } from '../lib/community.js';
+import { ShareAsk } from './Community.jsx';
 import { Copy, InPlex, PlexButton, usePlex } from './VirtualPlex.jsx';
 import './Virtual.css';
 
@@ -338,6 +340,8 @@ function Watch({ v, plex }) {
 
 function Share({ v, act, busy }) {
   const [making, setMaking] = useState(false);
+  const community = useApi('/community', { quiet: true }).data;
+  const shared = community?.cuts.some((c) => c.mine && c.here?.id === v.id);
   const save = () => act(async () => {
     setMaking(true);
     try { downloadJson(recipeFileName(v.title), await api(`/virtual/${enc(v.id)}/cut`)); } finally { setMaking(false); }
@@ -345,10 +349,10 @@ function Share({ v, act, busy }) {
   return (
     <>
       <span className="muted">
-        A cut file says which {nounOf(v)}s play, from where to where, and how they are joined. It holds no video.
-        Someone else can make the same movie from their own files: their FansCut finds the same places, whatever release they have.
+        Someone else can make the same movie from their own {nounOf(v)}s, whatever release they have. No video is sent.
       </span>
       <div className="row wrap">
+        {community?.up && <Link className="btn btn-sm" to={sharePath('virtual', v.id)}>{shared ? 'Shared with the community' : 'Share with the community'}</Link>}
         <button type="button" className="btn btn-sm" disabled={busy || making} onClick={save}>{making ? 'Reading each cut' : 'Save as a cut file'}</button>
         {making && <span className="muted" role="status">About a minute for a long show, the first time.</span>}
       </div>
@@ -401,6 +405,7 @@ export function VirtualPage() {
       </header>
       <Notice msg={msg || plex.msg} onClose={() => { clear(); plex.clear(); }} />
       <ErrorBox error={q.error} onRetry={q.reload} />
+      <ShareAsk only={{ kind: 'virtual', id }} now={plex.step} />
       <Status v={v} onRetry={retry} busy={busy} save={save} fix={fix} />
       <Copying v={v} onFix={fix} busy={busy} />
       <Looking v={v} onLook={look} busy={busy} />

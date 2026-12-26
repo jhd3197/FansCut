@@ -235,7 +235,10 @@ class CommunityCfg(BaseModel):
     # file:// URL works too, to try entries before they're published
     index_url: str = "https://raw.githubusercontent.com/jhd3197/fanscut-community/main/index.json"
     github_token: str = Secret()  # secret, for private cut repos; prefer FANSCUT_GITHUB_TOKEN
-    offline: bool = False
+    # where cuts are shared (community/ in this repo is that service); empty = nowhere
+    share_url: str = "https://community.fanscut.com"
+    ask: bool = True  # "Want to share it?" once a cut plays in Plex or is built
+    offline: bool = False  # neither the list nor sharing
 
 
 class AICfg(BaseModel):

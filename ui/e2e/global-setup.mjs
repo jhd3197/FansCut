@@ -49,6 +49,7 @@ const config = {
   marcarr: { url: '' },
   // no internet during the run: catalogues from cache only, no filler fetches
   catalogues: { offline: true },
+  community: { share_url: '' },
   fillers: { use_jikan: false },
   // nothing scheduled in the background while the specs click around
   schedule: {
