@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7
 
 You can share what you make. When a virtual movie is in Plex or a cut is built,
 FansCut asks if you want to share it with the community. The share page shows
@@ -17,9 +17,9 @@ where each film's credits start from its own frames; a film without a picked
 point plays in full. Covers are collages of the films' own posters. **Add to
 Plex** does the rest with one button: a drive with the movies (it needs rclone,
 and WinFsp on Windows), one Plex library for all of them, and the cover. Jellyfin
-and VLC play a direct address. Films with the same picture size only, for now. Fifty
-drawn intermissions name the film that comes next, and a poster editor with
-seven designs makes the cover, or upload your own. See `docs/virtual-movies.md`.
+and VLC play a direct address. Fifty drawn intermissions name the film that comes
+next, and a poster editor with seven designs makes the cover, or upload your own.
+See `docs/virtual-movies.md`.
 
 A show can be a virtual movie too, with its seasons played as one file. FansCut
 suggests where each episode's story starts and ends, and leaves out the openings
