@@ -37,7 +37,7 @@ from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
-from .library.service import Library
+from .library.service import Library, same_show
 from .models import LABELS, TRIM_KINDS, Episode
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, run
@@ -1823,10 +1823,7 @@ class Core:
         return doc
 
     def _timeline_key(self, doc: dict[str, Any]) -> str:
-        series_list, _ = self.library.list_series()
-        tvdb = doc["series"].get("tvdb_id")
-        match = next((s for s in series_list if tvdb and s.tvdb_id == tvdb), None) or next(
-            (s for s in series_list if s.title.lower() == doc["series"]["title"].lower()), None)
+        match = same_show(self.library.list_series()[0], doc["series"])
         if match:
             return match.key
         movie = next((s for s in doc["sources"].values() if s.get("kind") == "movie"), None)
@@ -2017,7 +2014,6 @@ class Core:
         out: list[dict[str, Any]] = []
         series_list, _ = self.library.list_series()
         movies, _ = self.library.list_movies()
-        by_tvdb = {s.tvdb_id: s for s in series_list if s.tvdb_id}
 
         # (a) community recipes dropped into <data_dir>/recipes
         rdir = self.cfg.data_dir / "recipes"
@@ -2050,12 +2046,7 @@ class Core:
                     if bad:
                         return None, None, f"{bad[0]['message']} — {bad[0]['fix']}"
                     return m.file, m.duration, self._lang_ok(m.file)
-                tvdb = (_doc.get("series") or {}).get("tvdb_id")
-                s = by_tvdb.get(tvdb) if tvdb else None
-                if not s:
-                    titles = [x for x in series_list
-                              if x.title.lower() == (_doc["series"].get("title") or "").lower()]
-                    s = titles[0] if titles else None
+                s = same_show(series_list, _doc.get("series") or {})
                 if not s:
                     stitle = (_doc.get("series") or {}).get("title")
                     return None, None, f"series {stitle!r} not in the library"
@@ -2120,12 +2111,7 @@ class Core:
             if not f.is_file() or f.parent.resolve() != (self.cfg.data_dir / "recipes").resolve():
                 raise NotFoundError(f"recipe file {ref} not found")
             doc = tl_recipe.validate(json.loads(f.read_text(encoding="utf-8")))
-            series_list, _ = self.library.list_series()
-            tvdb = (doc.get("series") or {}).get("tvdb_id")
-            match = next((s for s in series_list if tvdb and s.tvdb_id == tvdb), None)
-            if not match:
-                title = (doc.get("series") or {}).get("title", "").lower()
-                match = next((s for s in series_list if s.title.lower() == title), None)
+            match = same_show(self.library.list_series()[0], doc["series"])
             first_movie = next((s for s in doc["sources"].values()
                                 if s.get("kind") == "movie"), None)
             if not match and not first_movie:

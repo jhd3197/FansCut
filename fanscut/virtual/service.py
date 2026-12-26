@@ -724,7 +724,8 @@ class VirtualService:
         about: dict[str, Any] = {"title": row["title"]}
         if doc.get("series"):
             show = self.core.library.get_series(doc["series"])
-            about = {"title": show.title, **({"tvdb_id": show.tvdb_id} if show.tvdb_id else {})}
+            about = {"title": show.title} | {
+                k: v for k, v in (("year", show.year), ("tvdb_id", show.tvdb_id)) if v}
         return sharing.add_marks(self.core.cfg.ffmpeg, self.core.cfg.fingerprint,
                                  sharing.to_cut(row["title"], about, entries),
                                  [e.path for e in entries], anchors.AnchorCache(self.core.db))

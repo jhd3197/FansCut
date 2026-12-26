@@ -170,7 +170,7 @@ def validate(doc: Any) -> dict[str, Any]:
     if not isinstance(series, dict):
         raise TimelineError("series must be an object")
     clean_series: dict[str, Any] = {"title": _text(series.get("title"), "series.title", MAX_TITLE)}
-    for k in ("tvdb_id", "anilist_id", "mal_id"):
+    for k in ("year", "tvdb_id", "anilist_id", "mal_id"):
         v = series.get(k)
         if v is not None:
             if isinstance(v, bool) or not isinstance(v, int) or v < 0:
