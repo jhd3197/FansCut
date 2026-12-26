@@ -115,5 +115,5 @@ def hit(mono: np.ndarray, rate: float, first: int, last: int) -> tuple[int, floa
     rise = np.maximum(loud[lag:] - loud[:-lag], 0).mean(1)
     where = max(0, first - n) + np.arange(len(rise)) * hop + n // 2 + lag * hop
     rise = np.where((where >= first) & (where < last), rise, 0)
-    k = int(rise.argmax())
+    k = int(np.argmax(rise))
     return int(where[k]), float(rise[k])

@@ -110,7 +110,7 @@ class _Reel:
         raw = ffmpeg.run_capture(_command(
             self.cfg, self.side, self.times[first], last - first,
             f",scale={WIDE}:{high}:flags=area,format=yuv444p"))
-        x = np.frombuffer(raw, np.uint8)
+        x: np.ndarray = np.frombuffer(raw, np.uint8)
         n = len(x) // (3 * WIDE * high)
         if n < (last - first) - 1:
             raise JoinError("its pictures could not be read")
@@ -676,7 +676,7 @@ def _check(cfg: FFmpegCfg, out: Path, sent: list[np.ndarray],
          f"crop={w // 8 * 8}:{h // 8 * 8}:0:0,scale={wide}:{high}:flags=area"
          ":in_range=full:out_range=full,format=gray",
          "-f", "rawvideo", "-"])
-    got = np.frombuffer(raw, np.uint8)
+    got: np.ndarray = np.frombuffer(raw, np.uint8)
     if len(got) != len(sent) * wide * high:
         raise JoinError("pictures are missing from the clip")
     got = got.reshape(-1, high, wide).astype(np.float32)

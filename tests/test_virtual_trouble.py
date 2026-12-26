@@ -101,7 +101,8 @@ def test_a_movie_deleted_during_its_job_leaves_nothing_behind(client, shows, mon
 
     def deleting(real):
         def do(*args, **how):
-            assert client.delete(f"/api/virtual/{v['id']}").status_code == 200
+            gone = client.delete(f"/api/virtual/{v['id']}")
+            assert gone.status_code == 200
             return real(*args, **how)
         return do
     client.post(f"/api/virtual/{v['id']}/copies", json={"films": []})

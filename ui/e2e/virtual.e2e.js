@@ -173,10 +173,10 @@ test('join a show, pick where an episode starts and play it', async ({ page, req
   await page.getByTestId('cut-file').setInputFiles(cut);
   await expect(page.getByRole('heading', { level: 1, name: `${show.title} (2)` })).toBeVisible();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText(/^6 s · Stops at 0:04|Stops at 0:04|stops at 0:04/i).first()).toBeVisible();
-  for (const name of [`${show.title} (2)`, show.title]) {
+  await expect(page.getByText(/stops at 0:04/i).first()).toBeVisible();
+  for (const copy of [true, false]) {
     await page.goto('/virtual');
-    await page.getByRole('link', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}\\s*4 episodes`) }).click();
+    await page.getByRole('link', { name: copy ? /\(2\)\s*4 episodes/ : /[^)]\s*4 episodes/ }).click();
     await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
     await page.getByRole('button', { name: 'Delete it? The episodes stay' }).click();
     await expect(page).toHaveURL(/\/virtual$/);
