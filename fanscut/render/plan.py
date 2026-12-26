@@ -18,7 +18,7 @@ from typing import Any, Literal
 from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
-from .effects import TONEMAP
+from .effects import CROSSFADE_PAD, RATE, TONEMAP, exact_frames, exact_samples, frame_ends
 
 FADE = 0.5
 Mode = Literal["auto", "copy", "encode"]
@@ -217,40 +217,47 @@ def input_clusters(segs: list[Segment]) -> tuple[list[tuple[str, float]], list[A
 
 def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
                    audio: bool, fade: bool, audio_map: dict[str, int] | None = None,
-                   infos: dict[str, Any] | None = None, pix_fmt: str = "yuv420p",
+                   pix_fmt: str = "yuv420p",
                    tonemap: frozenset[str] = frozenset()) -> str:
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
     lines, vlabels, alabels = [], [], []
-    # A crossfade lets the outgoing audio run d seconds past its video cut (the
-    # content exists in the source file), so audio and video stay in sync.
-    ext = [0.0] * len(segs)
-    for k in range(1, len(segs)):
-        if segs[k].xfade_ms > 0 and infos:
-            prev = segs[k - 1]
-            room = (infos[prev.file].get("duration") or prev.end) - prev.end
-            ext[k - 1] = min(segs[k].xfade_ms / 1000, max(room, 0.0))
+    # Picture and sound of a segment get the same length, counted from the planned start
+    # and end: edges between frames would otherwise move them apart a little at each cut.
+    f_end = frame_ends([s.duration for s in segs], fps)
+    f_start = [0, *f_end[:-1]]
+    # A crossfade lets the outgoing audio run d seconds past its video cut (silence once
+    # the source file ends), so audio and video stay in sync.
+    ext = [s.xfade_ms / 1000 for s in segs[1:]] + [0.0]
+    a_end = [round((e / fps + x) * RATE) for e, x in zip(f_end, ext, strict=True)]
     for k, s in enumerate(segs):
         n, off = at[k]  # the segment's (seeked) input: its times are file time - off
         a_idx = (audio_map or {}).get(s.file, 0)
         tm = f"{TONEMAP}," if s.file in tonemap else ""
+        frames = f_end[k] - f_start[k]
+        dur = frames / fps
+        samples = a_end[k] - round(f_start[k] / fps * RATE)
         vf = (f"[{n}:v:0]trim=start={s.start - off:.3f}:end={s.end - off:.3f},"
               f"setpts=PTS-STARTPTS,{tm}"
-              f"fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease,"
+              f"fps={fps},{exact_frames(frames)},"
+              f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format={pix_fmt}")
-        af = (f"[{n}:a:{a_idx}]atrim=start={s.start - off:.3f}:end={s.end + ext[k] - off:.3f},"
-              "asetpts=PTS-STARTPTS,aresample=48000,"
-              "aformat=sample_fmts=fltp:channel_layouts=stereo")
+        af = (f"[{n}:a:{a_idx}]atrim=start={s.start - off:.3f}:"
+              f"end={s.start + samples / RATE - off:.6f},"
+              f"asetpts=PTS-STARTPTS,aresample={RATE},"
+              f"aformat=sample_fmts=fltp:channel_layouts=stereo,{exact_samples(samples)}")
         if fade:
-            d = round(min(FADE, s.duration / 2), 3)
+            d = round(min(FADE, dur / 2), 3)
             starts = k > 0 and segs[k - 1].episode_id != s.episode_id
             ends = k < len(segs) - 1 and segs[k + 1].episode_id != s.episode_id
             if starts:
                 vf += f",fade=t=in:st=0:d={d}"
                 af += f",afade=t=in:st=0:d={d}"
             if ends:
-                vf += f",fade=t=out:st={s.duration - d:.3f}:d={d}"
-                af += f",afade=t=out:st={s.duration - d:.3f}:d={d}"
+                vf += f",fade=t=out:st={dur - d:.3f}:d={d}"
+                af += f",afade=t=out:st={dur - d:.3f}:d={d}"
+        if s.xfade_ms > 0 and k:
+            af += f",{CROSSFADE_PAD}"
         lines.append(f"{vf}[v{k}];")
         vlabels.append(f"[v{k}]")
         if audio:
@@ -264,7 +271,8 @@ def _filter_script(segs: list[Segment], at: list[At], first: dict[str, Any],
     for k, (label, xfade) in enumerate(alabels[1:], start=1):
         nxt = f"[ac{k}]"
         if xfade > 0:
-            lines.append(f"{cur}{label}acrossfade=d={xfade / 1000:.3f}{nxt};")
+            lines.append(f"{cur}{label}acrossfade=d={xfade / 1000:.6f},"
+                         f"atrim=end_sample={a_end[k]}{nxt};")
         else:
             lines.append(f"{cur}{label}concat=n=2:v=0:a=1{nxt};")
         cur = nxt
@@ -355,13 +363,13 @@ def build_plan(
         if edited:
             from .effects import Out, filter_script
 
-            script, extra = filter_script(segs, at, bridge, first, infos, audio, workdir,
+            script, extra = filter_script(segs, at, bridge, first, audio, workdir,
                                           Out(pix, bool(transfer), tonemap), audio_map)
             files["filter.txt"] = script
             files.update(extra)
         else:
             files["filter.txt"] = _filter_script(segs, at, first, audio, fade, audio_map,
-                                                 infos, pix, tonemap)
+                                                 pix, tonemap)
         if fast:
             warnings.append(f"fast quality: {first['width']}x{first['height']} H.264"
                             + (", HDR tone-mapped to SDR" if tonemap else ""))

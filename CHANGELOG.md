@@ -19,6 +19,13 @@ and a box set in Jellyfin, with a poster, and updated every night. Make your own
 too. FansCut never touches a collection it did not make. See
 `docs/categories.md`.
 
+Re-encoded cuts keep picture and sound together however many segments they
+have. Segment times that fall between frames used to add a fraction of a frame
+of drift at each cut (up to half a second over 60 cuts in a test); every join
+now stays within one frame of its planned time. Crossfades and dissolves no
+longer lose sound when the next scene comes from earlier in the same file, and
+a dissolve can follow a plain cut. A render already in the cache is not redone.
+
 ## 0.1.6
 
 Season cuts now use the same episode numbering as the episode table. Series

@@ -1,0 +1,141 @@
+"""Picture and sound stay together through a cut with many segments.
+
+A silent black clip alternates with a white one that plays a tone, so each join shows as
+a jump in brightness and one in loudness, and the two can be timed on their own. The
+segment edges fall between frames on purpose: each one used to move picture and sound
+apart by a fraction of a frame, and the fractions added up.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from itertools import pairwise
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from fanscut.config import FFmpegCfg
+from fanscut.models import Segment
+from fanscut.planner import CutOptions, CutPlan
+from fanscut.render import ffmpeg, plan, run
+from fanscut.render.effects import frame_ends
+from tests.conftest import needs_ffmpeg
+
+FF = FFmpegCfg(preset="ultrafast", crf=30)
+FPS = 24000 / 1001
+FRAME = 1 / FPS
+COUNT = 41  # odd, so the cut ends on the silent clip and the last edge is not a join
+FX = {
+    "plain": {}, "xfade": {}, "speed": {"speed": 1.07},
+    "hold": {"hold": 0.13}, "j_cut": {"j_cut": 0.12}, "l_cut": {"l_cut": 0.12},
+    "dissolve": {"transition": {"type": "dissolve", "duration": 4 * FRAME}},
+}
+# how long after the picture's cut the sound changes over (a crossfade: at its middle)
+SOUND_LAG = {"xfade": 0.05, "j_cut": -0.12, "l_cut": 0.12, "dissolve": 2 * FRAME}
+PICTURE_LAG = {"dissolve": 2 * FRAME}
+
+
+@pytest.fixture(scope="module")
+def clips(tmp_path_factory) -> tuple[str, str]:
+    d = tmp_path_factory.mktemp("clips")
+    out = []
+    for colour, sound in (("black", "anullsrc=r=48000:cl=mono"),
+                          ("white", "sine=frequency=1000:sample_rate=48000,volume=6")):
+        out.append(str(d / f"{colour}.mkv"))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"color={colour}:size=64x48:rate=24000/1001", "-f", "lavfi", "-i", sound,
+                        "-t", "60", "-c:v", "libx264", "-preset", "ultrafast", "-g", "24",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", out[-1]], check=True)
+    return out[0], out[1]
+
+
+def timeline(clips: tuple[str, str], kinds: list[str], backwards: bool = False) -> list[Segment]:
+    segs = []
+    for k, kind in enumerate(kinds):
+        # a tenth of a frame before one frame to a tenth after another
+        first = 24 + 30 * (len(kinds) - 1 - k if backwards else k)
+        start, end = (first - 0.1) * FRAME, (first + 14 + k % 3 + 0.1) * FRAME
+        segs.append(Segment(f"S{k}", clips[k % 2], round(start, 3), round(end, 3),
+                            xfade_ms=100 if kind == "xfade" and k else 0, fx=dict(FX[kind])))
+    return segs
+
+
+def measured_joins(out: Path) -> tuple[np.ndarray, np.ndarray]:
+    """When the brightness and when the loudness jump, in seconds."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-fps_mode", "passthrough",
+                          "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, check=True).stdout
+    probed = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                             "packet=pts_time", "-of", "csv=p=0", str(out)],
+                            capture_output=True, check=True, text=True).stdout
+    times = np.array(sorted(float(x.strip(",")) for x in probed.split()))
+    bright = np.frombuffer(raw, np.uint8) > 125
+    assert len(bright) == len(times)
+    pcm = np.abs(ffmpeg.decode_audio(FF, str(out), 0, 600, 48000))
+    peaks = pcm[:len(pcm) // 48 * 48].reshape(-1, 48).max(axis=1)  # per ms: one tone period
+    loud = peaks > peaks.max() / 2
+    return times[1:][bright[1:] != bright[:-1]], (np.flatnonzero(loud[1:] != loud[:-1]) + 1) / 1000
+
+
+def check(tmp_path: Path, segs: list[Segment], kinds: list[str]) -> None:
+    total = sum(s.duration for s in segs)
+    out = tmp_path / "out.mkv"
+    rp = plan.build_plan(CutPlan(segs, [], [], 0, total, CutOptions()), FF, out, tmp_path,
+                         lambda f: ffmpeg.probe(FF, f), mode="encode")
+    run.execute(rp, tmp_path, lambda _p: None)
+    picture, sound = measured_joins(out)
+    planned = np.cumsum([s.duration for s in segs])[:-1]
+    assert len(picture) == len(planned) and len(sound) == len(planned)
+    picture = picture - [PICTURE_LAG.get(k, 0) for k in kinds[1:]]
+    sound = sound - [SOUND_LAG.get(k, 0) for k in kinds[1:]]
+    assert np.abs(picture - planned).max() <= FRAME
+    assert np.abs(sound - planned).max() <= FRAME
+    assert np.abs(picture - sound).max() <= 0.01
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("kind", list(FX))
+def test_many_cuts_between_frames_do_not_drift(tmp_path, clips, kind):
+    kinds = [kind] * COUNT
+    if kind == "hold":  # a held frame is silent, so only hold where there is no tone
+        kinds[1::2] = ["plain"] * (COUNT // 2)
+    check(tmp_path, timeline(clips, kinds), kinds)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("kind", ["xfade", "dissolve"])
+def test_crossfade_keeps_sound_that_sits_earlier_in_the_file(tmp_path, clips, kind):
+    """ffmpeg's acrossfade throws both sounds away if the second one is read out first."""
+    kinds = [kind] * COUNT
+    check(tmp_path, timeline(clips, kinds, backwards=True), kinds)
+
+
+@needs_ffmpeg
+def test_every_kind_of_join_in_one_cut(tmp_path, clips):
+    kinds = [list(FX)[k % len(FX)] for k in range(COUNT)]
+    kinds = ["plain" if x == "hold" and k % 2 else x for k, x in enumerate(kinds)]
+    check(tmp_path, timeline(clips, kinds), kinds)
+
+
+def test_frame_ends_follow_the_plan_without_adding_up():
+    lengths = [0.5 + 0.013 * (k % 7) for k in range(3000)]
+    ends = frame_ends(lengths, FPS)
+    assert np.abs(np.array(ends) / FPS - np.cumsum(lengths)).max() <= FRAME / 2 + 1e-9
+    assert frame_ends([1.0, 0.001, 0.001, 1.0], 24) == [24, 25, 26, 48]  # never an empty segment
+    assert all(b > a for a, b in pairwise(ends))
+
+
+@needs_ffmpeg
+def test_fade_between_episodes_keeps_the_planned_length(tmp_path, clips):
+    segs = timeline(clips, ["plain"] * COUNT)
+    total = sum(s.duration for s in segs)
+    rp = plan.build_plan(CutPlan(segs, [], [], 0, total, CutOptions(transition="fade")), FF,
+                         tmp_path / "out.mkv", tmp_path, lambda f: ffmpeg.probe(FF, f))
+    run.execute(rp, tmp_path, lambda _p: None)
+    streams = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0",
+                              "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0",
+                              rp.output], capture_output=True, check=True, text=True).stdout
+    assert int(streams.strip().strip(",")) == round(total * FPS)
+    assert len(ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000)) / 48000 == pytest.approx(
+        total, abs=0.05)
