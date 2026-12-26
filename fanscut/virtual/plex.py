@@ -2,7 +2,8 @@
 
 The steps are the ones a person would do: turn on the drive (drive.py), add a library of
 type Other Videos for it, scan, and give the movie its cover. Every step looks first, so
-running it again brings Plex up to date and never makes a second library."""
+running it again brings Plex up to date and never makes a second library: one that is there
+already gets the drive's folder too, also when the drive has another letter now."""
 
 from __future__ import annotations
 
@@ -46,6 +47,15 @@ ASK_AGAIN = 30.0  # ...and how often it is asked to scan meanwhile
 
 def same_folder(a: str, b: str) -> bool:
     return a.rstrip("\\/").casefold() == b.rstrip("\\/").casefold()
+
+
+def folders(section: dict[str, Any]) -> list[str]:
+    """The folders of a Plex library."""
+    return [str(at.get("path", "")) for at in section.get("Location") or []]
+
+
+def with_folder(found: list[dict[str, Any]], root: str) -> dict[str, Any] | None:
+    return next((s for s in found if any(same_folder(at, root) for at in folders(s))), None)
 
 
 def inside(root: str, *names: str) -> str:
@@ -185,6 +195,8 @@ class InPlex:
         ctx.phase(1, 4, "Turning on the drive")
         root = self._root(name, ctx)
         ctx.phase(2, 4, "Finding the Plex library")
+        before = {i["ref"] for i in self.core.plex_items(ITEM) if i["ref"] != vid
+                  and not same_folder(i["detail"].get("root") or root, root)}
         section, notes = self._library(root)
         ctx.phase(3, 4, "Plex is looking at the movie")
         item = self._find(section, root, name, ctx)
@@ -192,7 +204,10 @@ class InPlex:
         self._cover(vid, item)
         self.core._remember_plex(ITEM, vid, item, row["title"], {
             "section": section["key"], "library": section["title"], "notes": notes,
-            "url": self.core._plex_web(item), "version": self._version(row)})
+            "root": root, "url": self.core._plex_web(item), "version": self._version(row)})
+        for other in before:  # the drive moved: Plex has the other movies as new ones too
+            with contextlib.suppress(AppError):  # deleted meanwhile
+                self.submit(other)
         return {"message": f"{row['title']} is in Plex, in {section['title']}"}
 
     def _root(self, name: str, ctx: JobContext) -> str:
@@ -215,12 +230,8 @@ class InPlex:
 
     def _library(self, root: str) -> tuple[dict[str, Any], list[str]]:
         """(the library for that folder, what the user should know about it)."""
-        def there(found: list[dict[str, Any]]) -> dict[str, Any] | None:
-            return next((s for s in found for at in s.get("Location") or []
-                         if same_folder(str(at.get("path", "")), root)), None)
-
         found = self._sections()
-        section = there(found)
+        section = with_folder(found, root) or self._joined(found, root)
         if section:
             on = [s for s in self._settings(section["key"]) if s in READS_ALL]
             return section, [f"In Plex, turn off video previews, credits detection and loudness "
@@ -241,7 +252,7 @@ class InPlex:
                 said = str(exc)
                 if getattr(exc, "status", None) in (401, 403):
                     raise
-            section = there(self._sections())
+            section = with_folder(self._sections(), root)
             if section:
                 self._quiet(section)
                 return section, []
@@ -249,6 +260,24 @@ class InPlex:
             raise AppError(self._blind(root))
         raise AppError(f"Plex did not take a new library for {root} ({said}). Add it in Plex: "
                        "type Other Videos, that folder. Then choose Add to Plex again")
+
+    def _joined(self, found: list[dict[str, Any]], root: str) -> dict[str, Any] | None:
+        """FansCut's library with this folder added: the drive has another letter than last
+        time, or another FansCut made the library. None = there is none, or Plex refused."""
+        was = [i["detail"]["root"] for i in self.core.plex_items(ITEM) if i["detail"].get("root")]
+        section = next((s for at in was if (s := with_folder(found, at))), None) or next(
+            (s for s in found if s.get("title") == LIBRARY
+             and str(s.get("agent", "")).endswith(".agents.none")), None)
+        if section is None:
+            return None
+        # its own old folder goes, unless something is there again; another FansCut's stays
+        gone = [at for at in dict.fromkeys(was) if self._sees(at) is False]
+        keep = [at for at in folders(section) if not any(same_folder(at, g) for g in gone)]
+        with contextlib.suppress(ClientError):
+            self._plex.request("PUT", f"/library/sections/{section['key']}", expect="none",
+                               params={"agent": section.get("agent", ""),
+                                       "location": [*keep, root]})  # all it has from now on
+        return with_folder(self._sections(), root)
 
     def _settings(self, section: str) -> dict[str, Any]:
         """A library's settings that are on."""
