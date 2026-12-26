@@ -54,7 +54,9 @@ Segments take optional edit operations, all applied to your own footage:
 - `speed` (0.5–2, pitch kept)
 - `hold`
 - `video`: `fade_in`, `fade_out`, `crop`, `mirror`, `grade`
-- `transition`: `dissolve`, `dip`, `fade`
+- `transition`: `dissolve`, `dip`, `fade`, or `join` for how a
+  [virtual movie](virtual-movies.md#how-one-leads-into-the-next) leads into it
+  (`style`: `best`, `blend`, `cut`, `intermission`; a build plays it as a cut)
 - `j_cut` / `l_cut`
 - a music bridge (`audio.src` from another source)
 - `title` cards (bundled Inter)

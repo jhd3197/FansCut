@@ -26,6 +26,19 @@ def test_folder_movies_parse_tmdb_and_year(tmp_path):
                                          "Tide Pool Film (2021) Extended"}
 
 
+def test_a_sample_is_not_the_film(tmp_path):
+    for name in ("Harbor Lights (2016)/Harbor.Lights.2016.1080p.sample.mkv",
+                 "Tide Pool (2001)/a/Sample/tide.mkv", "Tide Pool (2001)/tide.mkv",
+                 "The Sample (2014)/The Sample.mkv", "Free Samples (2012)/x.mkv"):
+        f = tmp_path / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    assert {m.title: (m.file or "")[len(str(tmp_path)) + 1:].replace("\\", "/")
+            for m in list_movies_folder(tmp_path)} == {
+        "Tide Pool": "Tide Pool (2001)/tide.mkv", "The Sample": "The Sample (2014)/The Sample.mkv",
+        "Free Samples": "Free Samples (2012)/x.mkv"}
+
+
 def test_find_movie_prefers_the_asked_edition(cfg, tmp_path):
     root = tmp_path / "movies"
     for ed in ("Theatrical", "Extended"):

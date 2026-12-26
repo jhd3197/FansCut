@@ -21,7 +21,7 @@ from ..config import Config
 from ..jellyfin import JellyfinClient
 from ..models import Episode, Movie, Series
 from . import scan
-from .paths import map_path
+from .paths import map_path, tail
 
 # Seconds a listing is fresh. Older ones are still served while a background
 # refresh runs (see cache.SourceCache), so these only bound how stale a page can be.
@@ -46,6 +46,8 @@ class Library:
         self._clients: dict[tuple[str, str, str, float], Any] = {}
         # Plex collections that are not film series: FansCut's own categories
         self.not_series: Callable[[], set[str]] = set
+        # tail() of the virtual movies' files: Plex lists them, but they are not films
+        self.own_files: Callable[[], set[str]] = set
 
     # -- plumbing -----------------------------------------------------------
     def _cached(self, key: str, fn: Callable[[], Any]) -> Any:
@@ -210,6 +212,8 @@ class Library:
                            self._cached(f"movies:{src}", partial(self._movies_of, src)))
             except ClientError as exc:
                 errors[src] = str(exc)
+        if own := self.own_files():
+            out = [m for m in out if not (m.source == "plex" and m.file and tail(m.file) in own)]
         if hidden := self.not_series():
             for m in out:
                 m.collections = [c for c in m.collections if c not in hidden]
@@ -353,6 +357,21 @@ class Library:
 # -- one entry per show / file across sources -------------------------------------
 def _title_key(title: str, year: int | None) -> tuple[str, int | None]:
     return ("".join(ch for ch in title.lower() if ch.isalnum()), year)
+
+
+def same_show(shows: list[Series], about: dict[str, Any]) -> Series | None:
+    """The show a cut file is about ({title, year?, tvdb_id?}), or None. Sources write one
+    title in many ways ("Harbor: Lights", "Harbor - Lights"), and two shows can share it."""
+    tvdb, year = about.get("tvdb_id"), about.get("year")
+    if tvdb and (known := next((s for s in shows if s.tvdb_id == tvdb), None)):
+        return known
+    name = _title_key(about.get("title") or "", None)
+    found = [s for s in shows if not (tvdb and s.tvdb_id) and any(
+        _title_key(t, None) == name for t in (s.title, *s.alt_titles))]
+    if year:  # sources can be a year apart about the same show
+        found = [s for s in found if not s.year or abs(s.year - year) <= 1]
+        found.sort(key=lambda s: abs(s.year - year) if s.year else 2)
+    return found[0] if found and name[0] else None
 
 
 def _has_specials(s: dict[str, Any]) -> int:

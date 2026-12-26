@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,7 @@ from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
-from .library.service import Library
+from .library.service import Library, same_show
 from .models import LABELS, TRIM_KINDS, Episode
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, run
@@ -108,10 +109,12 @@ class Core:
         self.jobs = schema.job_store(db)
         self.renders = RenderStore(db)
         from .virtual.finder import SetFinder
+        from .virtual.plex import InPlex
         from .virtual.service import VirtualService
 
         self.virtual = VirtualService(self)
         self.virtual_sets = SetFinder(self)
+        self.in_plex = InPlex(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -119,7 +122,10 @@ class Core:
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
                     "find_similar": self._job_find_similar,
-                    "virtual_prepare": self.virtual.prepare,
+                    "virtual_prepare": self._job_virtual_prepare,
+                    "virtual_points": self.virtual.find_points,
+                    "virtual_copies": self.virtual.make_copies,
+                    "virtual_plex": self.in_plex.add,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync}
         from .scenes.service import SceneService
@@ -166,6 +172,12 @@ class Core:
                 _pinned.state = _pinned.core = None
         return run
 
+    def _job_virtual_prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        done = self.virtual.prepare(payload, ctx)
+        if not done.get("problems"):
+            self.in_plex.changed(payload["virtual_id"])
+        return done
+
     def _job_finished(self, job: dict[str, Any]) -> None:
         notify.job_finished(self._live.cfg.notify, job)
 
@@ -176,6 +188,7 @@ class Core:
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
             library.not_series = self.categories.in_plex
+            library.own_files = self.in_plex.files
             art.CACHE_REMOTE = cfg.art.cache_remote
             store = ArtStore(library, cfg.data_dir / "art",
                              max_bytes=max(16, cfg.art.cache_mb) * 1024 * 1024,
@@ -596,20 +609,24 @@ class Core:
                                   {"series_key": key, "season": season})
 
     def _job_detect(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
-        key, season = payload["series_key"], payload["season"]
+        found = self.detect_season(payload["series_key"], payload["season"], ctx.progress)
+        hits = sum(1 for v in found.values() if v)
+        return {"episodes": len(found),
+                "message": f"Opening or ending found in {hits} of {len(found)} episodes",
+                "found": {k: {t: list(r) for t, r in v.items()} for k, v in found.items()}}
+
+    def detect_season(self, key: str, season: int, progress: Callable[[float], None]
+                      ) -> dict[str, dict[str, tuple[float, float]]]:
+        """Find and keep the openings, credits and recaps of a season: {episode: ranges}."""
         eps = [e for e in self.library.episodes(key)
                if e.season == season and e.file and e.duration]
         if len(eps) < 2:
             raise AppError("need at least two episodes with files in the season")
         files = [(e.id, e.file or "", e.duration or 0.0) for e in eps]
-        found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg,
-                                     lambda p: ctx.progress(p),
+        found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg, progress,
                                      cache=FingerprintCache(self.db))
         self.store_detected(key, found)
-        hits = sum(1 for v in found.values() if v)
-        return {"episodes": len(eps),
-                "message": f"Opening or ending found in {hits} of {len(eps)} episodes",
-                "found": {k: {t: list(r) for t, r in v.items()} for k, v in found.items()}}
+        return {e.id: found.get(e.id, {}) for e in eps}
 
     def store_detected(self, key: str, found: dict[str, dict[str, tuple[float, float]]]) -> None:
         """Replace auto trims; anything the user has touched stays as they left it."""
@@ -1806,10 +1823,7 @@ class Core:
         return doc
 
     def _timeline_key(self, doc: dict[str, Any]) -> str:
-        series_list, _ = self.library.list_series()
-        tvdb = doc["series"].get("tvdb_id")
-        match = next((s for s in series_list if tvdb and s.tvdb_id == tvdb), None) or next(
-            (s for s in series_list if s.title.lower() == doc["series"]["title"].lower()), None)
+        match = same_show(self.library.list_series()[0], doc["series"])
         if match:
             return match.key
         movie = next((s for s in doc["sources"].values() if s.get("kind") == "movie"), None)
@@ -2000,7 +2014,6 @@ class Core:
         out: list[dict[str, Any]] = []
         series_list, _ = self.library.list_series()
         movies, _ = self.library.list_movies()
-        by_tvdb = {s.tvdb_id: s for s in series_list if s.tvdb_id}
 
         # (a) community recipes dropped into <data_dir>/recipes
         rdir = self.cfg.data_dir / "recipes"
@@ -2033,12 +2046,7 @@ class Core:
                     if bad:
                         return None, None, f"{bad[0]['message']} — {bad[0]['fix']}"
                     return m.file, m.duration, self._lang_ok(m.file)
-                tvdb = (_doc.get("series") or {}).get("tvdb_id")
-                s = by_tvdb.get(tvdb) if tvdb else None
-                if not s:
-                    titles = [x for x in series_list
-                              if x.title.lower() == (_doc["series"].get("title") or "").lower()]
-                    s = titles[0] if titles else None
+                s = same_show(series_list, _doc.get("series") or {})
                 if not s:
                     stitle = (_doc.get("series") or {}).get("title")
                     return None, None, f"series {stitle!r} not in the library"
@@ -2103,12 +2111,7 @@ class Core:
             if not f.is_file() or f.parent.resolve() != (self.cfg.data_dir / "recipes").resolve():
                 raise NotFoundError(f"recipe file {ref} not found")
             doc = tl_recipe.validate(json.loads(f.read_text(encoding="utf-8")))
-            series_list, _ = self.library.list_series()
-            tvdb = (doc.get("series") or {}).get("tvdb_id")
-            match = next((s for s in series_list if tvdb and s.tvdb_id == tvdb), None)
-            if not match:
-                title = (doc.get("series") or {}).get("title", "").lower()
-                match = next((s for s in series_list if s.title.lower() == title), None)
+            match = same_show(self.library.list_series()[0], doc["series"])
             first_movie = next((s for s in doc["sources"].values()
                                 if s.get("kind") == "movie"), None)
             if not match and not first_movie:

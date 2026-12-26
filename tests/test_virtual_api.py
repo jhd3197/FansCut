@@ -141,12 +141,27 @@ def test_a_film_that_does_not_fit_is_named_and_can_be_left_out(client, library):
 def test_other_containers_are_refused_by_name(client, library):
     d = library / NAMES[0]
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "film.mkv"), "-map", "0:v",
-                    "-c", "copy", str(d / "film.mp4")], check=True)
+                    "-bsf:v", "h264_mp4toannexb", "-c", "copy", str(d / "film.avi")], check=True)
     (d / "film.mkv").unlink()
     client.post("/api/library/refresh")
     v = make(client)
-    assert v["problems"] == [{"film": 0, "text": "its file is MP4: only MKV films can be "
+    assert v["problems"] == [{"film": 0, "text": "its file is AVI: only MKV and MP4 films can be "
                                                  "joined so far"}]
+
+
+def test_an_mp4_plays_among_mkvs(client, library):
+    d = library / NAMES[1]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "film.mkv"), "-map", "0",
+                    "-c", "copy", "-c:s", "mov_text", str(d / "film.mp4")], check=True)
+    want = frames(d / "film.mkv")
+    (d / "film.mkv").unlink()
+    client.post("/api/library/refresh")
+    v = make(client)
+    assert v["state"] == "ready" and v["problems"] == []
+    out = library.parent / "joined.mkv"
+    out.write_bytes(client.get(f"/api/virtual/drive/{v['file']}").content)
+    got = frames(out)
+    assert any(got[k:k + len(want)] == want for k in range(len(got) - len(want) + 1))
 
 
 def test_a_replaced_film_is_noticed(client, library, monkeypatch):
@@ -349,6 +364,9 @@ def test_series_in_the_library_are_found_and_checked(client, library, series, mo
     assert checked and s["state"] == "some"
     assert s["fits"] == [f["key"] for f in s["films"][:2]]
     assert s["problems"][0]["film"] == 2
+    third = [f["key"] for f in s["films"]][2]
+    assert s["copies"]["films"] == [third] and s["copies"]["size"] > 10_000
+    assert s["copies"]["duration"] > s["duration"] + 5
 
     v = make(client, title=s["name"], movies=s["fits"])
     assert v["state"] == "ready"
@@ -359,14 +377,60 @@ def test_series_in_the_library_are_found_and_checked(client, library, series, mo
 def test_every_reason_is_named_when_no_two_films_fit(client, library, series):
     d = library / NAMES[0]
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(d / "film.mkv"), "-map", "0:v",
-                    "-c", "copy", str(d / "film.mp4")], check=True)
+                    "-bsf:v", "h264_mp4toannexb", "-c", "copy", str(d / "film.avi")], check=True)
     (d / "film.mkv").unlink()
     film(library / NAMES[2] / "film.mkv", size="320x240")
     client.post("/api/library/refresh")
     [s] = look(client)
     assert s["state"] == "blocked" and s["fits"] == []
-    assert "MP4" in s["problems"][0]["text"] and s["problems"][0]["film"] == 0
+    assert "AVI" in s["problems"][0]["text"] and s["problems"][0]["film"] == 0
     assert any("picture" in p["text"] and p["film"] in (1, 2) for p in s["problems"][1:])
+    # both reasons are known at once, so one go makes all the copies it takes
+    assert len(s["copies"]["films"]) == 2
+    v = make(client, copies=True)
+    assert v["state"] == "ready" and v["problems"] == []
+    assert sorted(f["id"] for f in v["films"] if f["converted"]) == sorted(s["copies"]["films"])
+    assert sum(f["converted"] for f in v["films"]) == 2
+    assert [j for j in client.core.jobs.list(limit=50) if j["kind"] == service.COPIES] == []
+
+
+def test_a_change_while_copies_are_made_waits_for_them(client, library, monkeypatch):
+    film(library / NAMES[1] / "film.mkv", size="320x240")
+    r = client.post("/api/virtual", json={"title": "All the Tides", "movies": keys(client),
+                                          "copies": True})
+    vid = r.json()["id"]
+    work, real = client.core.worker, client.core.virtual._convert
+
+    def convert(*a):
+        assert client.put(f"/api/virtual/{vid}", json={"credits_seconds": 5}).status_code == 200
+        return real(*a)
+    monkeypatch.setattr(client.core.virtual, "_convert", convert)
+    assert work.run_pending("light") == 0  # it goes with the renders: quick jobs don't wait
+    assert client.get(f"/api/virtual/{vid}").json()["state"] == "preparing"
+    assert work.run_pending("heavy") == 2 and work.run_pending("light") == 0
+    v = client.get(f"/api/virtual/{vid}").json()
+    assert v["state"] == "ready" and [f["converted"] for f in v["films"]] == [False, True, False]
+    client.put(f"/api/virtual/{vid}", json={"credits_seconds": 9})
+    assert work.run_pending("light") == 1  # nothing to copy any more
+
+
+def test_copies_are_made_only_when_asked_for(client, library, monkeypatch):
+    film(library / NAMES[1] / "film.mkv", video=("-c:v", "libx265", "-preset", "ultrafast",
+                                                 "-x265-params", "log-level=error"))
+    v = make(client)
+    assert v["state"] == "blocked" and "HEVC" in v["problems"][0]["text"]
+    assert v["films"][1]["fix"]["size"] and not any(f["converted"] for f in v["films"])
+
+    def full(_folder):
+        return shutil._ntuple_diskusage(10**9, 10**9, 0)
+    with monkeypatch.context() as m:
+        m.setattr(service.shutil, "disk_usage", full)
+        other = make(client, copies=True)
+    assert other["state"] == "blocked"  # and its page says what went wrong with which film
+    assert "not enough free space" in other["films"][1]["fix"]["why"]
+    client.post(f"/api/virtual/{other['id']}/prepare")
+    client.core.worker.run_pending()
+    assert client.get(f"/api/virtual/{other['id']}").json()["films"][1]["fix"]["size"]
 
 
 def test_missing_films_are_named(client, library, series):
@@ -384,7 +448,7 @@ def test_looking_waits_while_a_movie_is_getting_ready(client, series, monkeypatc
 
     def jobs(**kw):
         asked.append(1)
-        running = [{"kind": "virtual_prepare", "status": "running"}] if len(asked) < 4 else []
+        running = [{"kind": "virtual_prepare", "status": "running", "payload": {}}] if len(asked) < 4 else []
         return running + real(**kw)
 
     def update(*a, **kw):

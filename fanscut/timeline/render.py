@@ -70,6 +70,8 @@ def part_segments(doc: dict[str, Any], pi: int,
         if end <= start:
             raise ValueError(f"{seg['src']} segment {si}: corrected range is empty")
         fx = {k: seg[k] for k in FX_KEYS if k in seg}
+        if (fx.get("transition") or {}).get("type") == "join":  # only virtual movies have those
+            del fx["transition"]
         audio_file = None
         if (fx.get("audio") or {}).get("src"):
             bridge = files.get(fx["audio"]["src"])

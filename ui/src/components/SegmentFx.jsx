@@ -43,9 +43,10 @@ export function SegmentFx({ seg, set, first }) {
           <dd>
             <select className="sel" aria-label="Transition type" value={t} disabled={first} onChange={(e) => set('transition.type', e.target.value)}>
               {TRANSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {t === 'join' && <option value="join">As in a virtual movie</option>}
             </select>
           </dd>
-          {t !== 'cut' && (
+          {t !== 'cut' && t !== 'join' && (
             <>
               <dt>Duration</dt>
               <dd><Num label="Transition seconds" value={seg.transition?.duration} min={0.04} max={5} step={0.1} unit="s" onChange={(v) => set('transition.duration', v ?? 0.5)} /></dd>

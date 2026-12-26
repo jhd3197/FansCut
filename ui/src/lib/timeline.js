@@ -184,7 +184,7 @@ export function fxList(seg) {
   const out = [];
   if (seg.speed) out.push(`${seg.speed}×`);
   if (seg.hold) out.push('hold');
-  if (seg.transition) out.push(seg.transition.type);
+  if (seg.transition && seg.transition.type !== 'join') out.push(seg.transition.type); // a build plays that as a cut
   if (seg.j_cut) out.push('J-cut');
   if (seg.l_cut) out.push('L-cut');
   if (seg.video?.grade) out.push('grade');

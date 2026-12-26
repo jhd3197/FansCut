@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 from ..config import PathMapping
@@ -25,3 +26,8 @@ def map_path(path: str, mappings: Iterable[PathMapping]) -> str:
         return path
     rest = norm[len(_norm(best.remote).rstrip("/")) :]
     return best.local.rstrip("/\\") + rest
+
+
+def tail(path: str) -> str:
+    """A file by its folder and name: what stays the same between two computers."""
+    return "/".join(re.split(r"[\\/]+", path)[-2:]).lower()

@@ -29,6 +29,7 @@ from typing import Any
 
 from marcarr.common.db import Database, dumps
 
+from .. import procs
 from ..config import Config
 from ..models import Movie, Series
 from ..render import ffmpeg
@@ -284,8 +285,7 @@ class LibraryChecker:
             cmd = [self.cfg.ffmpeg.binary, "-v", "error", "-sseof", "-30", "-i", path,
                    "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"]
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                                      timeout=600, check=False)
+                proc = procs.run(cmd, timeout=600, text=True, errors="replace")
             except (OSError, subprocess.TimeoutExpired) as exc:
                 return [f"decode failed: {exc.__class__.__name__}"]
             lines = [x.strip() for x in proc.stderr.splitlines() if x.strip()]

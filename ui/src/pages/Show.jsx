@@ -178,6 +178,7 @@ export function ShowPage() {
             <button type="button" className="btn" onClick={detectAll} disabled={busy || !onDisk}
               title="Fingerprint the audio of every season to find openings, endings and recaps">Detect openings and endings</button>
             <button type="button" className="btn" onClick={() => setDialog('recipe')}>Cut file</button>
+            {onDisk > 1 && <Link className="btn" to={`${showTo}/join`}>Join into one movie</Link>}
           </div>
         </div>
       </div>

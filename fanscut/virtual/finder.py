@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
-CHECK_VERSION = 1  # raise when the checks change: every set is looked at again
+CHECK_VERSION = 4  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
 
@@ -83,15 +83,21 @@ class Set:
         return [self.owned[i] for i in sorted(self.owned)]
 
 
-def find(movies: list[Movie]) -> list[Set]:
-    """Every series with at least two films on disk, each group of films once."""
-    here = [m for m in movies if m.file]
+def by_tmdb(movies: list[Movie]) -> dict[int, Movie]:
+    """The films on disk by their TMDB id: of two copies the one that can be joined."""
     by_id: dict[int, Movie] = {}
+    here = [m for m in movies if m.file]
     for m in sorted(here, key=lambda m: (not (m.file or "").lower().endswith(".mkv"),
                                          browse._copy_rank(m))):
         tmdb = tmdb_of(m)
         if tmdb:
             by_id.setdefault(tmdb, m)
+    return by_id
+
+
+def find(movies: list[Movie]) -> list[Set]:
+    """Every series with at least two films on disk, each group of films once."""
+    by_id = by_tmdb(movies)
     found: list[Set] = []
     for s in known_series():
         owned = {i: by_id[t] for i, (t, _, _) in enumerate(s.films) if t in by_id}
@@ -161,6 +167,7 @@ class SetFinder:
                 "id": f.series.id, "name": f.series.name, "films": films,
                 "state": result.get("state", "unchecked"),
                 **{k: result.get(k, []) for k in ("problems", "warnings", "notes", "fits")},
+                "copies": result.get("copies"),
                 "duration": result.get("duration"),
                 "intermission": result.get("intermission", True),
                 "joined": next(({"id": v["id"], "title": v["title"],
@@ -182,7 +189,8 @@ class SetFinder:
         movies = self._movies()
         # the likely ones first, so there is something to join within seconds
         sets = sorted(find(movies), key=lambda f: sum(
-            not str(m.file).lower().endswith(".mkv") for m in f.movies) / len(f.movies))
+            not str(m.file).lower().endswith((".mkv", ".mp4", ".m4v"))
+            for m in f.movies) / len(f.movies))
         known_sets = {r["id"]: r for r in self.core.db.query("SELECT * FROM virtual_sets")}
         ready = 0
         for i, f in enumerate(sets):
@@ -211,9 +219,10 @@ class SetFinder:
                 "ready": ready}
 
     def _make_way(self, ctx: JobContext, at: float) -> None:
-        """Wait while a movie is being joined: both read whole films, often from one disk."""
+        """Wait while a movie is being joined: both read whole films, often from one disk.
+        Not for one that needs copies: that takes long, and most of it is not reading."""
         while any(j["kind"] == "virtual_prepare" and j["status"] == "running"
-                  for j in self.core.jobs.list(limit=50)):
+                  and not j["payload"].get("copies") for j in self.core.jobs.list(limit=50)):
             ctx.progress(at, "Paused while a movie is getting ready")
             ctx.check()
             time.sleep(1)
@@ -231,28 +240,30 @@ class SetFinder:
 
     def _check(self, movies: list[Movie], library: list[Movie],
                alive: Callable[[], None]) -> dict[str, Any]:
-        """Do they fit, and if not: which ones would without the odd ones out?"""
-        def pick(films: list[Movie], card: bool) -> Any:
-            return self.core.virtual.pick([(m.title, m, "") for m in films], card, alive, library)
-        card, picked = True, pick(movies, True)
-        if picked.report.problems and all(p["film"] is None for p in picked.report.problems):
-            plain = pick(movies, False)  # only the intermission is in the way
-            if not plain.report.problems:
-                card, picked = False, plain
-        out = {"problems": picked.report.problems, "warnings": picked.report.warnings,
-               "notes": picked.report.notes, "intermission": card, "fits": []}
-        if not picked.report.problems:
-            total = sum(self.core.virtual.length(p) or 0 for p in picked.paths)
-            return {**out, "state": "ready", "duration": total}
-        left = list(range(len(movies)))
-        why = out["problems"] = []  # of every round: the next one finds what the last one hid
-        while picked.report.problems:
-            why += [{**p, "film": None if p["film"] is None else left[p["film"]]}
-                    for p in picked.report.problems]
-            odd = {p["film"] for p in picked.report.problems if p["film"] is not None}
-            left = [n for i, n in enumerate(left) if i not in odd]
-            if not odd or len(left) < 2:
-                return {**out, "state": "blocked"}
-            picked = pick([movies[n] for n in left], card)
+        """Do they fit, and if not: which ones would without the odd ones out, and how much
+        room do copies take that make all of them fit?"""
+        virtual = self.core.virtual
+        films = [(m.title, m, "") for m in movies]
+        card, picked = True, virtual.pick(films, True, alive, library)
+        rest, left, why = virtual.sift(films, card, picked, alive, library)
+        if any(p["film"] is None for p in why):  # the intermission is in the way too
+            plain = virtual.pick(films, False, alive, library)
+            found = virtual.sift(films, False, plain, alive, library)
+            if len(found[1]) >= len(left):
+                card, picked, (rest, left, why) = False, plain, found
+        out = {"problems": why, "warnings": picked.report.warnings,
+               "notes": picked.report.notes, "intermission": card, "fits": [], "copies": None}
+        if not why:
+            return {**out, "state": "ready", "duration": self._long(picked.paths)}
+        fixes = [] if any(p["film"] is None for p in why) else virtual.fixes(picked, left)
+        if len(fixes) == len(movies) - len(left) and all(f["size"] for f in fixes):
+            out["copies"] = {"films": [movies[f["film"]].key for f in fixes],
+                             "size": sum(f["size"] for f in fixes),
+                             "duration": self._long(picked.paths)}
+        if rest.report.problems:
+            return {**out, "state": "blocked"}
         return {**out, "state": "some", "fits": [movies[n].key for n in left],
-                "duration": sum(self.core.virtual.length(p) or 0 for p in picked.paths)}
+                "duration": self._long(rest.paths)}
+
+    def _long(self, paths: list[str]) -> float:
+        return sum(self.core.virtual.length(p) or 0 for p in paths)

@@ -42,7 +42,9 @@ def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
                     log_level="info", timeout_graceful_shutdown=5,
                     proxy_headers=True, forwarded_allow_ips=proxies)
         return 0
-    uvicorn.run(create_app(cfg, args.config), host=host, port=port, log_level="info",
+    app = create_app(cfg, args.config)
+    app.state.core.in_plex.drive.listening = (host, port)
+    uvicorn.run(app, host=host, port=port, log_level="info",
                 timeout_graceful_shutdown=5, proxy_headers=True, forwarded_allow_ips=proxies)
     return 0
 

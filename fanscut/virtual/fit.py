@@ -7,20 +7,23 @@ Two things in the joined file's own bytes can say something else than the film d
   they are; every decoder cuts them, as it already does for the 8 spare lines of 1080p.
 - track numbers. Spanish audio on track 2 plays as track 3 where the others have it there,
   and a film without Spanish audio plays its own language on that track.
+
+A film whose sound is in another format plays a track made from it, out of a file beside it.
 """
 
 from __future__ import annotations
 
 import re
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
+from .. import procs
 from .mkv import (
     AVC,
     BLOCK,
     BLOCK_GROUP,
     CLUSTER,
+    GAP_MS,
     HEVC,
     SIMPLE_BLOCK,
     VIDEO,
@@ -30,6 +33,7 @@ from .mkv import (
     MkvError,
     Part,
     Reader,
+    Sound,
     Track,
     children,
     elem,
@@ -43,6 +47,14 @@ SAMPLES = 48  # moments looked at for black bars: scenes in another shape must n
 Trim = tuple[int, int, int, int]  # pixels hidden on the left, right, top and bottom
 
 
+@dataclass(frozen=True)
+class Made:
+    """A track to be made for a film from one of its own."""
+
+    source: int  # its own track number
+    track: Track  # what to make, as the film that has it describes it, under the new number
+
+
 @dataclass
 class Fit:
     """How a film is changed on the way out. Empty = not at all."""
@@ -50,6 +62,7 @@ class Fit:
     trim: Trim | None = None
     moves: dict[int, int] = field(default_factory=dict)  # its track number -> the joined one's
     echoes: dict[int, int] = field(default_factory=dict)  # a track it lacks -> its own to play
+    made: dict[int, Made] = field(default_factory=dict)  # a track it lacks -> how to make it
 
     @property
     def scan(self) -> set[int]:
@@ -174,6 +187,20 @@ def _trim_sps(codec: str, nal: bytes, trim: Trim) -> bytes:
     return nal[:lead] + _escaped(int(s, 2).to_bytes(len(s) // 8, "big"))
 
 
+def hidden(t: Track) -> Trim | None:
+    """What an H.264 film's own header already hides of the picture as it is stored: whole
+    blocks of 16 pixels. None = it can't be read."""
+    if t.codec != AVC:
+        return None
+    try:
+        b = _Bits(_plain(t.private[9:8 + num(t.private[6:8])]))
+        across, down = _to_window_avc(b)
+        left, right, top, bottom = [b.ue() for _ in range(4)] if b.u(1) else [0] * 4
+    except (IndexError, MkvError):
+        return None
+    return left * across, right * across, top * down, bottom * down
+
+
 def trim_private(codec: str, private: bytes, trim: Trim) -> bytes:
     """The film's video header (avcC or hvcC), saying to show less of the picture."""
     out = bytearray()
@@ -204,6 +231,64 @@ def trim_private(codec: str, private: bytes, trim: Trim) -> bytes:
     return bytes(out) + private[p:]
 
 
+def _square_sps(nal: bytes) -> bytes:
+    """An H.264 SPS that says "1:1" where it said nothing about the shape of its pixels."""
+    b = _Bits(_plain(nal[1:]))
+    _to_window_avc(b)
+    if b.u(1):
+        for _ in range(4):
+            b.ue()
+    start, square = b.p, "1" + f"{1:08b}"
+    if not b.u(1):  # says nothing about how to show it: now that, and no to the other eight
+        said = "1" + square + "0" * 8
+    elif not b.u(1):
+        said = "1" + square
+    else:
+        shape = b.u(8)
+        sides = (b.u(16), b.u(16)) if shape == 255 else (1, 1)
+        if shape and (shape != 255 or (all(sides) and sides[0] != sides[1])):
+            return nal
+        said = "1" + square
+    s = b.s[:start] + said + b.s[b.p:].rstrip("0")
+    s += "0" * (-len(s) % 8)
+    return nal[:1] + _escaped(int(s, 2).to_bytes(len(s) // 8, "big"))
+
+
+def _square(t: Track) -> Track:
+    private = t.private
+    try:
+        out, p = bytearray(private[:6]), 6
+        for _ in range(private[5] & 31):
+            n = num(private[p:p + 2])
+            nal = _square_sps(private[p + 2:p + 2 + n])
+            out += len(nal).to_bytes(2, "big") + nal
+            p += 2 + n
+    except (IndexError, MkvError):  # it plays as it is, as before
+        return t
+    new = bytes(out) + private[p:]
+    return t if new == private else replace(t, private=new, raw=master(0xAE, b"".join(
+        master(i, new) if i == 0x63A2 else whole
+        for i, _, whole in children(next(d for _, d, _ in children(t.raw))))))
+
+
+def alike(parts: list[Part]) -> list[Part]:
+    """Parts that say "square pixels" in the same words, when their video headers differ.
+
+    Players take "1:1" and nothing at all for the same shape. A decoder does not: it starts
+    anew where one follows the other, and Plex's conversion on a graphics card ends there."""
+    if len({p.head.video.private for p in parts}) < 2:
+        return parts
+    out = []
+    for p in parts:
+        old = p.head.video
+        new = _square(old) if old.codec == AVC else old
+        if new is not old:
+            p = replace(p, trimmed=True, head=replace(p.head, tracks=[
+                new if t is old else t for t in p.head.tracks]))
+        out.append(p)
+    return out
+
+
 # -- the track list ----------------------------------------------------------------------------
 def _trimmed(t: Track, trim: Trim) -> Track:
     private = trim_private(t.codec, t.private, trim)
@@ -226,10 +311,20 @@ def _trimmed(t: Track, trim: Trim) -> Track:
     return replace(t, private=private, raw=master(0xAE, raw))
 
 
-def _renumbered(t: Track, number: int) -> Track:
+def renumbered(t: Track, number: int) -> Track:
     raw = b"".join(uint(i, number) if i == 0xD7 else whole for i, _, whole in children(
         next(d for _, d, _ in children(t.raw))))
     return replace(t, number=number, raw=master(0xAE, raw))
+
+
+def described(like: Track, number: int, lang: str) -> Track:
+    """A track to be made like this one: without its name and delay, which are about how
+    that one was made."""
+    raw = b"".join(whole for i, _, whole in children(
+        next(d for _, d, _ in children(renumbered(like, number).raw)))
+        if i not in (0x536E, 0x22B59C, 0x22B59D, 0x56AA))
+    return replace(like, number=number, language=lang, raw=master(
+        0xAE, raw + master(0x22B59C, lang.encode())))
 
 
 def fitted(head: Head, fit: Fit) -> Head:
@@ -239,17 +334,20 @@ def fitted(head: Head, fit: Fit) -> Head:
         if t.kind == VIDEO and fit.trim and t is head.video:
             t = _trimmed(t, fit.trim)
         if t.number in fit.moves:
-            t = _renumbered(t, fit.moves[t.number])
+            t = renumbered(t, fit.moves[t.number])
         tracks.append(t)
-    return replace(head, tracks=tracks)
+    return replace(head, tracks=[*tracks, *(m.track for m in fit.made.values())])
 
 
 def part(head: Head, index: Index, fit: Fit, blocks: dict[int, Blocks],
-         stop: float | None = None, chapter: str = "") -> Part:
-    """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`."""
+         stop: float | None = None, chapter: str = "", start: int = 0, gap: int = GAP_MS,
+         mark: int = 0, sounds: dict[int, Sound] | None = None) -> Part:
+    """A film as it goes into the joined file. `blocks`: of the tracks in `fit.scan`,
+    `sounds`: of those in `fit.made`."""
     return Part(fitted(head, fit), index, stop, chapter, fit.trim is not None,
                 {new: blocks[old].places for old, new in fit.moves.items()},
-                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()})
+                {new: (own, blocks[own].sizes) for new, own in fit.echoes.items()}, start, gap,
+                mark, sounds or {})
 
 
 # -- black bars ---------------------------------------------------------------------------------
@@ -283,11 +381,11 @@ def _keyframe(r: Reader, head: Head, cue: tuple[int, int, int, int | None], code
 def _lit(ffmpeg: str, before: list[str], source: str, data: bytes | None = None
          ) -> list[tuple[int, int, int, int]]:
     """What isn't black in each frame ffmpeg reads: (left, right, top, bottom)."""
-    r = subprocess.run(
+    r = procs.run(
         [ffmpeg, *([] if data else ["-nostdin"]), "-hide_banner", *before, "-i", source,
          "-map", "0:v:0", "-fps_mode", "passthrough",
          "-vf", "cropdetect=limit=0.094:round=2:skip=0:reset=1", "-f", "null", "-"],
-        input=data, capture_output=True, timeout=180, check=False)
+        timeout=180, input=data)
     return [(int(m[1]), int(m[2]), int(m[3]), int(m[4])) for m in re.finditer(
         r"x1:(-?\d+) x2:(-?\d+) y1:(-?\d+) y2:(-?\d+)", r.stderr.decode(errors="replace"))]
 
@@ -315,11 +413,21 @@ def picture_area(ffmpeg: str, head: Head) -> tuple[int, int, int, int] | None:
             seen = _lit(ffmpeg, ["-f", "h264" if video.codec == AVC else "hevc"], "-",
                         b"".join(bytes(sets) + f for f in frames))
     if len(seen) < min(len(cues), SAMPLES) / 2 or not seen:
-        with ThreadPoolExecutor(4) as ex:
-            seen = [b for bs in ex.map(lambda i: _lit(ffmpeg, [
-                "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
-                f"{head.duration / 1000 * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], head.path),
-                range(SAMPLES)) for b in bs]
+        return lit_area(ffmpeg, head.path, head.duration / 1000)
+    return _around(seen)
+
+
+def lit_area(ffmpeg: str, path: str, seconds: float) -> tuple[int, int, int, int] | None:
+    """The same for a file of any kind: ffmpeg opens it for every moment."""
+    with ThreadPoolExecutor(4) as ex:
+        return _around([b for bs in ex.map(lambda i: _lit(ffmpeg, [
+            "-skip_frame", "nokey", "-noaccurate_seek", "-ss",
+            f"{seconds * (i + 0.5) / SAMPLES:.2f}", "-t", "1"], path), range(SAMPLES))
+            for b in bs])
+
+
+def _around(seen: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int] | None:
+    """The (x, y, width, height) that holds all of these."""
     seen = [b for b in seen if b[1] > b[0] and b[3] > b[2]]  # an all-black frame says nothing
     if not seen:
         return None

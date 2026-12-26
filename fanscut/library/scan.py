@@ -75,6 +75,16 @@ _TEMP = re.compile(r"(^muxing|\.tmp\b|\.part\b|\.partial\b)", re.IGNORECASE)
 _TMDB_TAG = re.compile(r"\{tmdb[=-](\d+)\}", re.IGNORECASE)
 
 
+_SAMPLE = re.compile(r"(^|[\W_])samples?$", re.IGNORECASE)
+
+
+def _is_sample(p: Path, folder: Path) -> bool:
+    """Half a minute that came with a download, and not the film. (A film can be called
+    "The Sample": then its folder is too.)"""
+    return not _SAMPLE.search(clean_title(folder.name)[0]) and any(
+        _SAMPLE.search(n) for n in (p.stem, *(d.name for d in p.relative_to(folder).parents)))
+
+
 def list_movies_folder(root: Path) -> list[Movie]:
     """One subfolder per movie; '{tmdb-27205}' or '{tmdbid=...}' in the name sets the id."""
     if not root.is_dir():
@@ -82,7 +92,8 @@ def list_movies_folder(root: Path) -> list[Movie]:
     out = []
     for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         # a half-finished mux ("muxing.tmp.mkv") never wins over a finished file
-        vids = sorted(_videos(d), key=lambda p: bool(_TEMP.search(p.name)))
+        vids = sorted((p for p in _videos(d) if not _is_sample(p, d)),
+                      key=lambda p: bool(_TEMP.search(p.name)))
         if not vids:
             continue
         tmdb = _TMDB_TAG.search(d.name)
