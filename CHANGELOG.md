@@ -25,6 +25,9 @@ showed at a join; a film could even start a few seconds early for it.
 
 Where a scene ends on black, **Sync** no longer moves the cut two frames too early.
 
+A virtual movie whose first film starts partway in always has a time for its first picture.
+In some files it had none, and ffmpeg warned about it when it copied the movie.
+
 While FansCut makes the copies a virtual movie needs, its tile says **Getting ready**. It
 said the films don't fit together, in red, as if **Add to Plex** had failed. One that could
 not be made says so, instead of getting ready forever.
