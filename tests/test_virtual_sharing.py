@@ -280,6 +280,19 @@ def test_the_cuts_that_come_with_fanscut_are_good():
     assert same_show([show], known["thaw"]["cut"]["series"]) is show
 
 
+def test_the_show_of_a_ready_made_cut_is_known_in_a_plain_folder():
+    """A folder has no TVDB ids, and the cut has a name of its own."""
+    about = readymade.known()["thaw"]["cut"]["series"]
+    title, year = readymade.SHOWS[about["tvdb_id"]]
+    folder = Series(key="folder:1", source="folder", title=title.replace(": ", " - "), year=year)
+    later = Series(key="folder:2", source="folder", title=folder.title, year=year + 19)
+    assert same_show([later, folder], about) is None
+    assert same_show([later, folder], readymade.show(about)) is folder
+    assert same_show([later], readymade.show(about)) is None  # another show of that name
+    other = {"title": "Harbor Lights", "year": 2001}
+    assert readymade.show(other) == other
+
+
 def test_a_movie_made_before_a_ready_made_cut_was_renamed_still_belongs_to_it():
     def of(doc: dict) -> list[str]:
         return [rid for rid, show in (("thaw", "plex:9"), ("stag", ""), ("hike", ""))
@@ -319,3 +332,12 @@ def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch)
         [row] = b.get("/api/virtual/ready").json()["ready"]
         assert (row["id"], row["joined"]["id"]) == ("lamp", r.json()["id"])
         assert b.post("/api/virtual/from-cut", json={"ready": "nope"}).status_code == 404
+        # a cut that only says which show it is by id, for a folder without ids
+        cuts.clear()
+        cuts["lamp"] = cut("Lamp", 1, 2) | {"series": {"title": "Lamp", "tvdb_id": 7}}
+        assert b.get("/api/virtual/ready").json()["ready"] == []
+        monkeypatch.setitem(readymade.SHOWS, 7, ("Harbor Lights", None))
+        [row] = b.get("/api/virtual/ready").json()["ready"]
+        assert (row["title"], row["of"], row["have"]) == ("Lamp", ["Harbor Lights"], 2)
+        r = b.post("/api/virtual/from-cut", json={"ready": "lamp"})
+        assert r.status_code == 201 and r.json()["missing"] == [], r.text

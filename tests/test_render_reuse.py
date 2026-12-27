@@ -1,6 +1,9 @@
 """Which pieces of a changed cut come from the film that is there (render/reuse.py)."""
 
-from fanscut.render import reuse
+import shutil
+
+from fanscut.config import FFmpegCfg
+from fanscut.render import ffmpeg, reuse, run
 from fanscut.render.effects import frame_ends
 
 
@@ -58,3 +61,48 @@ def test_a_film_that_changed_is_not_used(tmp_path):
     path.unlink()
     assert reuse.recall(str(path), kept, "ffmpeg 7") is None
     assert reuse.remember(str(path), 24.0, [old("ab")], "ffmpeg 7") == ""
+
+
+def test_the_pieces_go_even_when_windows_holds_one_for_a_moment(tmp_path, monkeypatch):
+    folder = tmp_path / ".film.pieces"
+    folder.mkdir()
+    (folder / "0000.mp4").write_bytes(b"x")
+    really, tries, waits = shutil.rmtree, [], []
+
+    def held(path, ignore_errors=False):
+        tries.append(path)
+        if len(tries) > 2:
+            really(path, ignore_errors=ignore_errors)
+
+    monkeypatch.setattr(run.shutil, "rmtree", held)
+    monkeypatch.setattr(run.time, "sleep", waits.append)
+    run._clear(str(folder))
+    assert not folder.exists() and len(tries) == 3 and waits[0] == 0
+    run._clear(str(folder))  # nothing there: no waiting
+    assert waits[3:] == [0]
+
+
+def test_a_slow_answer_from_ffmpeg_does_not_make_a_film_all_over(tmp_path, monkeypatch):
+    from fanscut.core import Core
+
+    def slow(cmd, timeout=300):  # it says its version after 40 seconds
+        if timeout < 40:
+            raise ffmpeg.FFmpegError("timed out")
+        return b"ffmpeg version 7\nbuilt with"
+
+    monkeypatch.setattr(ffmpeg, "run_capture", slow)
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"film")
+    kept = reuse.remember(str(film), 24.0, [reuse.Old(["a"], [24], 0)], "ffmpeg version 7")
+
+    class Here:
+        class cfg:  # noqa: N801
+            ffmpeg = FFmpegCfg()
+
+        class renders:  # noqa: N801
+            pieces = staticmethod(lambda _path: kept)
+
+        _encoder = Core._encoder
+
+    found = Core._film_there(Here(), film)
+    assert found and found.pieces == [reuse.Old(["a"], [24], 0)]

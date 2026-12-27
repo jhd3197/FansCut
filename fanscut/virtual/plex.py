@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
+import math
 import re
 import socket
+import sys
+import threading
 import time
 from base64 import b64encode
 from pathlib import Path
@@ -23,6 +26,8 @@ from marcarr.common.errors import AppError, ClientError
 from ..categories.shelves import send_poster
 from ..library.paths import tail
 from .drive import WINDOWS, Drive
+from .service import KIND as PREPARE
+from .service import POINTS
 
 if TYPE_CHECKING:
     from marcarr.common.jobs import JobContext
@@ -31,6 +36,7 @@ if TYPE_CHECKING:
 
 KIND = "virtual_plex"
 ITEM = "virtual"  # its kind in the plex_items table
+ORDER = ("running", "queued", "failed", "done")  # of the jobs, in asked()
 LIBRARY = "FansCut movies"
 # (agent, scanner, language) of an "Other Videos" library, newest first: Plex renamed them
 # over the years and refuses the names it no longer has
@@ -99,6 +105,7 @@ class InPlex:
         self.core = core
         self.drive = Drive(core)
         self._here: tuple[str, bool] = ("", False)
+        self._adding = threading.Lock()
 
     # -- what the page shows ----------------------------------------------------------
     @property
@@ -122,8 +129,11 @@ class InPlex:
         saved = self.drive.saved()
         here = self.set_up() and self.here()
         missing = self.drive.missing() if here else []
+        shut_out = here and self.drive.shut_out()
         return {"set_up": self.set_up(), "here": here, "windows": WINDOWS, "missing": missing,
-                "ready": self.set_up() and not missing and bool(here or saved["folder"]),
+                "shut_out": shut_out,
+                "ready": self.set_up() and not missing and not shut_out
+                and bool(here or saved["folder"]),
                 "drive": {"on": bool(saved["on"]), "at": saved["at"],
                           "running": self.drive.running()},
                 "folder": saved["folder"]}
@@ -143,6 +153,27 @@ class InPlex:
                 "job": {k: job[k] for k in ("id", "status", "progress", "message")}
                 if job else None}
 
+    def asked(self) -> list[dict[str, Any]]:
+        """The movies that Plex was to get, the one FansCut is at first, and how that went.
+        While one waits for being prepared, that is how far it is."""
+        newest: dict[str, dict[str, Any]] = {}
+        for j in self.core.jobs.list(limit=200):
+            if j["kind"] == KIND:
+                newest.setdefault(str(j["payload"].get("virtual_id")), j)
+        titles = {r["id"]: r["title"] for r in self.core.db.query("SELECT id, title FROM virtuals")}
+        out = []
+        for vid, job in reversed(newest.items()):
+            if vid not in titles or job["status"] not in ORDER:
+                continue
+            if job["status"] == "failed" and self._item(vid):
+                continue  # Plex has it, only not the newest version: its page says so
+            if job["status"] == "queued":
+                before = [self.core.virtual._job(vid, kind) for kind in (PREPARE, POINTS)]
+                job = next((j for j in before if j and j["status"] == "running"), job)
+            out.append({"id": vid, "title": titles[vid],
+                        **{k: job[k] for k in ("status", "progress", "message")}})
+        return sorted(out, key=lambda m: ORDER.index(m["status"]))
+
     def _version(self, row: dict[str, Any]) -> str:
         """Changes when Plex has something new to show: other films, another cover."""
         cover = self.core.virtual._cover_name(row["title"], row["doc"])
@@ -152,6 +183,33 @@ class InPlex:
     def submit(self, vid: str, folder: str = "") -> dict[str, Any]:
         """Queue it. It waits its turn after the job that prepares the movie."""
         row = self.core.virtual._row(vid)
+        self._check(folder)
+        if not self.core.virtual.coming(vid):
+            self.core.virtual.mend(vid)  # a ready-made one that still needs copies
+        return self.core.worker.submit(KIND, f"Add {row['title']} to Plex", {"virtual_id": vid},
+                                       lane="heavy" if self.core.virtual.copying(vid) else None)
+
+    def submit_ready(self, folder: str = "") -> dict[str, Any]:
+        """Make every ready-made movie that the library has all of, and queue each for Plex.
+        One that needs no copies goes first: converting the others can take hours."""
+        self._check(folder)
+        added, failed = [], []
+        with self._adding:  # pressed twice: the second time they are made already
+            todo = [r for r in self.core.virtual.ready_made()
+                    if not r["joined"] and r["have"] == r["count"]]
+            for r in sorted(todo, key=lambda r: (r["copies"] or {"size": 0})["size"]
+                            if r["checked"] else math.inf):
+                try:
+                    vid = self.core.virtual.create_from_cut(None, ready=r["id"])["id"]
+                    self.submit(vid)
+                except AppError as exc:  # the others can still be added
+                    failed.append({"title": r["title"], "why": str(exc)})
+                else:
+                    added.append({"id": vid, "title": r["title"]})
+        return {"added": added, "failed": failed}
+
+    def _check(self, folder: str) -> None:
+        """Keeps the folder of a drive elsewhere, and says what Add to Plex still needs."""
         if folder.strip():
             self.drive.save(folder=folder.strip())
         now = self.status()
@@ -160,12 +218,11 @@ class InPlex:
         if now["missing"]:
             names = " and ".join(m["name"] for m in now["missing"])
             raise AppError(f"Install {names} first")
+        if now["shut_out"]:
+            raise AppError("Plex has a user of its own, who can't open the drive yet: add the "
+                           "line user_allow_other to /etc/fuse.conf")
         if not now["ready"]:
             raise AppError("Say which folder the drive is on the computer that runs Plex")
-        if not self.core.virtual.coming(vid):
-            self.core.virtual.mend(vid)  # a ready-made one that still needs copies
-        return self.core.worker.submit(KIND, f"Add {row['title']} to Plex", {"virtual_id": vid},
-                                       lane="heavy" if self.core.virtual.copying(vid) else None)
 
     def changed(self, vid: str) -> None:
         """After a movie was prepared again: Plex should see the new version."""
@@ -357,8 +414,12 @@ class InPlex:
         if WINDOWS:
             return (f"Plex can't open {root}. A drive is only there for the Windows user who "
                     "started it: run FansCut and Plex as the same user, neither as administrator")
-        return (f"Plex can't open {root}. Plex has a user of its own: add the line "
-                "user_allow_other to /etc/fuse.conf, turn the drive off here and try again")
+        if sys.platform == "darwin":
+            return (f"Plex can't open {root}. It may need Full Disk Access: turn that on for Plex "
+                    "Media Server under Privacy & Security in System Settings, and try again")
+        return (f"Plex can't open {root}. Plex has a user of its own: check that /etc/fuse.conf "
+                "has the line user_allow_other, turn the drive off here and try again. If Plex "
+                "runs in a container, that needs the folder too")
 
     def _cover(self, vid: str, item: str) -> None:
         picture = self.core.virtual.cover(vid)

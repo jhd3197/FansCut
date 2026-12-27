@@ -1039,7 +1039,12 @@ class Core:
     def _film_there(self, out: Path) -> reuse.Film | None:
         """The film from an earlier build of this part, to copy unchanged pieces from."""
         kept = self.renders.pieces(str(out))
-        return reuse.recall(str(out), kept, ffmpeg.version(self.cfg.ffmpeg) or "") if kept else None
+        return reuse.recall(str(out), kept, self._encoder()) if kept else None
+
+    def _encoder(self) -> str:
+        """The ffmpeg that makes the films. A busy PC can be slow to say: without an answer
+        a long cut would be encoded all over, so this waits longer than Health does."""
+        return ffmpeg.version(self.cfg.ffmpeg, timeout=120) or ""
 
     def _timeline_part_path(self, show: str, doc: dict[str, Any], pi: int,
                             part_title: str) -> Path:
@@ -1161,13 +1166,14 @@ class Core:
                     copied += rp.copied_seconds
                     stats.append({"runtime": round(cut.final_runtime, 1), "mode": rp.mode,
                                   "quality": quality, "copied": round(rp.copied_seconds, 1),
+                                  "gpu": self.cfg.ffmpeg.nvenc,
                                   "seconds": round(time.monotonic() - t0, 1),
                                   "height": self._out_height(cut)})
                     self.renders.drop_path(str(out), except_hash=h)
                     self.renders.add(h, key, f"{doc['title']} · part {pi + 1}", str(out),
                                      rp.mode, bool(keep), job_id=ctx.job_id,
                                      pieces=reuse.remember(str(out), rp.fps, rp.made,
-                                                           ffmpeg.version(self.cfg.ffmpeg) or ""))
+                                                           self._encoder()))
                     outputs.append(str(out))
                 ctx.phase(4, 5, "Subtitles and poster", f"part {pi + 1} of {n_parts}")
                 subs_written, subs_warn = subs.write_sidecars(
@@ -1439,15 +1445,18 @@ class Core:
                 continue
         return max(heights, default=0)
 
-    def _measured_speed(self, mode: str, res: str, fast: bool = False) -> float | None:
-        """Speed of the last builds on this machine with this mode, quality and source size:
-        output seconds over wall seconds, summed, so long builds count more than tiny ones."""
+    def _measured_speed(self, mode: str, res: str, fast: bool = False,
+                        gpu: bool = False) -> float | None:
+        """Speed of the last builds on this machine with this mode, quality, source size and
+        encoder: output seconds over wall seconds, summed, so long builds count more than tiny
+        ones. Builds from before FansCut noted the encoder are left out."""
         made = took = 0.0
         for r in self.db.query("SELECT result FROM jobs WHERE kind = 'timeline_render' AND"
                                " status = 'done' ORDER BY updated_at DESC LIMIT 30"):
             for st in (json.loads(r["result"]).get("stats") or []):
                 if (st.get("mode") == mode and st.get("seconds", 0) > 0
                         and not st.get("copied")  # says little about how fast it encodes
+                        and (mode == "copy" or st.get("gpu") == gpu)
                         and (st.get("quality") == "fast") == fast
                         and self._res_class(int(st.get("height") or 0)) == res):
                     made += float(st["runtime"])
@@ -1458,7 +1467,9 @@ class Core:
 
     def timeline_estimate(self, tid: str, variant: str | None = None) -> dict[str, Any]:
         """CutDetail's "Build on this PC" and Build's Best / Fast choice: how long, how big,
-        and why. `fast` is None when it would make the same thing as `best`."""
+        and why. `fast` is None when it would make the same thing as `best`. `card` says how
+        long both would take on this PC's graphics card, when it works and isn't used; `gpu`
+        is True when there is nothing to turn on."""
         dry = self.timeline_dry_run(tid, "auto", variant, reusing=True)
         live = [p for p in dry["parts"] if not p.get("skipped")]
         files = {s["file"] for p in live for s in p["segments"] if s.get("file")}
@@ -1485,11 +1496,13 @@ class Core:
             except OSError:
                 continue
 
-        def option(fast: bool, copied: list[float]) -> dict[str, Any]:
+        on_card = self.cfg.ffmpeg.nvenc
+
+        def option(fast: bool, copied: list[float], gpu: bool = on_card) -> dict[str, Any]:
             seconds, basis, size = 0.0, "measured", 0.0
             for p, there in zip(live, copied, strict=True):
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
-                speed = self._measured_speed(mode, res, fast)
+                speed = self._measured_speed(mode, res, fast, gpu)
                 if speed is None:
                     basis = "typical"
                     if mode == "copy":
@@ -1497,7 +1510,7 @@ class Core:
                     else:
                         kind = "fast" if fast and res == "4k" else "encode"
                         speed = self.TYPICAL_SPEED[(kind, res)]
-                        if self.cfg.ffmpeg.nvenc:
+                        if gpu:
                             speed *= self.GPU_FACTOR
                         elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
                             speed *= self.HEVC_FACTOR
@@ -1536,8 +1549,14 @@ class Core:
             quick = self.timeline_dry_run(tid, "auto", variant, quality="fast", reusing=True)
             fast = {**option(True, [p["copied"] for p in quick["parts"] if not p.get("skipped")]),
                     "name": "Fast · 1080p"}
+        card = None
+        if not on_card and (fast or any(p["mode"] != "copy" for p in live)) and ffmpeg.card_works(
+                self.cfg.ffmpeg, hdr or self.cfg.ffmpeg.video_codec == "hevc"):
+            none = [0.0] * len(live)  # what the processor made is not copied into it
+            card = {"best": option(False, none, True)["seconds"],
+                    "fast": option(True, none, True)["seconds"] if fast else None}
         return {**{k: best[k] for k in ("seconds", "label", "basis")}, "reasons": reasons,
-                "best": best, "fast": fast, "parts": len(live), "gpu": self.cfg.ffmpeg.nvenc,
+                "best": best, "fast": fast, "parts": len(live), "gpu": card is None, "card": card,
                 "runtime": dry["runtime"]}
 
     def set_timeline_options(self, tid: str, auto_rebuild: bool) -> dict[str, Any]:

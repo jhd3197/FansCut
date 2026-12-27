@@ -59,3 +59,12 @@
   border: 0; padding: 0; background: none; color: var(--sky-text, #4ec3f7);
   font: inherit; cursor: pointer; text-decoration: underline;
 }
+
+/* A new FansCut: where the films come from, and what it can make of them at once. */
+.disc-start { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.disc-start > h2, .disc-start > p { margin: 0; }
+.disc-start .row { gap: 10px; }
+.disc-ready { display: flex; flex-direction: column; gap: 14px; }
+.disc-ready > .disc-sec-head { padding-bottom: 0; }
+.disc-ready > p { margin: 0; }
+@media (max-width: 560px) { .disc-ready > .grid { grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); } }

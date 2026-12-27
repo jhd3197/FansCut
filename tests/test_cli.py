@@ -10,7 +10,8 @@ import urllib.request
 import pytest
 import uvicorn
 
-from fanscut import cli
+from fanscut import cli, config
+from fanscut.library import autodetect
 
 
 @pytest.fixture
@@ -49,6 +50,29 @@ def test_no_command_keeps_the_config_option(config_file, started):
     config_file.write_text(config_file.read_text() + "server:\n  port: 7001\n")
     assert cli.main(["--config", str(config_file)]) == 0
     assert started[0]["port"] == 7001
+
+
+def test_the_first_start_connects_the_apps_on_this_computer(config_file, started, monkeypatch):
+    looked = []
+    monkeypatch.setenv("FANSCUT_AUTODETECT", "1")
+    monkeypatch.setattr(autodetect, "detect", lambda: looked.append(1) or [
+        autodetect.Found("plex", "http://127.0.0.1:32400", "t-plex", "registry")])
+    args = ["--config", str(config_file), "serve"]
+    assert cli.main(args) == 0
+    plex = config.load(config_file).library.plex
+    assert (plex.url, plex.token) == ("http://127.0.0.1:32400", "t-plex")
+    assert cli.main(args) == 0 and len(looked) == 1  # connected now
+    # a library of folders is one too: Plex stays out of it until it is asked for
+    new = config.load(config_file)
+    new.library.plex.url = new.library.plex.token = ""
+    new.library.movies.path = "/films"
+    config.save(new, config_file)
+    assert cli.main(args) == 0 and len(looked) == 1
+    new.library.movies.path = ""
+    config.save(new, config_file)
+    monkeypatch.setenv("FANSCUT_AUTODETECT", "0")
+    assert cli.main(args) == 0 and len(looked) == 1
+    assert not config.load(config_file).library.plex.url
 
 
 def test_serve_takes_host_and_port(config_file, started):

@@ -216,13 +216,13 @@ def test_subtitles_come_with_a_borrowed_line(tmp_path):
 
 def test_subtitles_start_with_an_early_or_late_sound(tmp_path):
     a = src(tmp_path / "a.mkv", srt="1\n00:00:02,600 --> 00:00:04,000\nout\n")
-    b = src(tmp_path / "b.mkv", srt="1\n00:00:03,500 --> 00:00:05,000\nin\n")
+    b = src(tmp_path / "b.mkv", srt="1\n00:00:03,500 --> 00:00:05,800\nin\n")
     # b's sound starts 0.5 s before its picture, and a's stops there
     assert lines(tmp_path, seg(a, 0.0, 3.0), seg(b, 4.0, 6.0, j_cut=0.5)) == [
-        ("in", 2.5, 4.0)]
+        ("in", 2.5, 4.8)]
     # a's sound goes on for 0.5 s under b's picture
     assert lines(tmp_path, seg(a, 0.0, 3.0), seg(b, 4.0, 6.0, l_cut=0.5)) == [
-        ("out", 2.6, 3.5), ("in", 3.5, 4.0)]
+        ("out", 2.6, 3.5), ("in", 3.5, 4.8)]
 
 
 def test_a_line_that_runs_on_under_a_new_picture_stays_one_subtitle(tmp_path):
@@ -235,6 +235,18 @@ def test_a_line_that_runs_on_under_a_new_picture_stays_one_subtitle(tmp_path):
     # played twice, it is there twice
     assert lines(tmp_path, seg(a, 0.0, 4.0), seg(a, 0.0, 4.0)) == [
         ("one line", 1.0, 3.0), ("one line", 5.0, 7.0)]
+
+
+def test_the_end_of_a_line_whose_words_are_gone_is_left_out(tmp_path):
+    a = src(tmp_path / "a.mkv", srt="1\n00:00:01,000 --> 00:00:04,000\na long line\n\n"
+                                    "2\n00:00:05,000 --> 00:00:06,200\nshort\n")
+    # 0.8 s of the first line's 3 are left: it only stayed up after its words
+    assert lines(tmp_path, seg(a, 3.2, 4.8)) == []
+    # with more of it left some words can still be heard, as in the 0.8 s it starts with
+    assert lines(tmp_path, seg(a, 2.7, 4.8)) == [("a long line", 0.0, 1.3)]
+    assert lines(tmp_path, seg(a, 0.0, 1.8)) == [("a long line", 1.0, 1.8)]
+    # most of a short line is left
+    assert lines(tmp_path, seg(a, 5.4, 6.8)) == [("short", 0.0, 0.8)]
 
 
 def test_a_film_is_read_once_for_all_its_subtitles(tmp_path, monkeypatch):
