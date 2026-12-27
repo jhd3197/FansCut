@@ -6,6 +6,10 @@ A long cut that you change is built again much sooner. Only the parts that chang
 encoded; the others are copied out of the film from before, without losing quality. This
 works for films built from this version on.
 
+A blend between two films no longer fails with "can't convert negative int to unsigned".
+It did for some files, mostly ones that ffmpeg wrote with AAC sound, and then the whole
+joined movie could not be saved.
+
 ## 0.1.9
 
 **Build and add to Plex** on a cut's page does both in one step: the film goes into Plex
