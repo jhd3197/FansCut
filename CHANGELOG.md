@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+A sound that goes on over a cut no longer drops for a few thousandths of a second at the
+cut. Build a cut again to get it.
+
 A long cut that you change is built again much sooner. Only the parts that changed are
 encoded; the others are copied out of the film from before, without losing quality. This
 works for films built from this version on.
