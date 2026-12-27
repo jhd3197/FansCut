@@ -35,10 +35,12 @@ def _start_folder() -> None:
 def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
     import uvicorn
 
-    from .server import create_app, ensure_api_key
+    from .server import connect_local, create_app, ensure_api_key
 
     # first start: make the API key and save it, so webhooks keep working across restarts
-    ensure_api_key(cfg, Path(args.config) if args.config else config.default_path())
+    path = Path(args.config) if args.config else config.default_path()
+    connect_local(cfg, path)
+    ensure_api_key(cfg, path)
 
     host, port = args.host or cfg.server.host, args.port or cfg.server.port
     # X-Forwarded-For/-Proto are believed only from these (a reverse proxy in front)
