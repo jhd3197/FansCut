@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fanscut.config import FFmpegCfg, FingerprintCfg
+from fanscut.render import plan
 from fanscut.server import create_app
 from fanscut.timeline import anchors
 from tests.conftest import needs_ffmpeg
@@ -95,7 +96,7 @@ def _doc(author_anchors):
     }
 
 
-def test_movie_source_sync_and_render(movie_client, movie_library, cfg):
+def test_movie_source_sync_and_render(movie_client, movie_library, cfg, monkeypatch):
     # the author owns the extended edition; anchors come from it
     ff, fp = FFmpegCfg(), FingerprintCfg()
     author = {t: anchors.make_anchors(ff, str(movie_library["extended"]), t, fp)
@@ -142,6 +143,17 @@ def test_movie_source_sync_and_render(movie_client, movie_library, cfg):
     st = done["result"]["stats"][0]
     assert st["mode"] == "encode" and st["runtime"] > 0 and st["height"] == 240
     assert movie_client.get(f"/api/timelines/{tid}/estimate").json()["basis"] == "measured"
+
+    # what a fast build took says nothing about a best one, nor the other way round
+    speed = movie_client.core._measured_speed
+    assert speed("encode", "sd") and speed("encode", "sd", fast=True) is None
+    with monkeypatch.context() as m:
+        m.setattr(plan, "fast_differs", lambda _infos: True)
+        est = movie_client.get(f"/api/timelines/{tid}/estimate").json()
+        assert (est["best"]["basis"], est["fast"]["basis"]) == ("measured", "typical")
+        m.setattr(movie_client.core, "_res_class", lambda _height: "4k")
+        est = movie_client.get(f"/api/timelines/{tid}/estimate").json()
+        assert est["fast"]["seconds"] == pytest.approx(est["runtime"] / 0.45 + 10, abs=1)
 
     # nudge a cut point: the report shows it, a bad nudge is refused, a re-sync keeps it
     put = movie_client.put(f"/api/timelines/{tid}/cut-points",

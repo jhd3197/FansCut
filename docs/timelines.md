@@ -83,7 +83,8 @@ Segments take optional edit operations, all applied to your own footage:
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
 Plain parts keep the stream-copy path. HDR sources re-encode to HEVC 10-bit
-with BT.2020, PQ/HLG and their mastering metadata, and text subtitle tracks
+with BT.2020, PQ/HLG and their mastering metadata. Surround sound stays surround,
+in 5.1 (7.1 is mixed down to it), when any film of the cut has it. Text subtitle tracks
 follow the cut as Plex sidecars (forced tracks stay forced). With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.

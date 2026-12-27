@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Cuts that are encoded again keep their surround sound. It used to become stereo, and the
+bass channel was lost. Now it is 5.1 in AC-3, which TVs and receivers play as it is. Build
+a cut again to get it; stereo films stay stereo.
+
+Subtitles of a long cut are ready much sooner: each film is read once for all its
+languages, not once for each. A film that takes too long to read no longer fails a build
+that is otherwise done; the build says which film has no subtitles.
+
+The time a fast build of 4K films takes is no longer guessed three times too short.
+
 ## 0.1.8
 
 A cut you built goes into Plex with one button, **Add to Plex** on its page, in

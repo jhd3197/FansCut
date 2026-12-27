@@ -14,6 +14,8 @@ VobSub) can't be re-timed as text; they are reported, not dropped silently.
 from __future__ import annotations
 
 import re
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,7 @@ from ..config import FFmpegCfg
 from ..models import Segment
 
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
+SLOW_DISK = 5_000_000  # bytes a second a film is read at, at worst
 _TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{3})")
 
 
@@ -92,12 +95,25 @@ def sidecar_name(stem: str, key: tuple[str, bool, bool]) -> str:
     return f"{stem}.{lang}{'.sdh' if sdh else ''}{'.forced' if forced else ''}.srt"
 
 
-def extract(ff: FFmpegCfg, path: str, index: int) -> list[Cue]:
-    proc = procs.run([ff.binary, "-v", "error", "-i", path, "-map", f"0:{index}",
-                      "-f", "srt", "-"], timeout=600)
-    if proc.returncode != 0:
-        return []
-    return parse_srt(proc.stdout.decode("utf-8", "replace"))
+def extract(ff: FFmpegCfg, path: str, indexes: list[int]) -> dict[int, list[Cue]] | None:
+    """The cues of a film's text tracks; None if they can't be read.
+
+    Their lines are spread over the whole file, and reading all of a 4K film takes
+    minutes: once for all its tracks, not once for each.
+    """
+    with tempfile.TemporaryDirectory(prefix="fanscut-subs-") as tmp:
+        files = {i: Path(tmp) / f"{i}.srt" for i in indexes}
+        outputs = [x for i, f in files.items() for x in ("-map", f"0:{i}", "-f", "srt", str(f))]
+        try:
+            limit = max(600.0, Path(path).stat().st_size / SLOW_DISK)
+            proc = procs.run([ff.binary, "-v", "error", "-nostdin", "-i", path, *outputs],
+                             timeout=limit)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if proc.returncode != 0:
+            return None
+        return {i: parse_srt(f.read_text(encoding="utf-8", errors="replace"))
+                for i, f in files.items()}
 
 
 def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
@@ -116,7 +132,14 @@ def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
             else:
                 image.add(Path(f).name)
     keys = {k for per in tracks.values() for k in per}
-    cache: dict[tuple[str, int], list[Cue]] = {}
+    lines: dict[str, dict[int, list[Cue]]] = {}
+    warnings = []
+    for f, per in tracks.items():
+        found = extract(ff, f, sorted(per.values()))
+        if found is None:
+            warnings.append(f"the subtitles of {Path(f).name} could not be read; "
+                            "its scenes have none")
+        lines[f] = found or {}
     written, t0, plan = [], 0.0, []
     for s in segs:
         plan.append((t0, s))
@@ -127,16 +150,15 @@ def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
             idx = tracks.get(s.file, {}).get(key)
             if idx is None:
                 continue
-            if (s.file, idx) not in cache:
-                cache[(s.file, idx)] = extract(ff, s.file, idx)
             pieces.append((start, s.start, s.end, (s.fx or {}).get("speed", 1.0),
-                           cache[(s.file, idx)]))
+                           lines[s.file].get(idx, [])))
         cues = retime(pieces)
         if not cues:
             continue
         dst = output.with_name(sidecar_name(output.stem, key))
         dst.write_text(write_srt(cues), encoding="utf-8")
         written.append(str(dst))
-    warnings = ([f"image subtitles (PGS/VobSub) in {', '.join(sorted(image))} can't be re-timed "
-                 "as text; they are not carried over"] if image else [])
+    if image:
+        warnings.append(f"image subtitles (PGS/VobSub) in {', '.join(sorted(image))} can't be "
+                        "re-timed as text; they are not carried over")
     return written, warnings
