@@ -57,6 +57,39 @@ def test_serve_takes_host_and_port(config_file, started):
     assert (started[0]["host"], started[0]["port"]) == ("0.0.0.0", 7002)  # noqa: S104
 
 
+def test_a_mac_app_started_in_the_root_gets_a_folder_of_its_own(tmp_path, monkeypatch):
+    moved = []
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.setattr(cli.Path, "cwd", lambda: cli.Path("/"))
+    monkeypatch.setattr(cli.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(cli.os, "chdir", moved.append)
+    cli._start_folder()
+    cli._start_folder()  # the folder is there already
+    assert moved == [tmp_path / "FansCut"] * 2
+    assert moved[0].is_dir()
+
+
+@pytest.mark.parametrize(("platform", "cwd"), [("linux", "/"), ("win32", "/"),
+                                               ("darwin", "/Users/sam")])
+def test_every_other_start_stays_where_it_is(platform, cwd, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.sys, "platform", platform)
+    monkeypatch.setattr(cli.Path, "cwd", lambda: cli.Path(cwd))
+    monkeypatch.setattr(cli.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(cli.os, "chdir", lambda _to: pytest.fail("moved"))
+    cli._start_folder()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_only_a_server_without_its_own_config_may_move(config_file, started, monkeypatch):
+    asked = []
+    monkeypatch.setattr(cli, "_start_folder", lambda: asked.append(1))
+    monkeypatch.setenv("FANSCUT_CONFIG", str(config_file))
+    assert cli.main(["--config", str(config_file), "serve"]) == 0
+    assert asked == []
+    assert cli.main(["serve"]) == 0
+    assert asked == [1]
+
+
 @pytest.mark.parametrize("argv", [["nonsense"], ["--nonsense"], ["--port", "7003"]])
 def test_an_unknown_command_or_option_is_refused(argv, started, capsys):
     with pytest.raises(SystemExit) as exc:

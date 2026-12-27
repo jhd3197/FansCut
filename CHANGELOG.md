@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.9
 
 **Build and add to Plex** on a cut's page does both in one step: the film goes into Plex
 when it is done, hours later if need be. FansCut first checks that Plex can open the
@@ -9,6 +9,11 @@ folder, so it doesn't find that out after the build. **Only build** is next to i
 FansCut starts on Windows from the Start menu, from the installer's **Start
 FansCut** and from `FansCut.bat`. In 0.1.8 they stopped with a usage error, because
 they give no command. `fanscut` without a command is now the same as `fanscut serve`.
+Choose **Install for me only** in the installer: installed for all users, FansCut can't
+write its settings and doesn't start. See `docs/install.md`.
+
+On a Mac, films you build with the app go to the `FansCut/output` folder in your home
+folder. The app had no folder it could write them to.
 
 **Add to Plex** on a cut you built works the first time too. It said Plex can't open the
 folder, because a film's own folder has only files in it.

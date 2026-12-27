@@ -22,6 +22,16 @@ from .core import Core
 from .schema import Database
 
 
+def _start_folder() -> None:
+    """A Mac app starts in "/", where nothing can be written. Relative folders in the
+    settings, like ./output, then belong in the user's own FansCut folder."""
+    if sys.platform != "darwin" or Path.cwd() != Path("/"):
+        return
+    home = Path.home() / "FansCut"
+    home.mkdir(exist_ok=True)
+    os.chdir(home)
+
+
 def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
     import uvicorn
 
@@ -169,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         args = s.parse_args([], args)
     logs.setup(None)
     try:
+        if args.fn is _serve and not args.config:
+            _start_folder()
         cfg = config.load(args.config)
         if args.fn is _serve:  # the server also writes the rotating log file
             logs.setup(cfg.data_dir)
