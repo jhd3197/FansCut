@@ -14,7 +14,8 @@ can be turned back into content).
    parts that need them.
 2. Run **Sync**. Each anchor is matched against your own files, so BluRay vs
    streaming vs TV offsets, mid-episode ad cuts and even PAL speedups are
-   corrected.
+   corrected. In the release the cut was made from, every time stays as it is. In a
+   copy that only starts earlier or later, all cut points move together, to the frame.
 3. Review the sync report, with per-cut previews.
 4. Choose **Build and add to Plex** on the cut's page. The film goes into Plex by
    itself when it is done, and you can leave the page. **Only build** makes the file;
@@ -85,6 +86,9 @@ movies folder with one subfolder per movie): a source keyed `M<tmdb id>` with
 `{"kind": "movie", "tmdb": 27205, "edition": "extended"}`. If a scene's
 anchors don't exist in your edition (theatrical vs extended), sync marks the
 segment "not in your edition" and the render skips it with a warning.
+
+A source can also have a `title`. Leave it out to keep the names of films out of a
+public file: the id is enough, and FansCut fills in the names it knows.
 
 Segments accept `xfade_ms` for an audio crossfade that keeps sync by letting
 the outgoing audio run past the video cut. A single-part timeline renders as

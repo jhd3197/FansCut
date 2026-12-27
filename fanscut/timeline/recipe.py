@@ -30,6 +30,7 @@ from typing import Any
 
 from marcarr.common.errors import AppError
 
+from ..library import known
 from . import effects
 
 SCHEMA = 2
@@ -351,5 +352,6 @@ def missing_sources(doc: dict[str, Any], available: set[str]) -> list[dict[str, 
             need.setdefault(seg["src"], [])
             if pi not in need[seg["src"]]:
                 need[seg["src"]].append(pi)
-    return [{"src": src, "parts": ps, "note": doc["sources"][src].get("note", "")}
+    return [{"src": src, "parts": ps,
+             "note": known.called(doc["sources"][src], doc["sources"][src].get("note", ""))}
             for src, ps in sorted(need.items()) if src not in available]

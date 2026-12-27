@@ -27,6 +27,8 @@ import requests
 from marcarr.common.clients import read_capped as _read_capped
 from marcarr.common.errors import AppError
 
+from .library import known
+
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
                      r"(?:\.git)?/?$")
 MAX_INDEX = 2_000_000
@@ -114,7 +116,7 @@ def _entry(raw: Any) -> dict[str, Any]:
                and not isinstance(s.get(k), bool) and s[k] > 0}
         if len(ids) != 1:
             raise CommunityError("source needs exactly one of tmdb / tvdb")
-        clean = {**ids, "title": _text(s.get("title", ""), 200),
+        clean = {**ids, "title": known.called(ids, _text(s.get("title", ""), 200)),
                  "optional": bool(s.get("optional", False))}
         if s.get("edition"):
             clean["edition"] = _text(s["edition"], 50)

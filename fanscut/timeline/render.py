@@ -29,11 +29,15 @@ def show_name(series_title: str, timeline_title: str) -> str:
 
 
 def corrected_map(report: dict[str, Any] | None) -> dict[tuple[int, int, str], float]:
-    """(part, segment, side) -> corrected time, from a sync report."""
+    """(part, segment, side) -> corrected time, from a sync report. The side "sound" is where
+    the sound starts that a segment borrows."""
     out: dict[tuple[int, int, str], float] = {}
     for src in (report or {}).get("sources", {}).values():
         for b in src.get("boundaries", []):
             out[(b["part"], b["segment"], b["side"])] = b["corrected"]
+    for key, t in (report or {}).get("sounds", {}).items():
+        p, s = map(int, key.split(":"))
+        out[(p, s, "sound")] = t
     return out
 
 
@@ -79,6 +83,8 @@ def part_segments(doc: dict[str, Any], pi: int,
                 raise ValueError(f"{seg['src']} segment {si}: music bridge source "
                                  f"{fx['audio']['src']} has no file in this library")
             audio_file = bridge[0]
+            at = corr.get((pi + 1, si, "sound"), fx["audio"]["start"])
+            fx["audio"] = {**fx["audio"], "start": max(at, 0.0)}
         segments.append(Segment(seg["src"], path, round(start, 3), round(end, 3),
                                 seg.get("desc") or seg["src"],
                                 xfade_ms=float(seg.get("xfade_ms") or 0), fx=fx,

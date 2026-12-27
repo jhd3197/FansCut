@@ -831,6 +831,7 @@ class Core:
         total = sum(len(v) for v in bounds.values())
         done = 0
         sources: dict[str, Any] = {}
+        moved: dict[str, Callable[[float], float]] = {}
         for src, blist in sorted(bounds.items()):
             path, _dur = files.get(src, (None, None))
             entry = doc["sources"].get(src, {})
@@ -853,7 +854,9 @@ class Core:
                                | {"anchored": bool(b["anchors"])} | r)
                 done += 1
                 ctx.progress(done / total, f"{src} {b['side']} of part {b['part']}")
-            rec = anchors_mod.reconcile(results)
+            rec, moved[src] = anchors_mod.settle(self.cfg.ffmpeg, self.cfg.fingerprint, path,
+                                                 anchors_mod.reconcile(results),
+                                                 [b["anchors"] for b in blist])
             matched = sum(1 for r in results if r["method"] != "none")
             # per-segment: anchors present but nothing matched = not in this edition
             segs: dict[str, str] = {}
@@ -873,7 +876,12 @@ class Core:
             sources[src] = {"matched": matched > 0, "matched_boundaries": matched,
                             "total_boundaries": len(results), "segments": segs, **meta, **rec}
         report = {"timeline_id": tid, "sources": sources,
-                  "unmatched_sources": [s for s, v in sources.items() if not v["matched"]]}
+                  "unmatched_sources": [s for s, v in sources.items() if not v["matched"]],
+                  # sound borrowed from another scene moves with that scene's file
+                  "sounds": {f"{pi}:{si}": round(a["start"] + moved[a["src"]](a["start"]), 3)
+                             for pi, part in enumerate(doc["parts"], start=1)
+                             for si, seg in enumerate(part["segments"], start=1)
+                             if (a := seg.get("audio") or {}).get("src") in moved}}
         old = self.db.one("SELECT report FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         kept = (json.loads(old["report"]).get("overrides") or {}) if old else {}
         names = {f"{b['part']}:{b['segment']}:{b['side']}" for v in sources.values()
@@ -977,6 +985,15 @@ class Core:
         except NotFoundError:
             return doc["series"].get("title", "Timeline")  # movie-only timeline
 
+    def _timeline_name(self, key: str, doc: dict[str, Any]) -> str:
+        """What the finished film or show is called."""
+        series = self._timeline_series_title(key, doc)
+        if key.startswith("movie:") and series == doc["title"]:
+            return plan.safe_name(series)  # a cut of films, with a name of its own
+        from .timeline import render as tl_render
+
+        return tl_render.show_name(series, doc["title"])
+
     def _toggle_state(self, doc: dict[str, Any],
                       files: dict[str, tuple[str | None, float | None]],
                       variant: str | None, toggles: dict[str, bool] | None
@@ -1008,7 +1025,7 @@ class Core:
         corr = tl_render.corrected_map(report)
         skip = self._skip_set(report)
         off, tview, vlabel = self._toggle_state(doc, files, variant, toggles)
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         parts = []
         for pi, part in enumerate(doc["parts"]):
@@ -1106,7 +1123,7 @@ class Core:
                 for pi in range(len(doc["parts"]))]
         if not any(cut.segments for cut, _ in cuts):
             raise AppError("Nothing to render. Check the selected variant and skipped scenes.")
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
         show_dir = self.cfg.output_dir / show
@@ -1400,7 +1417,7 @@ class Core:
         from .timeline import render as tl_render
 
         doc, key, _report = self._timeline_ctx(tid)
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         names = [show]
         for v in doc.get("variants", []):  # a variant build is "<show> (<label>)"
             names.append(tl_render.with_variant(show, v["label"]))

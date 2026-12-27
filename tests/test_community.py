@@ -203,3 +203,20 @@ def test_index_keeps_optional_tag_rules():
     bad = community.validate_index({"schema": 1, "cuts": [
         {**ENTRY, "tag_rules": "nope"}]})[0]
     assert bad["name"] == "Took" and "tag_rules" not in bad
+
+
+def test_a_cut_that_only_says_film_1_is_named():
+    """A film FansCut knows gets its name from its id; the file may keep names out."""
+    from fanscut.library.known import KNOWN_MOVIES
+    from fanscut.timeline import recipe
+
+    k = KNOWN_MOVIES[0]
+    entry = {"name": "Took", "repo": "https://github.com/me/took",
+             "sources": [{"tmdb": k["tmdb"], "title": "Film 1"}, {"tmdb": 901, "title": "Film 2"}]}
+    [cut] = community.validate_index({"schema": 1, "cuts": [entry]})
+    assert [s["title"] for s in cut["sources"]] == [k["title"], "Film 2"]
+    doc = recipe.validate({"schema": 2, "kind": "timeline", "title": "Took", "series": {"title": "Took"},
+                           "sources": {"FILM1": {"kind": "movie", "tmdb": k["tmdb"]}},
+                           "parts": [{"title": "Took", "segments": [
+                               {"src": "FILM1", "start": 1.0, "end": 2.0}]}]})
+    assert recipe.missing_sources(doc, set())[0]["note"] == k["title"]
