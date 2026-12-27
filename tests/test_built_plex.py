@@ -35,7 +35,12 @@ class FolderPlex(FakePlex):
             return {}
         if path.startswith("/services/browse/"):
             at = b64decode(path.rsplit("/", 1)[1]).decode()
-            return {"size": 1} if os.path.isdir(at) and at not in self.gone else None
+            inside = list(Path(at).iterdir()) if os.path.isdir(at) and at not in self.gone else []
+            # Plex says "nothing in it" for a folder it can't open, and names files when asked
+            found = {"Path": [p.name for p in inside if p.is_dir()],
+                     "File": [p.name for p in inside if p.is_file()
+                              and q.get("includeFiles") == "1"]}
+            return {"size": sum(map(len, found.values())), **{k: v for k, v in found.items() if v}}
         if m := re.fullmatch(r"/library/sections/(\d+)/(refresh|all)", path):
             folders = [at["path"] for at in self.sections[int(m[1]) - 1]["Location"]]
             if m[2] == "refresh":
@@ -79,7 +84,7 @@ def client(cfg, tmp_path, movies, plex, monkeypatch):
         yield c
 
 
-def cut(client, parts=1) -> str:
+def cut(client, parts=1, built=True) -> str:
     """The first seconds of both films as one cut, matched and built."""
     key = client.get("/api/library/movies").json()["movies"][0]["key"]
     segs = [{"src": "M901", "start": 1, "end": 3}, {"src": "M902", "start": 2, "end": 4}]
@@ -92,7 +97,8 @@ def cut(client, parts=1) -> str:
     job = client.post(f"/api/timelines/{tid}/sync").json()
     client.core.worker.run_pending()
     assert "used as they are" in client.get(f"/api/jobs/{job['id']}").json()["message"]
-    build(client, tid)
+    if built:
+        build(client, tid)
     return tid
 
 
@@ -157,6 +163,47 @@ def test_a_first_built_cut_makes_the_library(client, plex):
     made = plex.sections[1]
     assert (made["agent"], made["scanner"]) == NEW
     assert [at["path"] for at in made["Location"]] == [seen["folder"]]
+
+
+@needs_ffmpeg
+def test_one_step_builds_the_cut_and_puts_it_in_plex(client, plex):
+    tid = cut(client, built=False)
+    made = build(client, tid, to_plex=True)
+    assert made["plex"] == "“Tide Pool (Low Tide)” goes into Plex now"
+    seen = client.get(f"/api/cuts/{tid}/in-plex").json()
+    assert seen["job"]["status"] == "done", seen["job"]["message"]
+    assert seen["added"] == {"library": "FansCut movies"} and not seen["old"]
+    item = plex.items[str(Path(made["outputs"][0]))]
+    assert plex.posters[item] == [(Path(seen["folder"]) / "poster.jpg").read_bytes()]
+
+    # it is there: the next build only has Plex look at the new file
+    assert build(client, tid, to_plex=True)["plex_added"]
+    jobs = client.get("/api/jobs").json()["jobs"]
+    assert [j["kind"] for j in jobs].count("cut_plex") == 1
+
+
+@needs_ffmpeg
+def test_a_build_for_plex_stops_at_once_when_plex_cannot_open_the_folder(client, plex, tmp_path):
+    tid = cut(client, built=False)
+    folder = (tmp_path / "output" / "Tide Pool (Low Tide)").resolve()
+    plex.gone = {str(folder)}
+    job = client.post(f"/api/timelines/{tid}/render", json={"to_plex": True}).json()
+    client.core.worker.run_pending()
+    done = client.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "failed" and "Plex can't open" in done["message"]
+    assert not list(folder.glob("*.mkv"))
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["job"] is None
+    assert build(client, tid)["outputs"]  # without Plex it can still be built
+
+
+@needs_ffmpeg
+def test_a_build_for_plex_is_refused_before_it_is_queued(client, plex, cfg):
+    show = cut(client, parts=2, built=False)
+    asked = client.post(f"/api/timelines/{show}/render", json={"to_plex": True})
+    assert asked.status_code == 400 and "library of TV shows" in asked.json()["detail"]
+    cfg.library.plex.url = ""
+    asked = client.post(f"/api/timelines/{show}/render", json={"to_plex": True})
+    assert asked.status_code == 400 and "not set up" in asked.json()["detail"]
 
 
 def test_cuts_and_joined_movies_share_one_library(client, plex, tmp_path):

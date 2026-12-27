@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.9
+
+**Build and add to Plex** on a cut's page does both in one step: the film goes into Plex
+when it is done, hours later if need be. FansCut first checks that Plex can open the
+folder, so it doesn't find that out after the build. **Only build** is next to it.
+
+FansCut starts on Windows from the Start menu, from the installer's **Start
+FansCut** and from `FansCut.bat`. In 0.1.8 they stopped with a usage error, because
+they give no command. `fanscut` without a command is now the same as `fanscut serve`.
+Choose **Install for me only** in the installer: installed for all users, FansCut can't
+write its settings and doesn't start. See `docs/install.md`.
+
+On a Mac, films you build with the app go to the `FansCut/output` folder in your home
+folder. The app had no folder it could write them to.
+
+**Add to Plex** on a cut you built works the first time too. It said Plex can't open the
+folder, because a film's own folder has only files in it.
+
+Cuts that are encoded again keep their surround sound. It used to become stereo, and the
+bass channel was lost. Now it is 5.1 in AC-3, which TVs and receivers play as it is. Build
+a cut again to get it; stereo films stay stereo.
+
+Subtitles of a long cut are ready much sooner: each film is read once for all its
+languages, not once for each. A film that takes too long to read no longer fails a build
+that is otherwise done; the build says which film has no subtitles.
+
+The time a fast build of 4K films takes is no longer guessed three times too short.
+
 ## 0.1.8
 
 A cut you built goes into Plex with one button, **Add to Plex** on its page, in

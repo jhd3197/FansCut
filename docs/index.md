@@ -4,7 +4,8 @@ FansCut makes a separate edit of shows and movies you own. Skip filler, trim
 repeated intros and recaps, or rearrange scenes from several films. Your
 original files stay untouched. Use Plex, Sonarr, Radarr or a media folder.
 
-Start with [Docker](docker.md) or [install from source](install.md).
+Start with a [download](install.md#downloads), with [Docker](docker.md) or
+[from source](install.md#from-source).
 
 ## What it does
 

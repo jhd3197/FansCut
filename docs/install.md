@@ -1,7 +1,47 @@
 # Install
 
-FansCut runs either as a Docker container or from source. Both serve the web
-UI and the API on port `6464`.
+FansCut runs from a ready-made download, as a Docker container or from source.
+All three serve the web UI and the API on port `6464`.
+
+## Downloads
+
+The [latest release](https://github.com/jhd3197/FansCut/releases/latest) has a
+download for each system. Python and FFmpeg are inside, so there is nothing else
+to install. Each file has a checksum in `SHA256SUMS`.
+
+### Windows
+
+Download the file that ends in `win-x64-installer.exe` and run it.
+
+1. Choose **Install for me only**. Installed for all users, FansCut goes to
+   Program Files, can't write its settings there and doesn't start.
+2. Leave **Start FansCut** ticked at the end, or open **FansCut** from the Start
+   menu. Your browser opens <http://127.0.0.1:6464>.
+3. Keep the black window open while you use FansCut. Closing it stops FansCut.
+
+The installer isn't signed, so Windows may ask if you want to run it.
+
+The `win-x64.zip` file is the same without an installer: unzip it to a folder of
+your own and double-click `FansCut.bat`. Settings and data are in `config` and
+your films in `output`, both in FansCut's folder. To update the zip version, unzip
+the new one to a new folder and move those two over.
+
+### macOS
+
+Download the file that ends in `osx-arm64-app.zip` for a Mac with Apple silicon, or
+`osx-x64-app.zip` for an Intel one. Unzip it and open **FansCut**. The app isn't
+signed, so macOS blocks it the first time: open **System Settings → Privacy &
+Security** and choose **Open Anyway**.
+
+Your films go to the `FansCut/output` folder in your home folder. The settings are
+inside the app, so copy `FansCut.app/Contents/Resources/config` before you replace
+the app with a newer one, and put it back afterwards.
+
+### Linux
+
+Download the `linux-x64` or `linux-arm64` file (`linux-musl` for Alpine), unpack it
+and run `./fanscut` in its folder. Settings and data go to `config` and films to
+`output` in that folder.
 
 ## Docker
 
@@ -55,6 +95,8 @@ There's also a small CLI:
 ```text
 fanscut serve | scan | doctor | fillers refresh | recipe ai
 ```
+
+`fanscut` without a command is the same as `fanscut serve`.
 
 `fanscut recipe validate --file` checks a timeline cut offline (see
 [Timeline cuts](timelines.md)).

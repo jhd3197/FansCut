@@ -1,5 +1,6 @@
 """fanscut command line.
 
+    fanscut                       # the same as fanscut serve
     fanscut serve [--host H] [--port P] [--config FILE]
     fanscut doctor
     fanscut fillers refresh
@@ -19,6 +20,16 @@ from marcarr.common.errors import AppError
 from . import __version__, config, doctor, logs
 from .core import Core
 from .schema import Database
+
+
+def _start_folder() -> None:
+    """A Mac app starts in "/", where nothing can be written. Relative folders in the
+    settings, like ./output, then belong in the user's own FansCut folder."""
+    if sys.platform != "darwin" or Path.cwd() != Path("/"):
+        return
+    home = Path.home() / "FansCut"
+    home.mkdir(exist_ok=True)
+    os.chdir(home)
 
 
 def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
@@ -140,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"fanscut {__version__}")
     ap.add_argument("--config", help="path to config.yaml (default: FANSCUT_CONFIG, ./config.yaml)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="run the web app")
     s.add_argument("--host")
     s.add_argument("--port", type=int)
@@ -164,8 +175,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="FansCut to talk to (default: FANSCUT_URL or this config's server)")
     m.set_defaults(fn=_mcp)
     args = ap.parse_args(argv)
+    if args.cmd is None:  # FansCut.bat and the Windows shortcuts start it without a command
+        args = s.parse_args([], args)
     logs.setup(None)
     try:
+        if args.fn is _serve and not args.config:
+            _start_folder()
         cfg = config.load(args.config)
         if args.fn is _serve:  # the server also writes the rotating log file
             logs.setup(cfg.data_dir)

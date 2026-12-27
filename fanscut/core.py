@@ -474,7 +474,7 @@ class Core:
         rp.warnings.extend(warnings)
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
-        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap)
+        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
         filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
         if self.cfg.render.series_layout == "folder":
             out = self.cfg.output_dir / stem / filename
@@ -1041,14 +1041,16 @@ class Core:
                                refresh: bool = False,
                                require_sync: bool = True, variant: str | None = None,
                                toggles: dict[str, bool] | None = None,
-                               collection: bool = True,
-                               quality: plan.Quality = "best") -> dict[str, Any]:
+                               collection: bool = True, quality: plan.Quality = "best",
+                               to_plex: bool = False) -> dict[str, Any]:
         from .timeline import toggles as tg
 
         doc, _key, report = self._timeline_ctx(tid)
         if require_sync and not report:
             raise AppError("run sync first: POST /api/timelines/{id}/sync")
         tg.resolve(doc, set(), variant, toggles)  # unknown variant/toggle -> 400 now
+        if to_plex:
+            self.built_in_plex.allowed(doc)
         label = tg.variant_label(doc, variant)
         name = f"Render {doc['title']}" + (f" ({label})" if label else "")
         return self.worker.submit("timeline_render", name + (" · fast 1080p" if quality == "fast"
@@ -1056,7 +1058,7 @@ class Core:
                                   {"timeline_id": tid, "mode": mode, "keep": keep,
                                    "refresh": refresh, "variant": variant,
                                    "toggles": toggles, "collection": collection,
-                                   "quality": quality})
+                                   "quality": quality, "to_plex": to_plex})
 
     def _job_timeline_render(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .render import subs
@@ -1094,6 +1096,8 @@ class Core:
             (show_dir / f"{show}.nfo").write_text(tl_render.nfo_movie(show), encoding="utf-8")
         else:
             (show_dir / "tvshow.nfo").write_text(tl_render.nfo_show(show), encoding="utf-8")
+        if payload.get("to_plex"):  # the .nfo is there for Plex to see
+            self.built_in_plex.place(show_dir)
 
         outputs, cached, sidecars = [], 0, 0
         stats: list[dict[str, Any]] = []  # wall time per built part, for estimates
@@ -1119,7 +1123,7 @@ class Core:
                 # a fast build never stands in for a best one, nor the other way round
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
-                                self.cfg.ffmpeg, rp.chapters, amap)
+                                self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
                 h = self.renders.key_for(h, str(out))
                 n_parts = len(doc["parts"])
                 if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
@@ -1139,6 +1143,7 @@ class Core:
                               f" · {'copied' if rp.mode == 'copy' else 're-encoded'}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)
                     stats.append({"runtime": round(cut.final_runtime, 1), "mode": rp.mode,
+                                  "quality": quality,
                                   "seconds": round(time.monotonic() - t0, 1),
                                   "height": self._out_height(cut)})
                     self.renders.drop_path(str(out), except_hash=h)
@@ -1162,6 +1167,9 @@ class Core:
                   else "no Plex set up: the files are in the output folder")
         plex = self._plex_finalize(show, outputs,
                                    collection=payload.get("collection", True), tid=tid)
+        if payload.get("to_plex") and outputs and not plex["plex_added"]:
+            self.built_in_plex.after(tid, doc["title"], ctx.job_id)
+            plex["plex"] = f"“{show}” goes into Plex now"
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
                 "poster": poster, "subtitles": sidecars, "stats": stats,
                 "warnings": warnings, **plex,
@@ -1381,8 +1389,10 @@ class Core:
 
     # -- build estimates --------------------------------------------------------------
     # Output seconds made per wall second when nothing was measured on this machine yet.
+    # A fast build of 4K films still reads and converts 4K, so it is nowhere near as quick
+    # as one of HD films: 4 h 46 min of HDR took 127 min with NVENC.
     TYPICAL_SPEED = {"copy": 40.0, ("encode", "4k"): 0.4, ("encode", "hd"): 1.6,
-                     ("encode", "sd"): 4.0}
+                     ("encode", "sd"): 4.0, ("fast", "4k"): 0.45}
     GPU_FACTOR = 5.0  # NVENC against libx264
     HEVC_FACTOR = 0.5  # x265 on the CPU against x264
 
@@ -1399,14 +1409,15 @@ class Core:
                 continue
         return max(heights, default=0)
 
-    def _measured_speed(self, mode: str, res: str) -> float | None:
-        """Speed of the last builds on this machine with this mode and size: output
-        seconds over wall seconds, summed, so long builds count more than tiny ones."""
+    def _measured_speed(self, mode: str, res: str, fast: bool = False) -> float | None:
+        """Speed of the last builds on this machine with this mode, quality and source size:
+        output seconds over wall seconds, summed, so long builds count more than tiny ones."""
         made = took = 0.0
         for r in self.db.query("SELECT result FROM jobs WHERE kind = 'timeline_render' AND"
                                " status = 'done' ORDER BY updated_at DESC LIMIT 30"):
             for st in (json.loads(r["result"]).get("stats") or []):
                 if (st.get("mode") == mode and st.get("seconds", 0) > 0
+                        and (st.get("quality") == "fast") == fast
                         and self._res_class(int(st.get("height") or 0)) == res):
                     made += float(st["runtime"])
                     took += float(st["seconds"])
@@ -1445,16 +1456,16 @@ class Core:
 
         def option(fast: bool) -> dict[str, Any]:
             seconds, basis, size = 0.0, "measured", 0.0
-            cls = "hd" if fast and res == "4k" else res
             for p in live:
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
-                speed = self._measured_speed(mode, cls)
+                speed = self._measured_speed(mode, res, fast)
                 if speed is None:
                     basis = "typical"
                     if mode == "copy":
                         speed = self.TYPICAL_SPEED["copy"]
                     else:
-                        speed = self.TYPICAL_SPEED[("encode", cls)]
+                        kind = "fast" if fast and res == "4k" else "encode"
+                        speed = self.TYPICAL_SPEED[(kind, res)]
                         if self.cfg.ffmpeg.nvenc:
                             speed *= self.GPU_FACTOR
                         elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):

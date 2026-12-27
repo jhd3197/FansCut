@@ -134,6 +134,29 @@ def test_nvenc_and_mp4_options():
     assert "-cq" in plan.command and "+faststart" in plan.command
 
 
+def test_surround_sound_stays_surround():
+    six = {"channels": 6}
+    plan = build(probe=lambda f: info(audio=six if f == "/m/b.mkv" else {}), mode="encode")
+    script = plan.files["filter.txt"]
+    assert script.count("channel_layouts=5.1(side)") == 3 and "stereo" not in script
+    assert plan.command[plan.command.index("-c:a") + 1:][:3] == ["ac3", "-b:a", "640k"]
+    assert plan.surround and any("5.1" in w for w in plan.warnings)
+    edited = [Segment(s.episode_id, s.file, s.start, s.end, fx={"speed": 1.5}) for s in SEGS]
+    script = build(edited, lambda _f: info(audio=six)).files["filter.txt"]
+    assert "channel_layouts=5.1(side)" in script and "stereo" not in script
+
+
+def test_only_the_track_that_plays_decides_between_stereo_and_surround():
+    def probe(_f):
+        return {**info(audio={"channels": 6}), "audio_tracks": [{"channels": 6}, {"channels": 2}]}
+    picked = {"/m/a.mkv": 1, "/m/b.mkv": 1}
+    plan = build(probe=probe, mode="encode", audio_map=picked)
+    assert not plan.surround and "channel_layouts=stereo" in plan.files["filter.txt"]
+    assert plan.command[plan.command.index("-c:a") + 1:][:3] == ["aac", "-b:a", "192k"]
+    assert build(probe=probe, mode="encode").surround
+    assert not build(probe=probe, mode="copy").surround  # the file keeps its own sound
+
+
 def test_no_audio_drops_audio_with_warning():
     plan = build(probe=lambda _f: info(no_audio=True), mode="encode")
     assert plan.warnings and "[a]" not in plan.files["filter.txt"] and "-c:a" in plan.command

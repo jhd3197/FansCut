@@ -24,9 +24,20 @@ from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
 from . import effects
-from .effects import RATE, TONEMAP, Scenes, exact_frames, exact_samples, fit, frame_ends
+from .effects import (
+    RATE,
+    STEREO,
+    SURROUND,
+    TONEMAP,
+    Scenes,
+    exact_frames,
+    exact_samples,
+    fit,
+    frame_ends,
+)
 
 FADE = 0.5
+SURROUND_BITRATE = "640k"  # the most AC-3 takes
 Mode = Literal["auto", "copy", "encode"]
 
 
@@ -51,6 +62,7 @@ class RenderPlan:
     cache_key: str = ""  # content and destination; set by Core once the path is known
     pieces: list[Piece] = field(default_factory=list)  # to encode before `command` joins them
     pieces_dir: str = ""  # where they go: next to the output, they are as large as it is
+    surround: bool = False  # re-encoded sound is 5.1, not stereo
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -283,7 +295,8 @@ def without_card(command: list[str]) -> list[str]:
 
 def _scenes(segs: list[Segment], at: list[At], first: dict[str, Any],
             audio: bool, fade: bool, audio_map: dict[str, int] | None = None,
-            pix_fmt: str = "yuv420p", tonemap: frozenset[str] = frozenset()) -> Scenes:
+            pix_fmt: str = "yuv420p", tonemap: frozenset[str] = frozenset(),
+            layout: str = STEREO) -> Scenes:
     """The filters of segments without edit operations."""
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
@@ -314,7 +327,7 @@ def _scenes(segs: list[Segment], at: list[At], first: dict[str, Any],
         af = (f"[{n}:a:{a_idx}]atrim=start={s.start - off:.3f}:"
               f"end={s.start + sound[k] / RATE - off:.6f},"
               f"asetpts=PTS-STARTPTS,aresample={RATE},"
-              f"aformat=sample_fmts=fltp:channel_layouts=stereo,{exact_samples(sound[k])}")
+              f"aformat=sample_fmts=fltp:channel_layouts={layout},{exact_samples(sound[k])}")
         if fade:
             d = round(min(FADE, dur / 2), 3)
             starts = k > 0 and segs[k - 1].episode_id != s.episode_id
@@ -331,6 +344,17 @@ def _scenes(segs: list[Segment], at: list[At], first: dict[str, Any],
     if audio:
         made.sounds, made.samples, made.overlap = sounds, sound, overlap
     return made
+
+
+def _surround(segs: list[Segment], infos: dict[str, dict[str, Any]],
+              audio_map: dict[str, int]) -> bool:
+    """Whether a sound the cut plays has more than two channels."""
+    for file in dict.fromkeys(s.audio_file or s.file for s in segs):
+        tracks = infos[file].get("audio_tracks") or [infos[file].get("audio") or {}]
+        track = tracks[min(audio_map.get(file, 0), len(tracks) - 1)]
+        if (track.get("channels") or 0) > 2:
+            return True
+    return False
 
 
 def build_plan(
@@ -392,6 +416,7 @@ def build_plan(
     tail = ["-movflags", "+faststart"] if output.suffix == ".mp4" else []
     pieces: list[Piece] = []
     pieces_dir: Path | None = None
+    surround = False
 
     if mode == "copy":
         listing = []
@@ -412,12 +437,14 @@ def build_plan(
             codec, transfer = "h264", ""
             tonemap = frozenset(f for f, i in infos.items() if is_hdr(i))
         pix = "yuv420p10le" if codec == "hevc" else "yuv420p"
-        out = effects.Out(pix, bool(transfer), tonemap)
+        surround = audio and _surround(segs, infos, audio_map or {})
+        layout = SURROUND if surround else STEREO
+        out = effects.Out(pix, bool(transfer), tonemap, layout)
 
         def made(at: list[At]) -> Scenes:
             if edited:
                 return effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map)
-            return _scenes(segs, at, first, audio, fade, audio_map, pix, tonemap)
+            return _scenes(segs, at, first, audio, fade, audio_map, pix, tonemap, layout)
 
         whole = made(at)
         files.update(whole.files)
@@ -439,7 +466,11 @@ def build_plan(
             return max(LEAST_PIXELS, int(v.get("width") or 0) * int(v.get("height") or 0))
 
         picture_args = _picture_args(ff, codec, transfer, hdrp)
-        sound_args = [*(["-map", "[a]"] if audio else []), "-c:a", "aac", "-b:a", ff.audio_bitrate]
+        if surround:
+            warnings.append("keeps surround sound: 5.1 in AC-3")
+        encoder = (["ac3", "-b:a", SURROUND_BITRATE] if surround
+                   else ["aac", "-b:a", ff.audio_bitrate])
+        sound_args = [*(["-map", "[a]"] if audio else []), "-c:a", *encoder]
         script = ["-filter_complex_script", str(workdir / "filter.txt")]
         spans = split(segs, whole.groups(), pixels)
         if len(spans) == 1:
@@ -478,4 +509,5 @@ def build_plan(
         cmd = [*base, *read, *meta, *(script if graph else []), *args,
                "-map_metadata", f"{n}", "-map_chapters", f"{n}", *tail, str(tmp)]
     return RenderPlan(mode, reason, str(output), str(tmp), cmd, files, total, chapters, warnings,
-                      pieces=pieces, pieces_dir=str(pieces_dir) if pieces_dir else "")
+                      pieces=pieces, pieces_dir=str(pieces_dir) if pieces_dir else "",
+                      surround=surround)

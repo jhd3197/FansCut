@@ -322,7 +322,7 @@ export function BuiltBand({ id, job, length, plex, busy, build }) {
   );
 }
 
-function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
+export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
   const est = useApi(`/timelines/${enc(id)}/estimate`, { quiet: true });
   const { act, busy } = useAct();
   const [working, setWorking] = useState(false); // a build started here, until its job is queued
@@ -335,13 +335,14 @@ function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
   const syncing = sync && ACTIVE.includes(sync.status);
   const stamp = (s) => String(s || '').slice(0, 19);
   const built = render?.status === 'done' && stamp(render.updated_at) >= stamp(tl.updated_at);
+  const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
 
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   // Build: match the cut points first when they aren't yet (waiting for that job here),
-  // then queue the render, unless a cut point needs a look.
-  const build = async () => {
+  // then queue the render, unless a cut point needs a look. toPlex: it goes in when it's done.
+  const build = async (toPlex) => {
     setErr('');
     setWorking(true);
     try {
@@ -358,7 +359,7 @@ function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
         onSynced();
         if (weakCount(rep)) return;
       }
-      await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: null, quality: 'best' } });
+      await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: null, quality: 'best', to_plex: toPlex } });
       reloadJobs();
     } catch (x) {
       if (alive.current) setErr(x.message || String(x));
@@ -384,6 +385,7 @@ function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
             <span className="mono cutp-pct">{pct}%</span>
             <span className="mono tiny cutp-dim">{step}</span>
           </div>
+          {rendering && job.payload?.to_plex && <div className="cutp-band-sub">It goes into Plex when it’s done. You can leave this page.</div>}
           <div className="cutp-progress" role="progressbar" aria-label={rendering ? 'Build progress' : 'Matching progress'}
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
             <span style={{ width: `${pct}%` }} />
@@ -398,7 +400,7 @@ function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
   }
 
   if (built) {
-    return <BuiltBand id={id} job={render.id} length={`${fmtTime(total)} · ${segs.length} scene${segs.length === 1 ? '' : 's'}`} plex={plex} busy={busy || working} build={build} />;
+    return <BuiltBand id={id} job={render.id} length={`${fmtTime(total)} · ${segs.length} scene${segs.length === 1 ? '' : 's'}`} plex={plex} busy={busy || working} build={() => build(false)} />;
   }
 
   const failed = render && render.status === 'failed' && stamp(render.updated_at) >= stamp(tl.updated_at) ? render.message : '';
@@ -412,9 +414,11 @@ function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced }) {
         {(err || failed) && <div className="cutp-band-sub c-danger" role="alert">{err || `Last build failed: ${failed}`}</div>}
       </div>
       {e && <span className="mono tiny cutp-soft">{about(e.seconds)}{e.best?.bytes ? ` · ${gb(e.best.bytes)}` : ''}</span>}
-      <div className="row" style={{ gap: 8 }}>
-        <button type="button" className="btn btn-primary" disabled={busy || working || required.length > 0} onClick={build}
-          title={required.length ? 'A film this cut needs is not in your library' : undefined}>Build this cut</button>
+      <div className="row wrap" style={{ gap: 8 }}>
+        {[film && [true, 'Build and add to Plex'], [false, film ? 'Only build' : 'Build this cut']].filter(Boolean).map(([toPlex, label], i) => (
+          <button key={label} type="button" className={`btn${i ? '' : ' btn-primary'}`} disabled={busy || working || required.length > 0} onClick={() => build(toPlex)}
+            title={required.length ? 'A film this cut needs is not in your library' : undefined}>{label}</button>
+        ))}
         <Link className="btn" to={`/cuts/${enc(id)}/arrange`}>Open editor</Link>
       </div>
     </section>

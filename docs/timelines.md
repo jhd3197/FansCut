@@ -16,10 +16,13 @@ can be turned back into content).
    streaming vs TV offsets, mid-episode ad cuts and even PAL speedups are
    corrected.
 3. Review the sync report, with per-cut previews.
-4. Render.
-5. Choose **Add to Plex** on the cut's page.
+4. Choose **Build and add to Plex** on the cut's page. The film goes into Plex by
+   itself when it is done, and you can leave the page. **Only build** makes the file;
+   **Add to Plex** is there afterwards.
 
-**Add to Plex** is for a cut in one part, which is a film to Plex. FansCut adds
+Before it starts, the build checks that Plex can open the folder the film will be in.
+
+Both ways are for a cut in one part, which is a film to Plex. FansCut adds
 the film's own folder to its library in Plex ("FansCut movies", the one
 [joined movies](virtual-movies.md) are in), or makes that library. Nothing else
 in your output folder goes in. The film is a normal file, so it plays without
@@ -83,7 +86,8 @@ Segments take optional edit operations, all applied to your own footage:
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
 Plain parts keep the stream-copy path. HDR sources re-encode to HEVC 10-bit
-with BT.2020, PQ/HLG and their mastering metadata, and text subtitle tracks
+with BT.2020, PQ/HLG and their mastering metadata. Surround sound stays surround,
+in 5.1 (7.1 is mixed down to it), when any film of the cut has it. Text subtitle tracks
 follow the cut as Plex sidecars (forced tracks stay forced). With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.

@@ -36,7 +36,9 @@ Want to follow one character across several movies? Pull scenes from different f
 
 You can start with a folder of shows. Plex, Sonarr, Radarr and Marcarr are optional.
 
-From the repository root on a Linux host with Docker Compose, create the working folders and copy the example configuration on first setup.
+**On your own computer,** get the file for Windows, macOS or Linux from the [latest release](https://github.com/jhd3197/FansCut/releases/latest) and open it. Python and FFmpeg are inside. The [install guide](docs/install.md#downloads) has the steps; on Windows, choose **Install for me only**.
+
+**On a server,** use Docker. From the repository root on a Linux host with Docker Compose, create the working folders and copy the example configuration on first setup.
 
 ```bash
 mkdir -p config data output
@@ -82,7 +84,7 @@ In the example below, *Harbor Lights* has ten 24-minute episodes. Episodes 3 and
 
 ### Add the finished cut to Plex
 
-Set up Plex in **Settings → Sources** and choose **Add to Plex** on the page of a finished film. Open **Settings → Add to Plex** to choose whether to rescan after each build, add cuts to a collection and write posters.
+Set up Plex in **Settings → Sources** and choose **Build and add to Plex** on a cut's page, or **Add to Plex** once it is built. Open **Settings → Add to Plex** to choose whether to rescan after each build, add cuts to a collection and write posters.
 
 <a href="docs/screenshots/06-settings.png"><img src="docs/screenshots/frames/plex.webp" width="100%" alt="Add to Plex settings for library scans, collection name and posters" /></a>
 
