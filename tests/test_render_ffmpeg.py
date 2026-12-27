@@ -233,9 +233,11 @@ def test_decode_audio_length(videos):
 def test_a_hole_in_the_sound_does_not_move_what_comes_after(tmp_path):
     whole, holed = tmp_path / "whole.mkv", tmp_path / "holed.mkv"
     beep = "sine=440:r=8000:d=12,volume='between(t,9,9.5)':eval=frame"
-    for path, extra in ((whole, ""), (holed, ",aselect='not(between(t,1,3)+between(t,5,6))'")):
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", beep + extra,
-                        "-c:a", "pcm_s16le", str(path)], check=True)
+    # Packets left out of a finished file: some ffmpegs fill the holes a filter leaves.
+    holes = "noise=drop='between(pts*tb,1,3)+between(pts*tb,5,6)'"
+    for args in (["-f", "lavfi", "-i", beep, "-c:a", "pcm_s16le", str(whole)],
+                 ["-i", str(whole), "-c", "copy", "-bsf:a", holes, str(holed)]):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
     packets = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "packet=duration_time", "-of", "csv=p=0",
          str(holed)], capture_output=True, check=True, text=True).stdout.split()
