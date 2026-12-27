@@ -1038,7 +1038,12 @@ class Core:
     def _film_there(self, out: Path) -> reuse.Film | None:
         """The film from an earlier build of this part, to copy unchanged pieces from."""
         kept = self.renders.pieces(str(out))
-        return reuse.recall(str(out), kept, ffmpeg.version(self.cfg.ffmpeg) or "") if kept else None
+        return reuse.recall(str(out), kept, self._encoder()) if kept else None
+
+    def _encoder(self) -> str:
+        """The ffmpeg that makes the films. A busy PC can be slow to say: without an answer
+        a long cut would be encoded all over, so this waits longer than Health does."""
+        return ffmpeg.version(self.cfg.ffmpeg, timeout=120) or ""
 
     def _timeline_part_path(self, show: str, doc: dict[str, Any], pi: int,
                             part_title: str) -> Path:
@@ -1167,7 +1172,7 @@ class Core:
                     self.renders.add(h, key, f"{doc['title']} · part {pi + 1}", str(out),
                                      rp.mode, bool(keep), job_id=ctx.job_id,
                                      pieces=reuse.remember(str(out), rp.fps, rp.made,
-                                                           ffmpeg.version(self.cfg.ffmpeg) or ""))
+                                                           self._encoder()))
                     outputs.append(str(out))
                 ctx.phase(4, 5, "Subtitles and poster", f"part {pi + 1} of {n_parts}")
                 subs_written, subs_warn = subs.write_sidecars(

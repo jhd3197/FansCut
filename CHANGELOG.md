@@ -18,7 +18,12 @@ joined movie could not be saved.
 
 Subtitles of a cut follow what you hear. A line borrowed from another scene had no
 subtitle, or the one of the scene you see. A line that starts before its picture, or runs
-on after it, was cut short. Build a cut again to get them.
+on after it, was cut short. A line whose start was cut away could show for up to a second
+with nothing said; it is left out now. Build a cut again to get them.
+
+On a busy PC a changed cut could be encoded from the start again without a word, because
+ffmpeg took too long to say its version. FansCut waits longer now. It also keeps trying to
+delete its work files when Windows still holds one.
 
 ## 0.1.9
 

@@ -46,9 +46,9 @@ def run_piped(cmd: list[str], data: bytes | None, timeout: float | None = 300) -
     return proc.stdout
 
 
-def version(cfg: FFmpegCfg) -> str | None:
+def version(cfg: FFmpegCfg, timeout: float = 15) -> str | None:
     try:
-        out = run_capture([cfg.binary, "-version"], timeout=15).decode("utf-8", "replace")
+        out = run_capture([cfg.binary, "-version"], timeout=timeout).decode("utf-8", "replace")
     except FFmpegError:
         return None
     return out.splitlines()[0] if out else None
