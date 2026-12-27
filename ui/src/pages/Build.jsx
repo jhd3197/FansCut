@@ -273,6 +273,7 @@ export function Build() {
   const [job, setJob] = useState(null);
   const [preview, setPreview] = useState(null);
   const [collection, setCollection] = useState(true);
+  const [toPlex, setToPlex] = useState(true);
   const [rebuild, setRebuild] = useState(null); // null = as saved
   const cuts = useApi('/cuts', { quiet: true });
   const atPlex = useApi(settings.data?.library?.plex?.url ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
@@ -303,7 +304,9 @@ export function Build() {
     && (lastRender.payload.variant || '') === variant && (lastRender.payload.quality || 'best') === quality;
   const keepValue = keep ?? settings.data?.render?.keep ?? true;
   const plex = Boolean(settings.data?.library?.plex?.url);
-  const inPlex = lastRender?.result?.plex_added || plexStep(atPlex.data) === 'added';
+  const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
+  const atStep = plexStep(atPlex.data);
+  const inPlex = lastRender?.result?.plex_added || atStep === 'added';
   const plexCollection = (settings.data?.render?.plex_collection ?? 'FansCut').trim();
   const colour = {};
   Object.keys(doc.sources).forEach((s, i) => { colour[s] = SRC_COLOURS[i % SRC_COLOURS.length]; });
@@ -316,12 +319,12 @@ export function Build() {
     ['Find cut points', report ? 'done' : syncing ? 'running' : required.length ? 'todo' : 'now'],
     ['Review', !report ? 'todo' : open.length ? 'now' : 'done'],
     ['Build', rendering ? 'running' : built ? 'done' : report && !open.length ? 'now' : 'todo'],
-    ...(plex ? [['Add to Plex', built && inPlex ? 'done' : 'todo']] : []),
+    ...(plex ? [['Add to Plex', !built ? 'todo' : inPlex ? 'done' : atStep === 'adding' ? 'running' : 'todo']] : []),
   ];
 
   const runSync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Matching cut points against your files');
   const start = () => act(async () => {
-    await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: variant || null, keep: keepValue, collection: plex && collection, quality } });
+    await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: variant || null, keep: keepValue, collection: plex && collection, quality, to_plex: film && toPlex } });
     nav('/jobs');
   });
   const onCheck = (keys, on) => setChecked((c) => {
@@ -344,7 +347,7 @@ export function Build() {
       {built && plex && !inPlex && lastRender.result.plex && (
         <p className="muted">
           {lastRender.result.plex}
-          {lastRender.result.outputs.length === 1 && <>. <Link to={`/cuts/${enc(id)}`}>Add it to Plex on the cut’s page</Link></>}
+          {lastRender.result.outputs.length === 1 && atStep !== 'adding' && <>. <Link to={`/cuts/${enc(id)}`}>Add it to Plex on the cut’s page</Link></>}
         </p>
       )}
       <Notice msg={msg} onClose={clear} />
@@ -440,6 +443,12 @@ export function Build() {
             <input type="checkbox" checked={keepValue} onChange={(e) => setKeep(e.target.checked)} />
             Keep the file{settings.data?.render?.ephemeral_days ? ` (otherwise it’s cleaned up after ${settings.data.render.ephemeral_days} days)` : ''}
           </label>
+          {film && (
+            <label className="check">
+              <input type="checkbox" checked={toPlex} onChange={(e) => setToPlex(e.target.checked)} />
+              Add it to Plex when it’s done
+            </label>
+          )}
           {plex && plexCollection && (
             <label className="check">
               <input type="checkbox" checked={collection} onChange={(e) => setCollection(e.target.checked)} />

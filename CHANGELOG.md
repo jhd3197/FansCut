@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Build and add to Plex** on a cut's page does both in one step: the film goes into Plex
+when it is done, hours later if need be. FansCut first checks that Plex can open the
+folder, so it doesn't find that out after the build. **Only build** is next to it.
+
+FansCut starts on Windows from the Start menu, from the installer's **Start
+FansCut** and from `FansCut.bat`. In 0.1.8 they stopped with a usage error, because
+they give no command. `fanscut` without a command is now the same as `fanscut serve`.
+
 **Add to Plex** on a cut you built works the first time too. It said Plex can't open the
 folder, because a film's own folder has only files in it.
 

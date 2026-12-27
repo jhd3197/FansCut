@@ -1041,14 +1041,16 @@ class Core:
                                refresh: bool = False,
                                require_sync: bool = True, variant: str | None = None,
                                toggles: dict[str, bool] | None = None,
-                               collection: bool = True,
-                               quality: plan.Quality = "best") -> dict[str, Any]:
+                               collection: bool = True, quality: plan.Quality = "best",
+                               to_plex: bool = False) -> dict[str, Any]:
         from .timeline import toggles as tg
 
         doc, _key, report = self._timeline_ctx(tid)
         if require_sync and not report:
             raise AppError("run sync first: POST /api/timelines/{id}/sync")
         tg.resolve(doc, set(), variant, toggles)  # unknown variant/toggle -> 400 now
+        if to_plex:
+            self.built_in_plex.allowed(doc)
         label = tg.variant_label(doc, variant)
         name = f"Render {doc['title']}" + (f" ({label})" if label else "")
         return self.worker.submit("timeline_render", name + (" · fast 1080p" if quality == "fast"
@@ -1056,7 +1058,7 @@ class Core:
                                   {"timeline_id": tid, "mode": mode, "keep": keep,
                                    "refresh": refresh, "variant": variant,
                                    "toggles": toggles, "collection": collection,
-                                   "quality": quality})
+                                   "quality": quality, "to_plex": to_plex})
 
     def _job_timeline_render(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .render import subs
@@ -1094,6 +1096,8 @@ class Core:
             (show_dir / f"{show}.nfo").write_text(tl_render.nfo_movie(show), encoding="utf-8")
         else:
             (show_dir / "tvshow.nfo").write_text(tl_render.nfo_show(show), encoding="utf-8")
+        if payload.get("to_plex"):  # the .nfo is there for Plex to see
+            self.built_in_plex.place(show_dir)
 
         outputs, cached, sidecars = [], 0, 0
         stats: list[dict[str, Any]] = []  # wall time per built part, for estimates
@@ -1163,6 +1167,9 @@ class Core:
                   else "no Plex set up: the files are in the output folder")
         plex = self._plex_finalize(show, outputs,
                                    collection=payload.get("collection", True), tid=tid)
+        if payload.get("to_plex") and outputs and not plex["plex_added"]:
+            self.built_in_plex.after(tid, doc["title"], ctx.job_id)
+            plex["plex"] = f"“{show}” goes into Plex now"
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
                 "poster": poster, "subtitles": sidecars, "stats": stats,
                 "warnings": warnings, **plex,

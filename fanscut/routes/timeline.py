@@ -139,6 +139,7 @@ class TimelineRenderBody(BaseModel):
     toggles: dict[str, bool] | None = None
     collection: bool = True  # add the result to Plex's "FansCut" collection
     quality: Literal["best", "fast"] = "best"  # fast: 1080p SDR H.264, always re-encoded
+    to_plex: bool = False  # Add to Plex by itself once it is built (a cut in one part)
 
 
 @router.post("/timelines/{tid}/render")
@@ -150,7 +151,8 @@ def render_timeline(core: CoreDep, tid: str, body: TimelineRenderBody | None = N
         return core.timeline_dry_run(tid, body.mode, body.variant, body.toggles, body.quality)
     return core.submit_timeline_render(tid, body.mode, body.keep, body.refresh,
                                        variant=body.variant, toggles=body.toggles,
-                                       collection=body.collection, quality=body.quality)
+                                       collection=body.collection, quality=body.quality,
+                                       to_plex=body.to_plex)
 
 
 class CutPointBody(BaseModel):
