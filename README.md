@@ -82,7 +82,7 @@ In the example below, *Harbor Lights* has ten 24-minute episodes. Episodes 3 and
 
 ### Add the finished cut to Plex
 
-Set up Plex in **Settings → Sources**, then open **Settings → Add to Plex** to choose whether to rescan after each build, add cuts to a collection and write posters.
+Set up Plex in **Settings → Sources** and choose **Add to Plex** on the page of a finished film. Open **Settings → Add to Plex** to choose whether to rescan after each build, add cuts to a collection and write posters.
 
 <a href="docs/screenshots/06-settings.png"><img src="docs/screenshots/frames/plex.webp" width="100%" alt="Add to Plex settings for library scans, collection name and posters" /></a>
 

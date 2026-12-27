@@ -54,6 +54,20 @@ def test_find_movie_prefers_the_asked_edition(cfg, tmp_path):
     assert lib.find_movie(999) is None
 
 
+def test_a_plain_folder_of_films_is_known_by_title_and_year(cfg, tmp_path, monkeypatch):
+    from fanscut.virtual import finder
+
+    monkeypatch.setattr(finder, "_titles", lambda: {"tide pool the deep end": [(2003, 902)]})
+    root = tmp_path / "movies"
+    for name in ("Tide Pool - The Deep End (2003)", "Tide Pool - The Deep End (1961)"):
+        (root / name).mkdir(parents=True)
+        (root / name / f"{name} {{edition-Extended}}.mkv").write_bytes(b"x")
+    cfg.library.movies.path = str(root)
+    found = Library(cfg).find_movie(902, edition="Extended")
+    assert found is not None and found.year == 2003
+    assert Library(cfg).find_movie(903) is None
+
+
 def test_radarr_client_lists_movies():
     from marcarr.common.clients import RadarrClient
 
