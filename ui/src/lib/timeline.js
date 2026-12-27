@@ -1,5 +1,6 @@
 // @ts-check
 // Timeline math, kept free of React so it can be tested.
+import { segLength } from './sound.js';
 
 export const TRIM_KINDS = ['recap', 'intro', 'outro', 'preview'];
 export const TRIM_NAMES = { recap: 'Recap', intro: 'OP', outro: 'ED', preview: 'Preview' };
@@ -65,7 +66,7 @@ export function flatSegments(doc) {
   let at = 0;
   (doc?.parts || []).forEach((part, pi) => {
     (part.segments || []).forEach((seg, si) => {
-      const dur = Math.max(0, (seg.end ?? 0) - (seg.start ?? 0));
+      const dur = segLength(seg);
       out.push({ pi, si, seg, at, dur, n: out.length + 1 });
       at += dur;
     });
@@ -205,3 +206,13 @@ export function gradeFilter(g = {}) {
   return [`brightness(${(2 ** ex).toFixed(3)})`, `saturate(${g.saturation ?? 1})`, `contrast(${g.contrast ?? 1})`,
     t ? `sepia(${Math.min(Math.abs(t) / 100, 0.5).toFixed(2)}) hue-rotate(${t > 0 ? -10 : 170}deg)` : ''].filter(Boolean).join(' ');
 }
+
+// The notes on a cut as typed, one on each line. Empty lines stay while somebody types.
+export const toNotes = (text) => (text ? text.split('\n') : undefined);
+
+// A cut as it is saved: without empty parts and empty notes.
+export const toSave = (doc) => ({
+  ...doc,
+  parts: doc.parts.filter((p) => p.segments.length),
+  notes: doc.notes?.filter((n) => n.trim()),
+});

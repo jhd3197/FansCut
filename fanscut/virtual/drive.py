@@ -6,16 +6,20 @@ and stops it when it stops itself."""
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import errno
 import io
 import json
 import logging
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -38,12 +42,19 @@ WINFSP = {"id": "winfsp", "name": "WinFsp", "url": "https://winfsp.dev/rel/",
           "winget": "WinFsp.WinFsp"}
 FUSE = {"id": "fuse", "name": "FUSE", "url": "https://rclone.org/commands/rclone_mount/",
         "winget": ""}
+# where a program that is not on PATH may be: a Mac app gets only the system's own folders
+BINS = ("/usr/local/bin", "~/.local/bin", "~/bin")
+PROC, OPEN = Path("/proc"), Path("/var/tmp")
+# what a folder answers whose drive crashed: Linux, macFUSE, FUSE-T
+DEAD = {errno.ENOTCONN, errno.ENXIO, errno.EIO, errno.ESTALE}
 
 
 def find_rclone() -> str | None:
     found = shutil.which("rclone")
-    if found or not WINDOWS:
+    if found:
         return found
+    if not WINDOWS:
+        return shutil.which("rclone", path=os.pathsep.join(map(os.path.expanduser, BINS)))
     # installed with winget while FansCut was running: PATH is only read at the start
     home = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet"
     return next((str(p) for p in sorted(
@@ -71,6 +82,25 @@ def _others_may_look() -> bool:
     except OSError:
         return False
     return any(line.strip() == "user_allow_other" for line in lines)
+
+
+def plex_user() -> int | None:
+    """Linux: the id of the user Plex runs as here. None when that can't be seen."""
+    for about in PROC.glob("[0-9]*/status"):
+        with contextlib.suppress(OSError, ValueError, LookupError):  # it just ended
+            lines = dict(line.split(":", 1) for line in about.read_text().splitlines())
+            if lines["Name"].strip().startswith("Plex Media Serv"):  # Linux keeps 15 letters
+                return int(lines["Uid"].split()[1])
+    return None
+
+
+def open_to_all(folder: Path) -> bool:
+    """Whether every user may go through that folder and those above it. On Ubuntu a home
+    folder is closed to the others, so Plex can't open a drive in it."""
+    try:
+        return all(p.stat().st_mode & 0o001 for p in (folder, *folder.parents))
+    except OSError:
+        return False
 
 
 class Drive:
@@ -114,6 +144,14 @@ class Drive:
         return out
 
     @staticmethod
+    def shut_out() -> bool:
+        """Linux: whether Plex runs as another user, who may not open this one's drives."""
+        if sys.platform != "linux" or _others_may_look():
+            return False
+        user = plex_user()
+        return user is not None and user != os.geteuid()
+
+    @staticmethod
     def root(at: str) -> str:
         """The folder a player opens: "V:" is "V:\\"."""
         return at + "\\" if at.endswith(":") else at
@@ -134,13 +172,45 @@ class Drive:
 
     def _free_place(self) -> str:
         if not WINDOWS:
-            place = self.core.cfg.data_dir / "drive"
-            place.mkdir(parents=True, exist_ok=True)
-            return str(place.resolve())
+            place = (self.core.cfg.data_dir / "drive").resolve()
+            self._tidy(str(place))
+            if sys.platform == "linux" and _others_may_look() and not open_to_all(place):
+                return str(self._open_place(place))
+            return str(place)
         for letter in LETTERS:
             if not os.path.exists(f"{letter}:\\"):
                 return f"{letter}:"
         raise AppError("Every drive letter is in use")
+
+    def _open_place(self, instead_of: Path) -> Path:
+        """A folder of ours that Plex's own user can reach, always the same one."""
+        place = OPEN / f"fanscut-{zlib.crc32(str(instead_of).encode()):08x}"
+        self._tidy(str(place))  # everyone can write there, so: is it really ours?
+        try:
+            about = place.lstat()
+        except OSError as exc:
+            raise AppError(f"The drive can't be in {place}: {exc.strerror}") from None
+        if sys.platform != "win32" and (not stat.S_ISDIR(about.st_mode)
+                                        or about.st_uid != os.geteuid()):
+            raise AppError(f"{place} belongs to someone else, so the drive can't be there")
+        return place
+
+    @staticmethod
+    def _tidy(at: str) -> None:
+        """Linux, macOS: make the folder ready. A drive that crashed leaves one that nobody
+        can open, nor put another drive on, until it is taken away."""
+        if WINDOWS:
+            return
+        try:
+            os.stat(at)
+        except OSError as exc:
+            if exc.errno in DEAD:
+                away = next(([p, "-uz"] for name in ("fusermount3", "fusermount")
+                             if (p := shutil.which(name))), ["/sbin/umount", "-f"])
+                with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                    subprocess.run([*away, at], check=False, capture_output=True, timeout=10)
+        with contextlib.suppress(OSError):  # then rclone says what is wrong with it
+            os.makedirs(at, exist_ok=True)
 
     # -- on and off -------------------------------------------------------------------
     def start(self) -> str:
@@ -238,6 +308,7 @@ class Drive:
             flags = {"creationflags": subprocess.CREATE_NO_WINDOW
                      | subprocess.CREATE_NEW_PROCESS_GROUP}
         self._log.parent.mkdir(parents=True, exist_ok=True)
+        self._tidy(at)
         with open(self._log, "wb") as out:
             return subprocess.Popen(self._command(at), stdin=subprocess.DEVNULL, stdout=out,
                                     stderr=subprocess.STDOUT, env=self._environment(), **flags)

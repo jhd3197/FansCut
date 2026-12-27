@@ -345,8 +345,9 @@ def _block(b: bytes) -> tuple[int, int | None, int, int, int]:
     return i, n, d, p + 3, struct.unpack(">h", b[p:p + 2])[0]
 
 
-def _find_key(r: Reader, a: int, end: int, track: int, rel: int) -> int:
-    """The block of `track` at `rel` ms in a cluster: for cues that don't say where it is."""
+def _find_key(r: Reader, a: int, end: int, track: int, rel: int, zero: bool) -> int:
+    """The block of `track` at `rel` ms in a cluster: for cues that don't say where it is.
+    `zero`: the cue says 0:00, which is also said of a block that plays before that."""
     while a < end:
         b = r.at(a, BLOCK_HEAD)
         i, n, q = elem(b, 0)
@@ -354,7 +355,7 @@ def _find_key(r: Reader, a: int, end: int, track: int, rel: int) -> int:
             break
         if i in (SIMPLE_BLOCK, BLOCK_GROUP):
             _, _, d, _, ms = _block(b)
-            if vint(b, d)[0] == track and abs(ms - rel) <= 1:
+            if vint(b, d)[0] == track and (abs(ms - rel) <= 1 or zero and ms < rel):
                 return a
         a += q + n
     raise MkvError("its seek index points to the wrong place; remux it with mkvmerge first")
@@ -419,7 +420,7 @@ def read_index(head: Head, tick: Callable[[float], None] | None = None) -> Index
                         except MkvError:
                             fits = False
                         if not fits:
-                            o = _find_key(r, a + k, a + q + n, video, ms - ts)
+                            o = _find_key(r, a + k, a + q + n, video, ms - ts, ms == 0)
                             h = r.at(o, BLOCK_HEAD)
                         out.keys.setdefault(a, []).append((ts + _block(h)[4], o, h))
                     out.keys.get(a, []).sort(key=lambda x: x[1])

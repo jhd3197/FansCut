@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -45,12 +46,31 @@ def run_piped(cmd: list[str], data: bytes | None, timeout: float | None = 300) -
     return proc.stdout
 
 
-def version(cfg: FFmpegCfg) -> str | None:
+def version(cfg: FFmpegCfg, timeout: float = 15) -> str | None:
     try:
-        out = run_capture([cfg.binary, "-version"], timeout=15).decode("utf-8", "replace")
+        out = run_capture([cfg.binary, "-version"], timeout=timeout).decode("utf-8", "replace")
     except FFmpegError:
         return None
     return out.splitlines()[0] if out else None
+
+
+@functools.lru_cache(maxsize=8)
+def _card_works(binary: str, hevc: bool) -> bool:
+    how = ["hevc_nvenc", "-profile:v", "main10", "-pix_fmt", "p010le"] if hevc \
+        else ["h264_nvenc", "-pix_fmt", "yuv420p"]
+    try:
+        run_capture([binary, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                     "color=black:s=256x256:r=24", "-frames:v", "5", "-c:v", *how,
+                     "-f", "null", "-"], timeout=20)
+    except FFmpegError:
+        return False
+    return True
+
+
+def card_works(cfg: FFmpegCfg, hevc: bool = False) -> bool:
+    """Whether NVENC makes a picture here. Most ffmpeg builds list it, with or without an
+    NVIDIA card, so this makes five frames and sees; asked once, it takes about a second."""
+    return _card_works(cfg.binary, hevc)
 
 
 def _fps(rate: str) -> float:
@@ -191,10 +211,14 @@ class Prober:
 def decode_audio(
     cfg: FFmpegCfg, path: str, start: float, duration: float, sample_rate: int
 ) -> np.ndarray:
-    """Mono float32 PCM of [start, start+duration) at `sample_rate`."""
+    """Mono float32 PCM of [start, start+duration) at `sample_rate`.
+
+    Holes in the sound are filled with silence, so a sample's place is its time in the file.
+    """
     raw = run_capture(
         [cfg.binary, "-v", "error", "-ss", f"{max(start, 0):.3f}", "-t", f"{duration:.3f}",
-         "-i", path, "-vn", "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
+         "-i", path, "-vn", "-af", "aresample=async=1",
+         "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
         timeout=300,
     )
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0

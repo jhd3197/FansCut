@@ -118,7 +118,9 @@ def scenes(c, title="Low tide") -> str:
            "sources": {"M901": {"kind": "movie", "tmdb": 901, "duration": 4.0},
                        "M902": {"kind": "movie", "tmdb": 902, "duration": 4.0}},
            "parts": [{"title": "All", "segments": [
-               {"src": "M901", "start": 1.0, "end": 2.0, "desc": "He says he'll be back"}]}],
+               {"src": "M901", "start": 1.0, "end": 2.0, "desc": "He says he'll be back",
+                "note": "So that he can be back"}]}],
+           "notes": ["Everyone should be back by the end"],
            "credits": {"author": "me@example.org"}, "poster": "https://example.org/x.jpg"}
     r = c.post(f"/api/series/{key}/timelines", json=doc)
     assert r.is_success, r.text

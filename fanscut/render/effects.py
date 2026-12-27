@@ -73,17 +73,20 @@ def atempo(speed: float) -> str:
     return ",".join(parts)
 
 
-def frame_ends(durations: list[float], fps: float) -> list[int]:
+def frame_ends(durations: list[float], fps: float,
+               fixed: dict[int, int] | None = None) -> list[int]:
     """The output frame each segment ends on: its planned end, to the nearest frame.
 
     Rounding the running total, not each length, keeps every join within half a frame
-    of its plan. A segment always gets at least one frame.
+    of its plan. A segment always gets at least one frame. `fixed` segments are made
+    already and keep their number of frames; the next one makes up for the difference.
     """
     ends: list[int] = []
     t = 0.0
-    for d in durations:
+    for k, d in enumerate(durations):
         t += d
-        ends.append(max((ends[-1] if ends else 0) + 1, round(t * fps)))
+        last = ends[-1] if ends else 0
+        ends.append(last + fixed[k] if fixed and k in fixed else max(last + 1, round(t * fps)))
     return ends
 
 
@@ -95,6 +98,61 @@ def exact_frames(n: int) -> str:
 def exact_samples(n: int) -> str:
     """Filters that make a sound n samples long: cut, or filled with silence."""
     return f"apad,atrim=end_sample={n}"
+
+
+def sound_shifts(segs: list[Segment], dur: list[float]) -> list[float]:
+    """How much later than its picture each segment's sound starts, in seconds.
+
+    A J-cut starts it early (below zero), an L-cut late. The sound before it stops at the
+    same moment, so entry k + 1 is also where sound k ends; the last entry is the end.
+    """
+    out = [0.0] * (len(segs) + 1)
+    for k in range(1, len(segs)):
+        fx = segs[k].fx or {}
+        out[k] = (min(fx.get("l_cut", 0.0), dur[k] / 2)
+                  - min(fx.get("j_cut", 0.0), dur[k - 1] / 2))
+    return out
+
+
+def heard_from(s: Segment) -> tuple[str, float]:
+    """The file a segment's sound is in, and where in it the sound is planned to start."""
+    a = (s.fx or {}).get("audio") or {}
+    if a.get("src") and s.audio_file:
+        return s.audio_file, a.get("start", 0.0)
+    return s.file, s.start
+
+
+def carries_on(last: Segment, s: Segment, stopped: float, within: float) -> bool:
+    """Whether the sound of `s` is the one of `last` going on: a song under many scenes, or
+    one scene in two parts. `last` stopped there in its file; `s` starts that close to it."""
+    (last_file, _), (file, start) = heard_from(last), heard_from(s)
+    before, after = last.fx or {}, s.fx or {}
+    a, b = before.get("audio") or {}, after.get("audio") or {}
+    return (file == last_file and abs(start - stopped) <= within
+            and a.get("volume", 1.0) == b.get("volume", 1.0)
+            and not a.get("fade_out") and not b.get("fade_in")
+            and (after.get("transition") or {}).get("type") not in ("dip", "fade")
+            # a sound of its own is slower too, and silent while the last frame is held
+            and (bool(a.get("src")) or not (before.get("speed", 1.0) != 1.0 or before.get("hold")))
+            and (bool(b.get("src")) or after.get("speed", 1.0) == 1.0))
+
+
+def sound_starts(segs: list[Segment], starts: list[int], fps: float
+                 ) -> tuple[list[float], list[bool]]:
+    """Where in its file each segment's sound starts, and whether it is the one before it
+    that carries on.
+
+    Scenes end on frames, so a sound can be a little shorter or longer than planned. One
+    that carries on goes on from where it stopped, not from its planned start: nothing is
+    skipped or heard twice. It is never more than a frame from its plan.
+    """
+    at: list[float] = []
+    on: list[bool] = []
+    for k, s in enumerate(segs):
+        stopped = at[k - 1] + (starts[k] - starts[k - 1]) / fps if k else 0.0
+        on.append(k > 0 and carries_on(segs[k - 1], s, stopped, 1 / fps))
+        at.append(stopped if on[k] else heard_from(s)[1])
+    return at, on
 
 
 def join_sounds(samples: list[int], overlap: list[int]) -> list[str]:
@@ -204,13 +262,14 @@ def _grade(g: dict[str, float]) -> list[str]:
 def scenes(segs: list[Segment], at: list[tuple[int, float]],
            bridge: list[tuple[int, float] | None], first: dict[str, Any],
            audio: bool, workdir: Path,
-           out: Out, audio_map: dict[str, int] | None = None) -> Scenes:
-    """The filters of an edited part's segments."""
+           out: Out, audio_map: dict[str, int] | None = None,
+           ends: list[int] | None = None) -> Scenes:
+    """The filters of an edited part's segments; they end on these frames."""
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
     n = len(segs)
     fx = [s.fx or {} for s in segs]
-    ends = frame_ends([s.duration for s in segs], fps)
+    ends = ends or frame_ends([s.duration for s in segs], fps)
     starts = [0, *ends[:-1]]
     frames = [e - s for s, e in zip(starts, ends, strict=True)]
     dur = [c / fps for c in frames]
@@ -279,22 +338,13 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         return made
 
     # audio pieces
-    lead = [0.0] * n     # extra audio before the in-point (J-cut on k)
-    tail = [0.0] * n     # extra audio after the out-point (L-cut on k+1)
-    cut_head = [0.0] * n
-    cut_tail = [0.0] * n
-    axf = [0.0] * n      # crossfade into k
-    for k in range(1, n):
-        j, ll = fx[k].get("j_cut", 0.0), fx[k].get("l_cut", 0.0)
-        j = min(j, dur[k - 1] / 2)
-        ll = min(ll, dur[k] / 2)
-        lead[k] += j
-        cut_tail[k - 1] += j
-        tail[k - 1] += ll
-        cut_head[k] += ll
-        axf[k] = max(segs[k].xfade_ms / 1000, xd[k] / fps)
-    samples = [round((ends[k] / fps + tail[k] - cut_tail[k]) * RATE)
-               - round((starts[k] / fps + cut_head[k] - lead[k]) * RATE) for k in range(n)]
+    shift = sound_shifts(segs, dur)
+    sound_at, on = sound_starts(segs, starts, fps)
+    # into k; a sound that carries on is blended with itself, so its level stays the same
+    axf = [0.0] + [max(segs[k].xfade_ms / 1000, xd[k] / fps, DECLICK if on[k] else 0.0)
+                   for k in range(1, n)]
+    samples = [round((ends[k] / fps + shift[k + 1]) * RATE)
+               - round((starts[k] / fps + shift[k]) * RATE) for k in range(n)]
     # a sound can't take longer to fade in than it lasts
     overlap = [min(round(x * RATE), size) for x, size in zip(axf, samples, strict=True)]
     # the overlap is real sound from after the out-point
@@ -306,16 +356,16 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         length = samples[k] / RATE
         if a.get("src") and s.audio_file and bridge[k] is not None:
             b_in, b_off = bridge[k]  # type: ignore[misc]
-            a0 = a.get("start", 0.0) - lead[k] + cut_head[k]
+            a0 = sound_at[k] + shift[k]
             src = f"[{b_in}:a:{(audio_map or {}).get(s.audio_file, 0)}]"
-            chain = [f"atrim=start={max(a0, 0) - b_off:.3f}:end={max(a0, 0) + length - b_off:.6f}",
+            chain = [f"atrim=start={max(a0, 0) - b_off:.6f}:end={max(a0, 0) + length - b_off:.6f}",
                      "asetpts=PTS-STARTPTS"]
         else:
-            a0 = s.start + (cut_head[k] - lead[k]) * sp
+            a0 = sound_at[k] + shift[k] * sp
             a1 = a0 + (length - f.get("hold", 0.0)) * sp  # a held frame is silent
             n_in, off = at[k]
             src = f"[{n_in}:a:{(audio_map or {}).get(s.file, 0)}]"
-            chain = [f"atrim=start={max(a0, 0) - off:.3f}:end={a1 - off:.6f}",
+            chain = [f"atrim=start={max(a0, 0) - off:.6f}:end={a1 - off:.6f}",
                      "asetpts=PTS-STARTPTS"]
             if sp != 1.0:
                 chain.append(atempo(sp))

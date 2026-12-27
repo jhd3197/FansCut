@@ -23,8 +23,8 @@ What is sent:
   release
 - the name, the note, and your name if you gave one
 
-What isn't: the films, the cover, file and folder names, notes you kept on scenes, links,
-and anything about your Plex. Links in the name or the note are refused.
+What isn't: the films, the cover, file and folder names, your notes on the cut and its
+scenes, links, and anything about your Plex. Links in the name or the note are refused.
 
 **Share the changes** sends your cut again after you changed it, and the link stays the same.
 **Take it down** removes it. There is no account: your FansCut keeps a key for each cut you
@@ -43,8 +43,9 @@ A film is found by its TMDB id. Virtual movies also find it by title and year, f
 of plain folders. Your release can be another one than the sharer's; the fingerprints find
 the same places in it.
 
-A link to a cut opens a page that says what it needs, with a button that opens the cut in
-your own FansCut.
+A link to a cut opens its page on [fanscut.com](https://fanscut.com/community/), where all
+shared cuts are listed. The button there opens the cut in your own FansCut. If yours runs on
+another computer, tell the page its address once; only your browser keeps it.
 
 ## Turn it off
 

@@ -255,6 +255,26 @@ function BuildPlan({ dry, error, loading, effectcraft, plex }) {
   );
 }
 
+// The graphics card: on, or what it would save. Nothing when this PC has none that works, or
+// when it saves less than a minute.
+export function CardRow({ settings, est, quality, busy, use }) {
+  if (settings.ffmpeg?.nvenc) return <li style={{ display: 'flex', gap: 10 }}><span className="c-ready" style={{ width: 56 }}>On</span><span>Your graphics card makes the picture</span></li>;
+  const now = est?.[quality]?.seconds ?? est?.best?.seconds;
+  const then = est?.card?.[quality] ?? est?.card?.best;
+  if (!then || now - then < 60) return null;
+  const locked = settings.env_locked?.includes('ffmpeg.nvenc');
+  return (
+    <li style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
+      <span className="c-accent" style={{ width: 56, flex: 'none' }}>Off</span>
+      <span>
+        Your graphics card can make this in {about(then)} instead of {about(now)}. The file can be a little bigger.{' '}
+        {locked ? <span className="muted">It’s turned off by the environment.</span>
+          : <button type="button" className="btn btn-sm" disabled={busy} onClick={use}>Use it</button>}
+      </span>
+    </li>
+  );
+}
+
 export function Build() {
   const { id } = useParams();
   const [search] = useSearchParams();
@@ -431,10 +451,10 @@ export function Build() {
             <span className="tiny muted">Speed-ups</span>
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <li style={{ display: 'flex', gap: 10 }}><span className="c-ready" style={{ width: 56 }}>On</span><span>Reuse parts already built with the same cut points</span></li>
-              <li style={{ display: 'flex', gap: 10 }}>
-                <span className={settings.data.ffmpeg?.nvenc ? 'c-ready' : 'c-accent'} style={{ width: 56 }}>{settings.data.ffmpeg?.nvenc ? 'On' : 'Off'}</span>
-                <span>GPU encoder (NVENC){settings.data.ffmpeg?.nvenc ? '' : <> · <Link to="/settings?section=render">Turn on</Link></>}</span>
-              </li>
+              <CardRow settings={settings.data} est={est.data} quality={quality} busy={busy} use={() => act(async () => {
+                await api('/settings', { method: 'PUT', body: { ffmpeg: { nvenc: true } } });
+                await Promise.all([settings.reload(), est.reload()]);
+              }, 'Builds now use your graphics card')} />
             </ul>
           </div>
         )}

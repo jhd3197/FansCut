@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { GRADE, TRANSITIONS, gradeFilter } from '../lib/timeline.js';
 import { enc } from './kit.jsx';
 
-function Num({ label, value, onChange, min, max, step, unit, placeholder }) {
+export function Num({ label, value, onChange, min, max, step, unit, placeholder }) {
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <input className="sel mono" type="number" aria-label={label} min={min} max={max} step={step}

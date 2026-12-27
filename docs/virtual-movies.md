@@ -40,10 +40,11 @@ own:
 | Stag | Eight films with an intermission before each one |
 | Hike | Three films straight on, without the logos and credits in between |
 
-A cut knows what it plays by id: a film by its TMDB id, a show by its TVDB id. The
-Virtual movies page shows the ones your library has films or episodes for, and says
-which of yours they play. Sonarr and Plex know the ids. For a show that is only a
-folder, put the id in the folder's name, like `{tvdb-555}`.
+A cut knows what it plays by id: a film by its TMDB id, a show by its TVDB id. Discover
+and the Virtual movies page show the ones your library has films or episodes for, and say
+which of yours they play. Sonarr and Plex know the ids. In a plain folder FansCut goes by
+the title and year; if it doesn't find a show there, put the id in the folder's name, like
+`{tvdb-555}`.
 
 **Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
 finds where each film or episode starts and ends in your own files, so your
@@ -222,7 +223,8 @@ the button says **Open in Plex**. Connect Plex in Settings first.
 The drive is there because Plex plays files, not web addresses. It takes two free
 programs on Windows, [rclone](https://rclone.org/downloads/) and
 [WinFsp](https://winfsp.dev/rel/), installed once; the page has the commands. On
-Linux and macOS it takes rclone and FUSE. FansCut turns the drive on when it
+Linux and macOS it takes rclone and FUSE. On a Mac, take rclone from its own
+site, since the one from Homebrew can't make drives. FansCut turns the drive on when it
 starts and off when it stops, so the movie plays while FansCut is running.
 **Turn the drive off** is on the movie's page.
 
@@ -242,8 +244,10 @@ starts and off when it stops, so the movie plays while FansCut is running.
   that stops where a film with black bars meets one without them. Play it in
   original quality, or turn off hardware acceleration in Plex. Episodes that
   differ by a few pixels are fine.
-- On Linux Plex has a user of its own. Add the line `user_allow_other` to
-  `/etc/fuse.conf` so it can open the drive.
+- On Linux Plex has a user of its own, who may not open the drive until
+  `/etc/fuse.conf` has the line `user_allow_other`. The page has the command. When
+  your home folder is closed to other users, as on Ubuntu, FansCut puts the
+  drive in `/var/tmp`, where Plex can reach it.
 - If Plex refuses the library, add one yourself: type Other Videos, with the
   folder the page names. Then choose **Add to Plex** again.
 

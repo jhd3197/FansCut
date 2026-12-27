@@ -125,6 +125,20 @@ test('its page shows what was written, and runs none of it', async () => {
   assert.match((await ask('GET', '/')).words, /1 cut shared/);
 });
 
+test('with a website, links to a cut go there', async () => {
+  const { ask, share } = service({ SITE: 'https://fanscut.com/community' });
+  await share();
+  for (const [from, to] of [['/', '/'], ['/all-the-tides', '/all-the-tides/']]) {
+    const r = await ask('GET', from);
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get('Location'), `https://fanscut.com/community${to}`);
+  }
+  assert.equal((await ask('GET', '/index.json')).doc.cuts.length, 1);
+  assert.equal((await ask('GET', '/cuts/all-the-tides.json')).status, 200);
+  assert.equal((await ask('GET', '//evil.example')).status, 404);
+  assert.match((await ask('GET', '/robots.txt')).words, /Allow/);
+});
+
 test('floods and odd requests are refused', async () => {
   const { ask, share } = service();
   assert.equal((await share({}, { key: 'short' })).status, 401);
