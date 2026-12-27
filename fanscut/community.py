@@ -4,10 +4,10 @@ The index (index.json in the fanscut-community repo) only links to repos:
 
     {"schema": 1, "cuts": [{
         "name": "Took", "repo": "https://github.com/jhd3197/took",
-        "kind": "merge", "category": "Fantasy", "tagline": "The Hobbit, as one film",
-        "sources": [{"tmdb": 49051, "title": "An Unexpected Journey", "edition": "Extended"},
-                    {"tmdb": 120, "title": "The Fellowship of the Ring", "optional": true}],
-        "variants": ["Book cut", "Middle-earth cut"],
+        "kind": "merge", "category": "Fantasy", "tagline": "Three films as one",
+        "sources": [{"tmdb": 901, "title": "Tide Pool", "edition": "Extended"},
+                    {"tmdb": 902, "title": "Tide Pool Two", "optional": true}],
+        "variants": ["Book cut", "Long cut"],
         "poster": "https://…/poster.jpg"}]}
 
 It stores no media. A cut repo holds fanscut.json (a schema-2 timeline) at

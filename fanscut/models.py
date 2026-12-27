@@ -46,7 +46,7 @@ class Episode:
 
 @dataclass
 class Movie:
-    key: str  # "<source>:<id>", e.g. radarr:12, plexmovie:3456, foldermovie:Inception (2010)
+    key: str  # "<source>:<id>", e.g. radarr:12, plexmovie:3456, foldermovie:Tide Pool (2001)
     source: str
     title: str
     year: int | None = None

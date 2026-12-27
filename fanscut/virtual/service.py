@@ -111,6 +111,12 @@ def _name(path: str) -> str:
     return path.replace("\\", "/").rsplit("/", 1)[-1]
 
 
+def _called(cut: dict[str, Any], src: str) -> str:
+    """What to call an entry of a cut file that isn't here. A cut file may leave titles out."""
+    about = cut["sources"][src]
+    return str(about.get("note") or finder.title_of(about.get("tmdb")) or src)
+
+
 def _is_card(part: dict[str, Any]) -> bool:
     """An intermission among the parts; movies prepared before shows could be joined have
     no `kind`."""
@@ -863,27 +869,28 @@ class VirtualService:
     def ready_made(self) -> list[dict[str, Any]]:
         """The cuts that come with FansCut and that this library has something for. `copies`:
         what has to be converted for one, once that was looked at in the background."""
-        made = {doc["ready"]: {"id": r["id"], "title": r["title"]} for r in self.core.db.query(
-            "SELECT id, title, doc FROM virtuals ORDER BY updated_at")
-            if (doc := json.loads(r["doc"])).get("ready")}
+        movies = [(json.loads(r["doc"]), {"id": r["id"], "title": r["title"]})
+                  for r in self.core.db.query(
+                      "SELECT id, title, doc FROM virtuals ORDER BY updated_at DESC")]
         out = []
         for rid, x, series, here in self._ready_here():
             cut = x["cut"]
             segments = cut["parts"][0]["segments"]
             have = [(s, m) for s, m in zip(segments, here, strict=True) if m is not None]
             seen = self.core.virtual_sets.known(finder.READY + rid, [m for _, m in have])
-            art = [art_ref(self.core.library.get_series(series))] if series else [
-                art_ref(m) for _, m in have]
+            of = [self.core.library.get_series(series)] if series else [m for _, m in have]
+            art = [art_ref(m) for m in of]
             out.append({
                 "id": rid, "title": cut["title"], "about": x["about"], "count": len(segments),
+                "of": [m.title for m in of],  # what the library calls them; the cut doesn't say
                 "episodes": bool(series), "have": len(have), "art": [a for a in art if a],
                 "duration": sum(s["end"] - s["start"] for s, _ in have[:-1])
                 + cut["sources"][have[-1][0]["src"]]["duration"]  # the last plays to its end
                 - have[-1][0]["start"],
-                "missing": [cut["sources"][s["src"]].get("note") or s["src"]
+                "missing": [_called(cut, s["src"])
                             for s, m in zip(segments, here, strict=True) if m is None],
                 "checked": bool(seen), "copies": seen.get("copies"),
-                "joined": made.get(rid)})
+                "joined": next((v for doc, v in movies if readymade.made(doc, rid, series)), None)})
         return out
 
     def create_from_cut(self, raw: Any, series: str = "", ready: str = "") -> dict[str, Any]:
@@ -902,7 +909,7 @@ class VirtualService:
         for seg, m in zip(segments, here, strict=True):
             about = sources[seg["src"]]
             if m is None:
-                missing.append(about.get("note") or seg["src"])
+                missing.append(_called(cut, seg["src"]))
                 continue
             films.append({"key": m.key, "join": "" if sharing.all_cards(cut)
                           else sharing.join_of(seg), "episode": getattr(m, "episode", ""),

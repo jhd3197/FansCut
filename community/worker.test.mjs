@@ -7,9 +7,12 @@ import { database } from './local.mjs';
 import worker, { slug } from './worker.js';
 
 const file = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const READY = ['avatar', 'harry-potter', 'lord-of-the-rings'].map((n) => file(`../fanscut/virtual/ready/${n}.json`).cut);
+const READY = ['thaw', 'stag', 'hike'].map((n) => file(`../fanscut/virtual/ready/${n}.json`).cut);
 const FULL = file('../tests/fixtures/shared-cut.json'); // tests/test_shares.py reads it too
-const HP = READY[1];
+// Those have no film titles in them. One that somebody shares has the ones from their library.
+const TIDES = structuredClone(READY[1]);
+TIDES.title = 'All the Tides';
+Object.values(TIDES.sources).forEach((s, i) => { s.note = `Tide Pool ${i + 1}`; });
 const KEY = 'k'.repeat(40);
 const OTHER = 'o'.repeat(40);
 
@@ -23,7 +26,7 @@ function service(vars = {}) {
     try { doc = JSON.parse(words); } catch { /* a page */ }
     return { status: r.status, doc, words, headers: r.headers };
   };
-  const share = (over = {}, opts = {}) => ask('POST', '/cuts', { key: KEY, body: { cut: HP, made: 'joined', by: 'Mina', note: 'All eight.', ...over }, ...opts });
+  const share = (over = {}, opts = {}) => ask('POST', '/cuts', { key: KEY, body: { cut: TIDES, made: 'joined', by: 'Mina', note: 'All eight.', ...over }, ...opts });
   return { ask, share, env };
 }
 
@@ -33,12 +36,12 @@ test('real cut files come out as they went in', () => {
 });
 
 test('the list says what a cut needs', () => {
-  const { entry } = read({ cut: HP, made: 'joined', by: ' Mina ', note: '' });
+  const { entry } = read({ cut: TIDES, made: 'joined', by: ' Mina ', note: '' });
   assert.equal(entry.by, 'Mina');
   assert.equal(entry.count, 8);
   assert.equal(entry.sources.length, 8);
-  assert.deepEqual(entry.sources[0], { tmdb: 671, title: "Harry Potter and the Sorcerer's Stone" });
-  assert.deepEqual(read({ cut: READY[0], made: 'joined' }).entry.sources, [{ title: 'Avatar - The Last Airbender', year: 2005, episodes: 61 }]);
+  assert.deepEqual(entry.sources[0], { tmdb: 671, title: 'Tide Pool 1' });
+  assert.deepEqual(read({ cut: READY[0], made: 'joined' }).entry.sources, [{ title: 'Thaw', year: 2005, tvdb: 74852, episodes: 61 }]);
   assert.deepEqual(read({ cut: FULL, made: 'scenes' }).entry.sources, [
     { title: 'Harbor Lights', year: 2019, tvdb: 4242, episodes: 2 },
     { tmdb: 603, title: 'Harbor Lights: The Film', edition: 'Extended' },
@@ -47,7 +50,7 @@ test('the list says what a cut needs', () => {
 });
 
 test('anything else is refused', () => {
-  const change = (fn) => { const cut = structuredClone(HP); fn(cut); return cut; };
+  const change = (fn) => { const cut = structuredClone(TIDES); fn(cut); return cut; };
   const bad = {
     'a field nobody knows': change((c) => { c.video = 'AAAA'; }),
     'data hidden in a scene': change((c) => { c.parts[0].segments[0].data = 'AAAA'; }),
@@ -55,7 +58,7 @@ test('anything else is refused', () => {
     'a link in the name': change((c) => { c.title = 'Watch at www.example.org'; }),
     'a link in a film name': change((c) => { c.sources.M671.note = 'http://example.org'; }),
     'a long name': change((c) => { c.title = 'x'.repeat(81); }),
-    'a hidden character': change((c) => { c.title = 'Harry\u202ePotter'; }),
+    'a hidden character': change((c) => { c.title = 'Tide\u202ePool'; }),
     'a source that is not there': change((c) => { c.parts[0].segments[0].src = 'M1'; }),
     'a film twice': change((c) => { c.parts[0].segments[1].src = c.parts[0].segments[0].src; }),
     'time backwards': change((c) => { c.parts[0].segments[0].end = 0; }),
@@ -65,14 +68,14 @@ test('anything else is refused', () => {
     nothing: null,
   };
   for (const [name, cut] of Object.entries(bad)) assert.throws(() => read({ cut, made: 'joined' }), Refused, name);
-  assert.throws(() => read({ cut: HP, made: 'joined', note: 'more at example.com' }), /link/);
-  assert.throws(() => read({ cut: HP, made: 'stolen' }), /one of/);
-  assert.throws(() => read({ cut: HP, made: 'joined', email: 'x' }), /unknown field/);
+  assert.throws(() => read({ cut: TIDES, made: 'joined', note: 'more at example.com' }), /link/);
+  assert.throws(() => read({ cut: TIDES, made: 'stolen' }), /one of/);
+  assert.throws(() => read({ cut: TIDES, made: 'joined', email: 'x' }), /unknown field/);
 });
 
 test('names of films with a dot in them are fine', () => {
   for (const name of ['Monsters, Inc.', 'E.T. the Extra-Terrestrial', 'S.W.A.T.', 'Mr. & Mrs. Smith', 'Rocky, 1 to 6...']) {
-    assert.equal(read({ cut: { ...HP, title: name }, made: 'joined' }).entry.name, name);
+    assert.equal(read({ cut: { ...TIDES, title: name }, made: 'joined' }).entry.name, name);
   }
 });
 
@@ -80,36 +83,36 @@ test('share, see it, change it, take it down', async () => {
   const { ask, share } = service();
   const made = await share();
   assert.equal(made.status, 201);
-  assert.equal(made.doc.url, 'https://community.test/harry-potter');
+  assert.equal(made.doc.url, 'https://community.test/all-the-tides');
   assert.equal(made.doc.live, true);
   assert.ok(!made.words.includes(KEY));
 
   const list = (await ask('GET', '/index.json')).doc;
   assert.equal(list.schema, 1);
-  assert.deepEqual(list.cuts.map((c) => [c.id, c.by, c.note]), [['harry-potter', 'Mina', 'All eight.']]);
-  assert.deepEqual((await ask('GET', '/cuts/harry-potter.json')).doc, HP);
+  assert.deepEqual(list.cuts.map((c) => [c.id, c.by, c.note]), [['all-the-tides', 'Mina', 'All eight.']]);
+  assert.deepEqual((await ask('GET', '/cuts/all-the-tides.json')).doc, TIDES);
 
-  const again = await share({ note: 'Better now.', cut: { ...HP, title: 'A better name' } }); // the address stays
-  assert.deepEqual([again.status, again.doc.id, again.doc.name], [200, 'harry-potter', 'A better name']);
+  const again = await share({ note: 'Better now.', cut: { ...TIDES, title: 'A better name' } }); // the address stays
+  assert.deepEqual([again.status, again.doc.id, again.doc.name], [200, 'all-the-tides', 'A better name']);
   assert.equal((await ask('GET', '/index.json')).doc.cuts.length, 1);
 
-  assert.equal((await ask('DELETE', '/cuts/harry-potter')).status, 401);
-  assert.equal((await ask('DELETE', '/cuts/harry-potter', { key: OTHER })).status, 403);
-  assert.equal((await ask('DELETE', '/cuts/harry-potter', { key: KEY })).status, 200);
-  assert.equal((await ask('DELETE', '/cuts/harry-potter', { key: KEY })).status, 404);
+  assert.equal((await ask('DELETE', '/cuts/all-the-tides')).status, 401);
+  assert.equal((await ask('DELETE', '/cuts/all-the-tides', { key: OTHER })).status, 403);
+  assert.equal((await ask('DELETE', '/cuts/all-the-tides', { key: KEY })).status, 200);
+  assert.equal((await ask('DELETE', '/cuts/all-the-tides', { key: KEY })).status, 404);
   assert.deepEqual((await ask('GET', '/index.json')).doc.cuts, []);
-  assert.equal((await ask('GET', '/cuts/harry-potter.json')).status, 404);
+  assert.equal((await ask('GET', '/cuts/all-the-tides.json')).status, 404);
 });
 
 test('two people can share a cut of the same name', async () => {
   const { share } = service();
   await share();
-  assert.equal((await share({}, { key: OTHER })).doc.id, 'harry-potter-2');
+  assert.equal((await share({}, { key: OTHER })).doc.id, 'all-the-tides-2');
 });
 
 test('its page shows what was written, and runs none of it', async () => {
   const { ask, share } = service();
-  await share({ cut: { ...HP, title: '<script>alert(1)</script>' }, note: '"><img src=x onerror=alert(1)>', by: "<b>O'Neil</b>" });
+  await share({ cut: { ...TIDES, title: '<script>alert(1)</script>' }, note: '"><img src=x onerror=alert(1)>', by: "<b>O'Neil</b>" });
   const [{ id }] = (await ask('GET', '/index.json')).doc.cuts;
   const r = await ask('GET', `/${id}`);
   assert.equal(r.status, 200);
@@ -138,8 +141,8 @@ test('with REVIEW on, a cut waits, and changing one waits again', async () => {
   const { ask, share, env } = service({ REVIEW: 'on' });
   assert.equal((await share()).doc.live, false);
   assert.deepEqual((await ask('GET', '/index.json')).doc.cuts, []);
-  assert.equal((await ask('GET', '/harry-potter')).status, 404);
-  await env.DB.prepare("UPDATE cuts SET live = 1 WHERE id = 'harry-potter'").bind().run();
+  assert.equal((await ask('GET', '/all-the-tides')).status, 404);
+  await env.DB.prepare("UPDATE cuts SET live = 1 WHERE id = 'all-the-tides'").bind().run();
   assert.equal((await ask('GET', '/index.json')).doc.cuts.length, 1);
   await share({ note: 'Something else.' });
   assert.deepEqual((await ask('GET', '/index.json')).doc.cuts, []);
@@ -148,7 +151,7 @@ test('with REVIEW on, a cut waits, and changing one waits again', async () => {
 test('ADMIN_KEY takes any cut down', async () => {
   const { ask, share } = service({ ADMIN_KEY: 'a'.repeat(40) });
   await share();
-  assert.equal((await ask('DELETE', '/cuts/harry-potter', { key: 'a'.repeat(40) })).status, 200);
+  assert.equal((await ask('DELETE', '/cuts/all-the-tides', { key: 'a'.repeat(40) })).status, 200);
 });
 
 test('addresses', () => {

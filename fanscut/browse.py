@@ -28,7 +28,7 @@ def _edition(m: Movie) -> str | None:
 
 
 def _collections_of(m: Movie) -> list[str]:
-    """Plex collection tags plus the known set (The Hobbit, The Lord of the Rings…)."""
+    """Plex collection tags plus the known set."""
     out = list(m.collections)
     k = known.movie(m.tmdb_id, m.title, m.year)
     if k and k["set"] not in out:
@@ -142,14 +142,14 @@ def find_group(movies: list[Movie], ref: str) -> dict[str, Any] | None:
 
 
 def _franchise(name: str) -> str:
-    """"The Hobbit Collection" -> "the hobbit": what a show's title must equal to join."""
+    """"Tide Pool Collection" -> "tide pool": what a show's title must equal to join."""
     n = known.norm(name)
     return n[:-len(" collection")] if n.endswith(" collection") else n
 
 
 def _show_members(core: Core, names: list[str]) -> dict[str, list[Series]]:
     """Shows in each collection: Plex's own show collections, or a show whose title is
-    the collection's franchise ("Attack on Titan" joins "Attack on Titan Collection")."""
+    the collection's franchise ("Harbor Lights" joins "Harbor Lights Collection")."""
     try:
         series, _ = core.library.list_series()
     except Exception:  # noqa: BLE001 - collections still list their films

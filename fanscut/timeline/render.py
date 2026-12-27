@@ -21,7 +21,7 @@ from .effects import FX_KEYS
 
 
 def show_name(series_title: str, timeline_title: str) -> str:
-    """"Attack on Titan" + "… — Chronological" -> "Attack on Titan (Chronological)"."""
+    """"Harbor Lights" + "… — Chronological" -> "Harbor Lights (Chronological)"."""
     qualifier = timeline_title
     if qualifier.lower().startswith(series_title.lower()):
         qualifier = qualifier[len(series_title):].strip(" —:-·()")

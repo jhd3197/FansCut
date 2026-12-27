@@ -9,6 +9,8 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from fanscut.library.service import same_show
+from fanscut.models import Series
 from fanscut.server import create_app
 from fanscut.timeline import recipe
 from fanscut.virtual import finder, readymade, sharing
@@ -261,15 +263,34 @@ def test_a_join_is_a_plain_cut_when_a_cut_file_is_built():
 
 def test_the_cuts_that_come_with_fanscut_are_good():
     known = readymade.known()
-    assert {"avatar", "harry-potter", "lord-of-the-rings"} <= set(known)
-    for x in known.values():
+    assert {"thaw", "stag", "hike"} <= set(known)
+    for rid, x in known.items():
         segments = x["cut"]["parts"][0]["segments"]
+        assert x["cut"]["title"].lower() == rid
+        for s in x["cut"]["sources"].values():  # by id, and no titles of what they play
+            assert "note" not in s and (s.get("tmdb") or x["cut"]["series"].get("tvdb_id"))
         assert x["about"].endswith(".") and len(segments) > 1
         assert all(x["cut"]["sources"][s["src"]]["duration"] for s in segments)
         for seg in segments:  # a fingerprint wherever something is cut
             assert set(sharing.cuts(x["cut"], seg)) == set(seg.get("anchors", {})), seg["src"]
-    potter = known["harry-potter"]["cut"]
-    assert sharing.all_cards(potter) and len(potter["sources"]) == 8
+    stag = known["stag"]["cut"]
+    assert sharing.all_cards(stag) and len(stag["sources"]) == 8
+    assert all(finder.title_of(s["tmdb"]) for s in stag["sources"].values())
+    show = Series(key="plex:1", source="plex", title="Under any title", tvdb_id=74852)
+    assert same_show([show], known["thaw"]["cut"]["series"]) is show
+
+
+def test_a_movie_made_before_a_ready_made_cut_was_renamed_still_belongs_to_it():
+    def of(doc: dict) -> list[str]:
+        return [rid for rid, show in (("thaw", "plex:9"), ("stag", ""), ("hike", ""))
+                if readymade.made(doc, rid, show)]
+    films = [{"key": f"plex:{n}", "tmdb": n} for n in (671, 672)]
+    episodes = [{"key": "plex:9", "tmdb": None, "episode": f"S01E0{n}"} for n in (1, 2)]
+    assert of({"ready": "old", "films": films}) == ["stag"]
+    assert of({"ready": "old", "series": "plex:9", "films": episodes}) == ["thaw"]
+    assert of({"ready": "old", "series": "plex:8", "films": episodes}) == []  # another show
+    assert of({"ready": "hike", "films": films}) == ["hike"]
+    assert of({"films": films}) == []  # joined by hand
 
 
 def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch):
@@ -287,10 +308,14 @@ def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch)
         [row] = b.get("/api/virtual/ready").json()["ready"]  # not a show that isn't here
         assert (row["id"], row["count"], row["have"], row["missing"]) == (
             "harbor", 3, 2, ["No. 4"])
+        assert row["of"] == ["Harbor Lights"]
         assert row["episodes"] and row["art"] and row["duration"] == 25 + 35 and not row["joined"]
         r = b.post("/api/virtual/from-cut", json={"ready": "harbor"})
         assert r.status_code == 201 and r.json()["missing"] == ["No. 4"]
         assert len(view(b, r.json())["films"]) == 2
         [row] = b.get("/api/virtual/ready").json()["ready"]
         assert row["joined"] == {"id": r.json()["id"], "title": "Harbor Lights"}
+        cuts["lamp"] = cuts.pop("harbor")  # the cut gets another name
+        [row] = b.get("/api/virtual/ready").json()["ready"]
+        assert (row["id"], row["joined"]["id"]) == ("lamp", r.json()["id"])
         assert b.post("/api/virtual/from-cut", json={"ready": "nope"}).status_code == 404

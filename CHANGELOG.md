@@ -1,14 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.1.8
 
-You can share what you make. When a virtual movie is in Plex or a cut is built,
-FansCut asks if you want to share it with the community. The share page shows
-what people get and what stays with you: only the places where the films are cut
-leave your computer. The Community page lists what others shared, starting with
-the cuts you have every film for, and adds one with one button. Share your
-changes or take a cut down whenever you like, without an account. Settings,
-General, turns the question off. See `docs/community.md`.
+A cut you built goes into Plex with one button, **Add to Plex** on its page, in
+the same library as the virtual movies. Only the film's own folder goes in, and it
+plays without FansCut running. Build it again and Plex gets the new file by itself.
+The page says a cut is in Plex only when it is. See `docs/timelines.md`.
+
+Long cuts that jump around in several 4K films render instead of running out of
+memory. The picture is made in pieces, and all the sound at the end.
+
+The three cuts that come with FansCut have names of their own now: Thaw plays the
+61 episodes of a show as one film, Stag eight films with intermissions, and Hike
+three films straight on. They know what they play by its TMDB or TVDB id, and the
+Virtual movies page says which of your films or shows that is. For a show that is
+only a folder, put its id in the folder's name, like `{tvdb-555}`. Movies you
+already made from them stay as they are.
+
+A cut finds its films in a plain folder of films too, by title and year, without
+Plex or Radarr. A cut without fingerprints no longer lists all its cut points as
+unchecked.
+
+FansCut is getting a community for sharing what you make, without an account: only
+the places where the films are cut leave your computer. The share page and the
+Community page are in this version. The server they talk to is not running yet, and
+until it is, FansCut doesn't ask. See `docs/community.md`.
 
 ## 0.1.7
 
@@ -35,8 +51,8 @@ be saved as a cut file and made again from someone else's files.
 A cut in the first or last 4 seconds of a file is now found where it is when a
 timeline is synced; it used to be up to 4 seconds off.
 
-Categories are FansCut's own film lists, 56 of them, from Magic to Studio
-Ghibli, made from Wikidata. Switch one on and it is kept as a collection in Plex
+Categories are FansCut's own film lists, 56 of them, from Magic to Heists, made
+from Wikidata. Switch one on and it is kept as a collection in Plex
 and a box set in Jellyfin, with a poster, and updated every night. Make your own
 too. FansCut never touches a collection it did not make. See
 `docs/categories.md`.
@@ -45,12 +61,11 @@ FansCut now needs Marcarr 0.3.7, which finds camera cuts in dark scenes, no
 longer tags light through a window as snow, and tags the rest of a scene when an
 older tag covers only part of it.
 
-Three cuts come with FansCut: Avatar: The Last Airbender as one film, the eight
-Harry Potter films with intermissions, and The Lord of the Rings played straight
-on. The Virtual movies page shows the ones your library has, and **Add to Plex**
-makes one from your own files. When some of them don't fit the others, such as two
-Avatar episodes at another frame rate, that one button makes their copies too. The
-page says first how much room these take.
+Three cuts come with FansCut: a show of 61 episodes as one film, eight films with
+intermissions, and three films played straight on. The Virtual movies page shows
+the ones your library has, and **Add to Plex** makes one from your own files. When
+some of them don't fit the others, such as two episodes at another frame rate, that
+one button makes their copies too. The page says first how much room these take.
 
 MP4 films can be in a virtual movie, with each other and with MKVs, and nothing
 is copied for them either. FansCut reads where everything is from the MP4's own

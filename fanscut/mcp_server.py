@@ -6,9 +6,9 @@ plain functions turned into Prompture tool definitions and served with
 ``prompture.mcp``.
 
 Run it with ``fanscut mcp`` (stdio). Point it at another FansCut with
-``--url`` or ``FANSCUT_URL``. Typical session for "Christmas at Hogwarts":
+``--url`` or ``FANSCUT_URL``. Typical session for "Christmas at the castle":
 
-1. ``list_films(collection="Harry Potter")`` and ``index_film`` where needed.
+1. ``list_films(collection="Tide Pool")`` and ``index_film`` where needed.
 2. ``read_dialogue`` in chunks; note the stretches that sound like Christmas.
 3. ``look`` at each stretch (a labelled frame grid) to confirm and tighten it.
 4. ``propose_scene`` for each hit; a person accepts them in the tagger.
@@ -100,7 +100,7 @@ def list_films(collection: str = "") -> str:
     """List the films in the library (optionally one Plex collection).
 
     Args:
-        collection: A collection name such as "Harry Potter", or "" for every film.
+        collection: A collection name such as "Tide Pool", or "" for every film.
 
     Returns:
         One film per line: key, title (year), whether it has a scene index, tag counts.
@@ -355,7 +355,7 @@ def run_ai_tagging(
     Args:
         key: Film key (must be indexed).
         tag: The tag to look for, e.g. "christmas".
-        description: What the tag means, e.g. "Christmas at Hogwarts: snow, presents, the feast".
+        description: What the tag means, e.g. "Christmas at the castle: snow, presents, the feast".
         verify: Check each candidate on a frame grid with the vision model.
         sweep: Also look at scenes with no dialogue (one frame grid each; slower).
     """
@@ -371,7 +371,7 @@ def collection_tags(name: str, tag: str = "") -> str:
     """Tagged scenes across a collection, film by film, plus the tags in use.
 
     Args:
-        name: Collection name, e.g. "Harry Potter".
+        name: Collection name, e.g. "Tide Pool".
         tag: Only this tag ("" for all).
     """
     d = _call(
