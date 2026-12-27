@@ -8,22 +8,25 @@ re-encodes (libx264, or NVENC if configured), which is frame accurate.
 One command holds every file it reads open, and an open 4K film takes about a gigabyte
 of memory. A cut that jumps around too much for that has its picture made in pieces, a
 few files at a time; the last command joins them without encoding again and makes the
-whole sound, which needs hardly any memory.
+whole sound, which needs hardly any memory. A piece that is in the film from before is
+copied out of it (reuse.py).
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import accumulate
 from pathlib import Path
 from typing import Any, Literal
 
 from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
-from . import effects
+from . import effects, reuse
 from .effects import (
     RATE,
     STEREO,
@@ -46,6 +49,11 @@ class Piece:
     """A stretch of the picture, encoded on its own."""
     command: list[str]
     seconds: float
+    path: str = ""
+    frames: int = 0
+    copy: list[str] = field(default_factory=list)  # takes it from the film that is there
+    copy_from: float = 0.0  # where it starts in that film
+    copied: bool | None = None  # whether it did: known once the plan is run
 
 
 @dataclass
@@ -63,6 +71,17 @@ class RenderPlan:
     pieces: list[Piece] = field(default_factory=list)  # to encode before `command` joins them
     pieces_dir: str = ""  # where they go: next to the output, they are as large as it is
     surround: bool = False  # re-encoded sound is 5.1, not stereo
+    probe_binary: str = "ffprobe"
+    codec: str = "h264"
+    old: reuse.Film | None = None  # the film that some pieces are copied from
+    fps: float = 0.0
+    made: list[reuse.Old] = field(default_factory=list)  # its own pieces, for the next build
+
+    @property
+    def copied_seconds(self) -> float:
+        """How much of the picture is not encoded (before it is run: how much need not be)."""
+        return sum(p.seconds for p in self.pieces
+                   if (p.copy if p.copied is None else p.copied))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -257,18 +276,22 @@ def input_clusters(segs: list[Segment], sound: bool = True
 # films (about 6 GB), or 24 files in 1080p: more than that and the picture goes in pieces.
 OPEN_PIXELS = 6 * 3840 * 2160
 LEAST_PIXELS = 1920 * 1080  # a smaller picture counts as this: each file has its threads too
+# A piece is encoded again when anything in it changed, so in pieces, none is much longer.
+PIECE_SECONDS = 600.0
 
 
-def split(segs: list[Segment], groups: list[tuple[int, int]],
-          pixels: Callable[[str], int]) -> list[tuple[int, int]]:
-    """(first, last) segment of each piece: as many groups as OPEN_PIXELS lets be open.
-    A group is never split, so one that is over it on its own is a piece of its own."""
+def split(segs: list[Segment], groups: list[tuple[int, int]], pixels: Callable[[str], int],
+          longest: float = math.inf) -> list[tuple[int, int]]:
+    """(first, last) segment of each piece: as many groups as OPEN_PIXELS lets be open, and
+    as last no longer than that. A group is never split, so one that is over it on its own
+    is a piece of its own."""
     def opened(first: int, last: int) -> int:
         return sum(pixels(f) for f, _ in input_clusters(segs[first:last + 1], sound=False)[0])
 
     pieces: list[tuple[int, int]] = []
     for first, last in groups:
-        if pieces and opened(pieces[-1][0], last) <= OPEN_PIXELS:
+        if (pieces and sum(s.duration for s in segs[pieces[-1][0]:last + 1]) <= longest
+                and opened(pieces[-1][0], last) <= OPEN_PIXELS):
             pieces[-1] = (pieces[-1][0], last)
         else:
             pieces.append((first, last))
@@ -296,14 +319,14 @@ def without_card(command: list[str]) -> list[str]:
 def _scenes(segs: list[Segment], at: list[At], first: dict[str, Any],
             audio: bool, fade: bool, audio_map: dict[str, int] | None = None,
             pix_fmt: str = "yuv420p", tonemap: frozenset[str] = frozenset(),
-            layout: str = STEREO) -> Scenes:
-    """The filters of segments without edit operations."""
+            layout: str = STEREO, ends: list[int] | None = None) -> Scenes:
+    """The filters of segments without edit operations; they end on these frames."""
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
     pictures, sounds = [], []
     # Picture and sound of a segment get the same length, counted from the planned start
     # and end: edges between frames would otherwise move them apart a little at each cut.
-    f_end = frame_ends([s.duration for s in segs], fps)
+    f_end = ends or frame_ends([s.duration for s in segs], fps)
     f_start = [0, *f_end[:-1]]
     # A crossfade lets the outgoing audio run d seconds past its video cut (silence once
     # the source file ends), so audio and video stay in sync.
@@ -330,12 +353,12 @@ def _scenes(segs: list[Segment], at: list[At], first: dict[str, Any],
               f"aformat=sample_fmts=fltp:channel_layouts={layout},{exact_samples(sound[k])}")
         if fade:
             d = round(min(FADE, dur / 2), 3)
-            starts = k > 0 and segs[k - 1].episode_id != s.episode_id
-            ends = k < len(segs) - 1 and segs[k + 1].episode_id != s.episode_id
-            if starts:
+            opens = k > 0 and segs[k - 1].episode_id != s.episode_id
+            closes = k < len(segs) - 1 and segs[k + 1].episode_id != s.episode_id
+            if opens:
                 vf += f",fade=t=in:st=0:d={d}"
                 af += f",afade=t=in:st=0:d={d}"
-            if ends:
+            if closes:
                 vf += f",fade=t=out:st={dur - d:.3f}:d={d}"
                 af += f",afade=t=out:st={dur - d:.3f}:d={d}"
         pictures.append(vf)
@@ -368,6 +391,7 @@ def build_plan(
     audio_map: dict[str, int] | None = None,
     hdr_params: Callable[[str], str] | None = None,
     quality: Quality = "best",
+    old: reuse.Film | None = None,
 ) -> RenderPlan:
     segs = _join_adjacent(cut.segments)
     if not segs:
@@ -417,6 +441,7 @@ def build_plan(
     pieces: list[Piece] = []
     pieces_dir: Path | None = None
     surround = False
+    codec, fps, mine = "h264", 0.0, []
 
     if mode == "copy":
         listing = []
@@ -441,13 +466,15 @@ def build_plan(
         layout = SURROUND if surround else STEREO
         out = effects.Out(pix, bool(transfer), tonemap, layout)
 
-        def made(at: list[At]) -> Scenes:
+        def made(at: list[At], ends: list[int] | None = None) -> Scenes:
             if edited:
-                return effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map)
-            return _scenes(segs, at, first, audio, fade, audio_map, pix, tonemap, layout)
+                return effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map,
+                                      ends)
+            return _scenes(segs, at, first, audio, fade, audio_map, pix, tonemap, layout, ends)
 
         whole = made(at)
         files.update(whole.files)
+        fps = whole.fps
         if fast:
             warnings.append(f"fast quality: {first['width']}x{first['height']} H.264"
                             + (", HDR tone-mapped to SDR" if tonemap else ""))
@@ -472,30 +499,62 @@ def build_plan(
                    else ["aac", "-b:a", ff.audio_bitrate])
         sound_args = [*(["-map", "[a]"] if audio else []), "-c:a", *encoder]
         script = ["-filter_complex_script", str(workdir / "filter.txt")]
-        spans = split(segs, whole.groups(), pixels)
-        if len(spans) == 1:
+        groups = whole.groups()
+        spans: list[tuple[tuple[int, int], reuse.Old | None]] = [
+            (s, None) for s in split(segs, groups, pixels)]
+        if len(spans) > 1:
+            spans = [(s, None) for s in split(segs, groups, pixels, PIECE_SECONDS)]
+            alone = made([(0, 0.0)] * len(segs),
+                         list(accumulate(max(1, round(s.duration * fps)) for s in segs)))
+            shown = reuse.shown(alone, segs, groups, picture_args)
+            if old and old.fps == fps:
+                spans = reuse.spans(groups, shown, old, lambda g: split(segs, g, pixels,
+                                                                         PIECE_SECONDS))
+        ends = None
+        if any(o for _, o in spans):  # the copied segments keep the frames they have
+            lengths = [s.duration for s in segs]
+            spans, fixed = reuse.fitted(spans, lengths, fps)
+            ends = frame_ends(lengths, fps, fixed)
+            whole = made(at, ends)
+        if len(spans) == 1 and not spans[0][1]:
             graph = whole.picture(0, len(segs) - 1)
             if audio:
                 graph = [*graph[:-1], graph[-1] + ";", *whole.sound()]
             read, args = _input_args(inputs, ff.nvenc), ["-map", "[v]", *picture_args, *sound_args]
             n = len(inputs)
         else:
-            pieces_dir = output.with_name(f".{output.stem}.pieces")
+            pieces_dir = reuse.beside(output)
             at = []
             read_by = []
-            for a, b in spans:
+            for (a, b), _old in spans:
                 opened, seek, _ = input_clusters(segs[a:b + 1], sound=False)
                 read_by.append(opened)
                 at += seek
-            apart = made(at)
+            apart = made(at, ends)
+            # Joining takes the clock of the first piece for all of them, so they need the same:
+            # a frame is 1000 ticks (fps has three decimals).
+            clock = ["-video_track_timescale", str(round(fps * 1000))]
             listing = ["ffconcat version 1.0"]
-            for i, ((a, b), opened) in enumerate(zip(spans, read_by, strict=True), 1):
+            for i, (((a, b), there), opened) in enumerate(zip(spans, read_by, strict=True), 1):
                 name, path = f"piece{i}.txt", pieces_dir / f"{i:04d}.mp4"
-                seconds = (whole.starts[b + 1] - whole.starts[a]) / whole.fps
+                frames = whole.starts[b + 1] - whole.starts[a]
+                seconds = frames / fps
                 files[name] = "\n".join(apart.picture(a, b)) + "\n"
-                pieces.append(Piece([*base, *_input_args(opened, ff.nvenc),
-                                     "-filter_complex_script", str(workdir / name),
-                                     "-map", "[v]", *picture_args, str(path)], seconds))
+                piece = Piece([*base, *_input_args(opened, ff.nvenc),
+                               "-filter_complex_script", str(workdir / name),
+                               "-map", "[v]", *picture_args, *clock, str(path)],
+                              seconds, str(path), frames)
+                if old and there:
+                    files[f"copy{i}.txt"] = reuse.copy_list(old, there, _concat_quote)
+                    piece.copy_from = there.start / fps
+                    piece.copy = [*base, "-f", "concat", "-safe", "0",
+                                  "-i", str(workdir / f"copy{i}.txt"), "-map", "0:v:0",
+                                  "-c", "copy", "-frames:v", str(frames), *clock, str(path)]
+                pieces.append(piece)
+                mine.append(reuse.Old([x for x, g in zip(shown, groups, strict=True)
+                                       if a <= g[0] <= b],
+                                      [whole.starts[k + 1] - whole.starts[k]
+                                       for k in range(a, b + 1)], whole.starts[a]))
                 listing += [f"file {_concat_quote(str(path))}", f"duration {seconds:.6f}"]
             files["pieces.txt"] = "\n".join(listing) + "\n"
             graph = whole.sound()
@@ -510,4 +569,5 @@ def build_plan(
                "-map_metadata", f"{n}", "-map_chapters", f"{n}", *tail, str(tmp)]
     return RenderPlan(mode, reason, str(output), str(tmp), cmd, files, total, chapters, warnings,
                       pieces=pieces, pieces_dir=str(pieces_dir) if pieces_dir else "",
-                      surround=surround)
+                      surround=surround, probe_binary=ff.probe_binary, codec=codec, old=old,
+                      fps=fps, made=mine)

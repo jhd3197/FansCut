@@ -2,7 +2,9 @@
 
 Each source's text subtitle tracks are read with ffmpeg (never stored in a
 recipe), every cue is mapped through the cut list (segment start, speed) and
-the results go next to the output as Plex sidecars:
+the results go next to the output as Plex sidecars. They follow the sound, not the
+picture: a line borrowed from another scene brings its subtitle, and one that starts
+before its picture (a J-cut) is there in time:
 
     <Title>.eng.srt, <Title>.eng.forced.srt, <Title>.eng.sdh.srt
 
@@ -23,8 +25,10 @@ from typing import Any
 from .. import procs
 from ..config import FFmpegCfg
 from ..models import Segment
+from .effects import sound_shifts
 
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
+FLASH = 0.4  # seconds: a piece of a cue has to stay longer than this to be read
 SLOW_DISK = 5_000_000  # bytes a second a film is read at, at worst
 _TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{3})")
 
@@ -73,14 +77,48 @@ def write_srt(cues: list[Cue]) -> str:
 
 
 def retime(segments: list[tuple[float, float, float, float, list[Cue]]]) -> list[Cue]:
-    """segments: (out_start, src_start, src_end, speed, cues of that source) in order."""
-    out = []
+    """segments: (out_start, src_start, src_end, speed, cues of that source) in order.
+
+    A cue whose sound runs on under a change of picture stays one cue. What a cut leaves
+    of a line it takes out is dropped when it would only flash up.
+    """
+    out: list[tuple[Cue, float]] = []  # with how long the whole cue is
+    made: dict[int, Cue] = {}  # a source's cue: what became of it last
     for t0, a, b, speed, cues in segments:
         for c in cues:
             s, e = max(c.start, a), min(c.end, b)
             if e - s < 0.05:
                 continue
-            out.append(Cue(t0 + (s - a) / speed, t0 + (e - a) / speed, c.text))
+            new = Cue(t0 + (s - a) / speed, t0 + (e - a) / speed, c.text)
+            before = made.get(id(c))
+            if before and s > c.start and abs(new.start - before.end) < 0.05:
+                before.end = new.end
+                continue
+            made[id(c)] = new
+            out.append((new, (c.end - c.start) / speed))
+    return [c for c, whole in out
+            if (left := c.end - c.start) >= FLASH or left >= whole / 2]
+
+
+def heard(segs: list[Segment]) -> list[tuple[str, float, float, float, float]]:
+    """What a cut sounds like: (file, out_start, src_start, src_end, speed) per segment.
+
+    The same times effects.py gives the sound. Silent ones (volume 0) are left out.
+    """
+    dur = [s.duration for s in segs]
+    shift = sound_shifts(segs, dur)
+    out, t0 = [], 0.0
+    for k, s in enumerate(segs):
+        fx = s.fx or {}
+        audio = fx.get("audio") or {}
+        file, start, speed, still = s.file, s.start, fx.get("speed", 1.0), fx.get("hold", 0.0)
+        if audio.get("src") and s.audio_file:
+            file, start, speed, still = s.audio_file, audio.get("start", 0.0), 1.0, 0.0
+        first = max(start + shift[k] * speed, 0.0)
+        length = dur[k] + shift[k + 1] - shift[k] - still  # a held frame is silent
+        if audio.get("volume") != 0:
+            out.append((file, t0 + shift[k], first, first + length * speed, speed))
+        t0 += dur[k]
     return out
 
 
@@ -121,7 +159,8 @@ def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
     """Re-time every text track through the cut. Returns (files written, warnings)."""
     tracks: dict[str, dict[tuple[str, bool, bool], int]] = {}
     image: set[str] = set()
-    for f in dict.fromkeys(s.file for s in segs):
+    sounds = heard(segs)
+    for f in dict.fromkeys(file for file, *_ in sounds):
         try:
             info = probe(f)
         except Exception:  # noqa: BLE001 - subtitles are a nicety
@@ -140,18 +179,14 @@ def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
             warnings.append(f"the subtitles of {Path(f).name} could not be read; "
                             "its scenes have none")
         lines[f] = found or {}
-    written, t0, plan = [], 0.0, []
-    for s in segs:
-        plan.append((t0, s))
-        t0 += s.duration
+    written = []
     for key in sorted(keys):
         pieces = []
-        for start, s in plan:
-            idx = tracks.get(s.file, {}).get(key)
+        for f, start, first, last, speed in sounds:
+            idx = tracks.get(f, {}).get(key)
             if idx is None:
                 continue
-            pieces.append((start, s.start, s.end, (s.fx or {}).get("speed", 1.0),
-                           lines[s.file].get(idx, [])))
+            pieces.append((start, first, last, speed, lines[f].get(idx, [])))
         cues = retime(pieces)
         if not cues:
             continue

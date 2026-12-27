@@ -13,6 +13,8 @@
   <a href="https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml"><img src="https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml/badge.svg" alt="Backend CI" /></a>
   <a href="docs/docker.md"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-00AEEF?style=flat-square&amp;labelColor=0F232C" alt="Docker for amd64 and arm64" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-00AEEF?style=flat-square&amp;labelColor=0F232C" alt="MIT license" /></a>
+  <a href="https://discord.gg/ckxXtbke3s"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white&amp;labelColor=0F232C" alt="Join the FansCut Discord" /></a>
+  <a href="https://www.reddit.com/r/FansCut/"><img src="https://img.shields.io/badge/Reddit-r%2FFansCut-FF4500?style=flat-square&amp;logo=reddit&amp;logoColor=white&amp;labelColor=0F232C" alt="Visit r/FansCut" /></a>
 </p>
 
 <p align="center">
@@ -123,6 +125,8 @@ npm --prefix ui run build
 On Windows, use `.\dev.ps1 setup` and `.\dev.ps1 serve` around the same npm command. See [installation](docs/install.md) for the Vite development server and CLI.
 
 ## Documentation and support
+
+Ask for setup help in **#help** on the [FansCut Discord](https://discord.gg/ckxXtbke3s) or share your cut file on [r/FansCut](https://www.reddit.com/r/FansCut/). For feedback, include the source edition and a timestamp for the scene you want people to review.
 
 - [Configuration](docs/configuration.md) · [Library health](docs/library-health.md) · [Troubleshooting](docs/troubleshooting.md) · [Known limits](docs/limits.md)
 - [Automation and render cache](docs/automation.md) · [Interactive API docs on your server](http://localhost:6464/docs)

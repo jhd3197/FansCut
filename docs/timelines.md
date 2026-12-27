@@ -96,6 +96,11 @@ files at a time, and joins them at the end without encoding again. The pieces si
 to the output in a hidden folder and are deleted afterwards, so leave room on that drive
 for twice the size of the finished file.
 
+When you change such a cut and build it again, only the pieces that changed are encoded.
+FansCut copies the others out of the film from before, without losing quality, and makes
+the sound anew. The film has to be where FansCut put it, untouched, and built with the same
+settings and the same version of ffmpeg. Delete the film first to make everything anew.
+
 ## Toggles and variants
 
 Sources can be `"optional": true`. A **toggle** (`id`, `label`, `default`,
@@ -122,6 +127,8 @@ Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
 Plain parts keep the stream-copy path. HDR sources re-encode to HEVC 10-bit
 with BT.2020, PQ/HLG and their mastering metadata. Surround sound stays surround,
 in 5.1 (7.1 is mixed down to it), when any film of the cut has it. Text subtitle tracks
-follow the cut as Plex sidecars (forced tracks stay forced). With
+follow the cut as Plex sidecars (forced tracks stay forced). They go with what you hear:
+a line borrowed from another scene (`audio.src`) brings its subtitle, and a J-cut or L-cut
+moves it with the sound. With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.

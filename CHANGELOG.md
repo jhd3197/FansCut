@@ -9,6 +9,18 @@ page shows them, with the name of each scene. See `docs/timelines.md`.
 Changing only a cut's words, such as its title or a note, no longer throws away the matched
 cut points.
 
+A long cut that you change is built again much sooner. Only the parts that changed are
+encoded; the others are copied out of the film from before, without losing quality. This
+works for films built from this version on.
+
+A blend between two films no longer fails with "can't convert negative int to unsigned".
+It did for some files, mostly ones that ffmpeg wrote with AAC sound, and then the whole
+joined movie could not be saved.
+
+Subtitles of a cut follow what you hear. A line borrowed from another scene had no
+subtitle, or the one of the scene you see. A line that starts before its picture, or runs
+on after it, was cut short. Build a cut again to get them.
+
 ## 0.1.9
 
 **Build and add to Plex** on a cut's page does both in one step: the film goes into Plex

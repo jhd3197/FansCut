@@ -267,7 +267,10 @@ def test_a_cut_that_opens_too_many_files_is_made_in_pieces():
     uhd = lambda _f: info(video={"width": 3840, "height": 2160})  # noqa: E731
     segs = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 160) for k in range(14)]
     assert build(segs=segs, mode="encode").pieces == []  # 14 files in 720p are fine
-    assert [p.command.count("-i") for p in build(segs=segs * 2, mode="encode").pieces] == [14 + 10, 4]
+    short = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 120) for k in range(14)]
+    assert [p.command.count("-i") for p in build(segs=short * 2, mode="encode").pieces] == [14 + 10, 4]
+    # and none is much longer than ten minutes: a change makes a whole piece again
+    assert [p.seconds for p in build(segs=segs * 2, mode="encode").pieces] == [600, 600, 480]
     assert build(segs=segs[:6], probe=uhd, mode="encode").pieces == []
     assert build(segs=segs, probe=uhd, mode="copy").pieces == []  # reads one after another
 
@@ -297,6 +300,7 @@ def test_a_dissolve_is_never_split_between_pieces():
     groups = [(0, 0), (1, 2), (3, 3), (4, 4)]
     assert rp.split(segs, groups, lambda _f: rp.OPEN_PIXELS) == groups
     assert rp.split(segs, groups, lambda _f: rp.OPEN_PIXELS // 3) == [(0, 2), (3, 4)]
+    assert rp.split(segs, groups, lambda _f: 1, 120) == [(0, 0), (1, 2), (3, 4)]  # two minutes
     whole = build(segs=segs, probe=lambda _f: info(video={"width": 9000, "height": 9000}))
     assert [p.command.count("-i") for p in whole.pieces] == [1, 2, 1, 1]
 

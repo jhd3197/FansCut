@@ -103,7 +103,8 @@ class Blocks:
 def header(tracks: list[bytes], video: int, duration: float, title: str,
            chapters: list[tuple[int, str]], cues: list[tuple[int, int]], body: int) -> bytes:
     """Everything in front of the clusters. `cues`: (ms, where in the `body` bytes of
-    clusters) of each keyframe."""
+    clusters) of each keyframe. One that plays a little before its cluster can be before
+    0:00; an index has no such time, so it says 0."""
     info = master(INFO, uint(0x2AD7B1, 1_000_000)
                   + master(0x4489, struct.pack(">d", duration))
                   + (master(0x7BA9, title.encode()) if title else b"")
@@ -117,7 +118,7 @@ def header(tracks: list[bytes], video: int, duration: float, title: str,
 
     def index(base: int) -> bytes:
         return master(CUES, b"".join(
-            master(0xBB, uint(0xB3, at, 5)
+            master(0xBB, uint(0xB3, max(at, 0), 5)
                    + master(0xB7, uint(0xF7, video) + uint(0xF1, base + pos, 8)))
             for at, pos in cues))
 
