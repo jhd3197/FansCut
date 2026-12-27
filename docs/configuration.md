@@ -163,7 +163,7 @@ See [OP/ED and recap trimming](trimming.md).
 ffmpeg:
   binary: ffmpeg
   probe_binary: ffprobe
-  nvenc: false           # true = h264_nvenc instead of libx264 when re-encoding
+  nvenc: false           # true = encode on an NVIDIA card, several times faster
   crf: 20
   preset: medium         # x264 preset
   audio_bitrate: 192k    # stereo; surround sound is always 5.1 in AC-3 at 640k

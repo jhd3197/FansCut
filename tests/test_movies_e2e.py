@@ -257,3 +257,42 @@ def test_hdr_frames_are_tone_mapped_with_a_plain_fallback(movie_client, movie_li
     out = core._frame(film, 5.0)
     assert out.read_bytes().startswith(b"\xff\xd8")
     assert "tonemap=hable" in chains[0] and "tonemap" not in chains[1]
+
+
+def test_the_estimate_says_what_the_graphics_card_would_save(movie_client, monkeypatch):
+    doc = _doc({})
+    doc["parts"][0]["segments"] = doc["parts"][0]["segments"][:2]  # a crossfade: re-encoded
+    tid = movie_client.post(f"/api/series/{KEY}/timelines", json=doc).json()["id"]
+    asked = []
+
+    def works(answer):
+        monkeypatch.setattr("fanscut.render.ffmpeg.card_works",
+                            lambda _cfg, hevc=False: asked.append(hevc) or answer)
+        return movie_client.get(f"/api/timelines/{tid}/estimate").json()
+
+    est = works(True)
+    assert est["gpu"] is False and asked == [False]  # H.264, so that is what was tried
+    assert 0 < est["card"]["best"] < est["best"]["seconds"] and est["card"]["fast"] is None
+    # without a card that works there is nothing to turn on
+    est = works(False)
+    assert est["gpu"] is True and est["card"] is None
+    # turned on, the time is the one it promised, and it isn't asked again
+    promised = works(True)["card"]["best"]
+    asked.clear()
+    assert movie_client.put("/api/settings", json={"ffmpeg": {"nvenc": True}}).status_code == 200
+    est = works(True)
+    assert est["gpu"] is True and est["card"] is None and asked == []
+    assert est["best"]["seconds"] == promised
+
+
+def test_a_build_on_the_processor_says_nothing_about_the_card(movie_client):
+    core = movie_client.core
+    result = {"stats": [{"mode": "encode", "quality": "best", "height": 240, "seconds": 10,
+                         "runtime": 100, "gpu": False},
+                        {"mode": "encode", "quality": "best", "height": 240, "seconds": 1,
+                         "runtime": 100}]}  # from before the encoder was noted
+    core.db.execute("INSERT INTO jobs (id, kind, status, payload, result, created_at, updated_at)"
+                    " VALUES ('b1', 'timeline_render', 'done', '{}', ?, '2026-01-01',"
+                    " '2026-01-01')", (json.dumps(result),))
+    assert core._measured_speed("encode", "sd") == 10  # noqa: SLF001
+    assert core._measured_speed("encode", "sd", gpu=True) is None  # noqa: SLF001

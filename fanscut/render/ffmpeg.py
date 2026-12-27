@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -51,6 +52,25 @@ def version(cfg: FFmpegCfg) -> str | None:
     except FFmpegError:
         return None
     return out.splitlines()[0] if out else None
+
+
+@functools.lru_cache(maxsize=8)
+def _card_works(binary: str, hevc: bool) -> bool:
+    how = ["hevc_nvenc", "-profile:v", "main10", "-pix_fmt", "p010le"] if hevc \
+        else ["h264_nvenc", "-pix_fmt", "yuv420p"]
+    try:
+        run_capture([binary, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                     "color=black:s=256x256:r=24", "-frames:v", "5", "-c:v", *how,
+                     "-f", "null", "-"], timeout=20)
+    except FFmpegError:
+        return False
+    return True
+
+
+def card_works(cfg: FFmpegCfg, hevc: bool = False) -> bool:
+    """Whether NVENC makes a picture here. Most ffmpeg builds list it, with or without an
+    NVIDIA card, so this makes five frames and sees; asked once, it takes about a second."""
+    return _card_works(cfg.binary, hevc)
 
 
 def _fps(rate: str) -> float:

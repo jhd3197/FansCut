@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The Build page says how much time your NVIDIA graphics card would save, and turns it on
+with one click. FansCut tries the card first, so the offer only shows on a PC where it
+works. For a long 4K cut it can be the difference between a day and a few hours. Health
+now tests the card too; before, it only looked for the encoder's name, which most ffmpeg
+builds have on any PC.
+
 A long cut that you change is built again much sooner. Only the parts that changed are
 encoded; the others are copied out of the film from before, without losing quality. This
 works for films built from this version on.
