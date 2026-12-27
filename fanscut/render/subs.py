@@ -6,8 +6,8 @@ the results go next to the output as Plex sidecars:
 
     <Title>.eng.srt, <Title>.eng.forced.srt, <Title>.eng.sdh.srt
 
-Tracks are matched across sources by (language, forced, SDH), so the
-Hobbit's forced Elvish lines stay a forced track. Image subtitles (PGS,
+Tracks are matched across sources by (language, forced, SDH), so
+forced lines in an invented language stay a forced track. Image subtitles (PGS,
 VobSub) can't be re-timed as text; they are reported, not dropped silently.
 """
 

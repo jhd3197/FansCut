@@ -2087,7 +2087,7 @@ class Core:
         # (b) Plex collections the user partly or fully owns
         from .browse import collection_groups
 
-        # Plex tags plus known sets (The Hobbit, …); one copy per film
+        # Plex tags plus known sets; one copy per film
         for g in collection_groups(movies):
             ms = g["movies"]
             out += suggest.from_collection(

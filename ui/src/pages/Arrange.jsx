@@ -25,7 +25,7 @@ const PICK_HOLD = 1500; // after a pick, the player's report of a neighbour is t
 const markPick = (ref, n) => { ref.current = { n, at: Date.now() }; };
 const heldPick = (ref, k) => Date.now() - ref.current.at < PICK_HOLD && k !== ref.current.n;
 
-// Titles without the prefix every film of the cut shares ("Harry Potter and the ").
+// Titles without the prefix every film of the cut shares ("Tide Pool and the ").
 export function shortNames(titles) {
   const list = [...new Set(titles.filter(Boolean))];
   if (list.length < 2) return (t) => t;

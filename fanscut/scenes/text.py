@@ -34,7 +34,7 @@ def match_person(cast: list[dict[str, Any]], said: str) -> dict[str, Any] | None
                 continue
             if have == want:
                 return c
-            # "harry" matches "harry potter"; "professor dumbledore" matches "albus dumbledore"
+            # "ana" matches "ana reyes"; "captain reyes" matches "ana reyes"
             common = len(words & set(have.split()))
             if common > score:
                 best, score = c, common

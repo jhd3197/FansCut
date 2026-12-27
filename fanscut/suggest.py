@@ -140,7 +140,7 @@ def season_of(texts: list[str], explicit: str | None = None) -> str | None:
 
 def season_for(name: str, titles: list[str], explicit: str | None = None) -> str | None:
     """A cut's season: said outright, in its own name, or shared by at least half its
-    films (one Christmas sequel doesn't make Beauty and the Beast a Christmas cut)."""
+    films (one Christmas sequel doesn't make its series a Christmas cut)."""
     own = season_of([name], explicit)
     if own or not titles:
         return own
