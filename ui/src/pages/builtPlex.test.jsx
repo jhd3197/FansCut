@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { resetStore } from '../lib/store.js';
-import { BuiltBand } from './CutDetail.jsx';
+import { BuildBand, BuiltBand } from './CutDetail.jsx';
 import { jobLinks } from './Jobs.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -77,6 +77,49 @@ it('leaves Plex out for a file that is gone, a show and a FansCut without Plex',
   resetStore();
   await open(state(), false);
   expect(buttons()).toEqual(['Build again']);
+});
+
+const seg = { src: 'M1', start: 1, end: 3 };
+const report = { sources: { M1: { boundaries: [] } } };
+async function openBuild({ parts = 1, plex = true, render = null } = {}) {
+  answer = { seconds: 3600, reasons: [], best: { bytes: 5e9 } };
+  const tl = { doc: { sources: { M1: {} }, parts: Array(parts).fill({ title: 'P', segments: [seg] }) }, missing: [], updated_at: '2026-12-26T10:00:00' };
+  root = createRoot(box);
+  await act(async () => root.render(<MemoryRouter><BuildBand id="t1" tl={tl} report={report} segs={[seg]} total={2} jobs={{ render, sync: null, reload: () => {} }} plex={plex} onSynced={() => {}} /></MemoryRouter>));
+  await settle();
+}
+const asked = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [String(url), JSON.parse(init.body).to_plex]);
+
+it('builds a film into Plex in one step, or only builds it', async () => {
+  await openBuild();
+  expect(buttons()).toEqual(['Build and add to Plex', 'Only build']);
+  await act(async () => box.querySelectorAll('button')[0].click());
+  await settle();
+  await act(async () => box.querySelectorAll('button')[1].click());
+  await settle();
+  expect(asked()).toEqual([['/api/timelines/t1/render', true], ['/api/timelines/t1/render', false]]);
+});
+
+it('only builds a show, and any cut when Plex is not set up', async () => {
+  await openBuild({ parts: 2 });
+  expect(buttons()).toEqual(['Build this cut']);
+  await act(async () => root.unmount());
+  resetStore();
+  await openBuild({ plex: false });
+  expect(buttons()).toEqual(['Build this cut']);
+  await act(async () => box.querySelector('button').click());
+  await settle();
+  expect(asked()).toEqual([['/api/timelines/t1/render', false]]);
+});
+
+it('says that a running build goes into Plex', async () => {
+  const render = { id: 'j1', status: 'running', progress: 0.4, payload: { to_plex: true }, updated_at: '2026-12-26T11:00:00' };
+  await openBuild({ render });
+  expect(box.textContent).toContain('It goes into Plex when it’s done');
+  await act(async () => root.unmount());
+  resetStore();
+  await openBuild({ render: { ...render, payload: {} } });
+  expect(box.textContent).not.toContain('Plex');
 });
 
 it('links the job to the cut', () => {

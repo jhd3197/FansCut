@@ -60,6 +60,18 @@ class BuiltInPlex:
         self._film(tid)
         return self.core.worker.submit(KIND, f"Add {doc['title']} to Plex", {"timeline_id": tid})
 
+    def allowed(self, doc: dict[str, Any]) -> None:
+        """Refuses a build that is to go into Plex when it could not go there."""
+        if not self.core.in_plex.set_up():
+            raise AppError("Plex is not set up: add it in Settings")
+        if len(doc["parts"]) > 1:
+            raise AppError("A cut in several parts is a show to Plex. Build it, then add the "
+                           "output folder to a library of TV shows in Plex")
+
+    def after(self, tid: str, title: str, job: str) -> None:
+        """Adds the cut once that build is done: the build itself is still running."""
+        self.core.worker.submit(KIND, f"Add {title} to Plex", {"timeline_id": tid, "after": job})
+
     def _film(self, tid: str) -> Path:
         if not self.core.in_plex.set_up():
             raise AppError("Plex is not set up: add it in Settings")
@@ -71,18 +83,26 @@ class BuiltInPlex:
                            f"{files[0].parent.parent.parent} to a library of TV shows")
         return files[0]
 
+    def place(self, at: Path) -> tuple[str, dict[str, Any] | None]:
+        """(the folder as Plex names it, the library that has it already). Fails when Plex
+        can't open it; a build asks before it starts, not hours later. The folder needs a
+        file in it by then: Plex says the same of an empty folder and of none."""
+        plex = self.core.in_plex
+        folder = remote_path(str(at.resolve()), self.core.cfg.library.path_mappings)
+        section = next((s for s in plex.sections()
+                        if any(below(root, folder) for root in folders(s))), None)
+        if section is None and plex.sees(folder) is False:
+            raise AppError(f"Plex can't open {folder}. Choose an output folder in Settings "
+                           "that the computer with Plex has too, and build the cut again")
+        return folder, section
+
     def add(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         tid = payload["timeline_id"]
         doc, _key, _report = self.core._timeline_ctx(tid)
         film, plex = self._film(tid), self.core.in_plex
         ctx.phase(1, 3, "Finding the Plex library")
-        folder = remote_path(str(film.parent), self.core.cfg.library.path_mappings)
-        section = next((s for s in plex.sections()
-                        if any(below(at, folder) for at in folders(s))), None)
+        folder, section = self.place(film.parent)
         if section is None:
-            if plex.sees(folder) is False:
-                raise AppError(f"Plex can't open {folder}. Choose an output folder in Settings "
-                               "that the computer with Plex has too, and build the cut again")
             section, _notes = plex.library(folder, tidy=False)
         ctx.phase(2, 3, "Plex is looking at the film")
         item = plex.find(section, folder, tail(str(film)), ctx)
