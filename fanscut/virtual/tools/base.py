@@ -32,9 +32,10 @@ StepId = Literal["clean", "sharper", "hdr"]
 Kind = Literal["png", "jpg"]
 # On Windows a program that draws goes first and ffmpeg last: it waits for the graphics card
 # most of the time, and gets three times slower when others keep the processor from it.
-FIRST_IN_LINE, IN_LINE, LAST_IN_LINE = (
-    (subprocess.ABOVE_NORMAL_PRIORITY_CLASS, 0, subprocess.BELOW_NORMAL_PRIORITY_CLASS)
-    if sys.platform == "win32" else (0, 0, 0))
+FIRST_IN_LINE = IN_LINE = LAST_IN_LINE = 0
+if sys.platform == "win32":
+    FIRST_IN_LINE = subprocess.ABOVE_NORMAL_PRIORITY_CLASS
+    LAST_IN_LINE = subprocess.BELOW_NORMAL_PRIORITY_CLASS
 
 
 @dataclass(frozen=True)
