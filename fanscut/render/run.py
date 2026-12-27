@@ -1,7 +1,8 @@
 """Execute a RenderPlan: write its work files, run ffmpeg with progress, rename into place.
 
 A plan whose picture is made in pieces runs ffmpeg once for each, then once more to join
-them. The pieces go when it ends, however it ends.
+them. Pieces that are in the film from before are copied out of it, when the copy proves
+to be right. The pieces go when it ends, however it ends.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from . import ffmpeg
-from .plan import RenderPlan, without_card
+from . import ffmpeg, reuse
+from .plan import Piece, RenderPlan, without_card
 
 JOINING = 0.05  # how much of the progress the last step is, when the picture comes in pieces
 
@@ -34,10 +35,19 @@ def execute(
         Path(plan.pieces_dir).mkdir(parents=True, exist_ok=True)
     try:
         at = 0.0
+        times = [p.copy_from for p in plan.pieces if p.copy]
+        there = reuse.starts(plan.probe_binary, plan.old.path, times) if plan.old and times else {}
         for piece in plan.pieces:
             share = piece.seconds / plan.total_seconds * (1 - JOINING)
-            _run(piece.command, piece.seconds, _part(on_progress, at, share), cancel)
+            progress = _part(on_progress, at, share)
+            piece.copied = _copy(plan, piece, there.get(piece.copy_from, ""), progress, cancel)
+            if not piece.copied:
+                _run(piece.command, piece.seconds, progress, cancel)
             at += share
+        if not _alike(plan):
+            for piece in [p for p in plan.pieces if p.copied]:
+                _run(piece.command, piece.seconds, lambda _p: None, cancel)
+                piece.copied = False
         _run(plan.command, plan.total_seconds, _part(on_progress, at, 1 - at), cancel)
         os.replace(plan.output_tmp, plan.output)
     finally:
@@ -46,6 +56,32 @@ def execute(
         with contextlib.suppress(OSError):
             Path(plan.output_tmp).unlink()
     return plan.output
+
+
+def _copy(plan: RenderPlan, piece: Piece, first: str, on_progress: Callable[[float], None],
+          cancel: threading.Event | None) -> bool:
+    """Take the piece from the film that is there; False if it isn't there after all."""
+    if not piece.copy or not first:
+        return False
+    try:
+        ffmpeg.run_with_progress(piece.copy, piece.seconds, lambda _p: None, cancel)
+    except ffmpeg.FFmpegError:
+        return False
+    if not reuse.proven(plan.probe_binary, piece.path, first, piece.frames):
+        return False
+    on_progress(1.0)
+    return True
+
+
+def _alike(plan: RenderPlan) -> bool:
+    """Whether the copied pieces and the new ones can be joined into one film."""
+    copied = next((p for p in plan.pieces if p.copied), None)
+    new = next((p for p in plan.pieces if not p.copied), None)
+    if copied is None or new is None:
+        return True
+    ffmpeg_binary = plan.command[0]
+    return (reuse.headers(ffmpeg_binary, copied.path, plan.codec)
+            == reuse.headers(ffmpeg_binary, new.path, plan.codec))
 
 
 def _part(on_progress: Callable[[float], None], at: float, share: float

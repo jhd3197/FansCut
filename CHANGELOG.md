@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+A long cut that you change is built again much sooner. Only the parts that changed are
+encoded; the others are copied out of the film from before, without losing quality. This
+works for films built from this version on.
+
 ## 0.1.9
 
 **Build and add to Plex** on a cut's page does both in one step: the film goes into Plex

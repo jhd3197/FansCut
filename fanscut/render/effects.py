@@ -73,17 +73,20 @@ def atempo(speed: float) -> str:
     return ",".join(parts)
 
 
-def frame_ends(durations: list[float], fps: float) -> list[int]:
+def frame_ends(durations: list[float], fps: float,
+               fixed: dict[int, int] | None = None) -> list[int]:
     """The output frame each segment ends on: its planned end, to the nearest frame.
 
     Rounding the running total, not each length, keeps every join within half a frame
-    of its plan. A segment always gets at least one frame.
+    of its plan. A segment always gets at least one frame. `fixed` segments are made
+    already and keep their number of frames; the next one makes up for the difference.
     """
     ends: list[int] = []
     t = 0.0
-    for d in durations:
+    for k, d in enumerate(durations):
         t += d
-        ends.append(max((ends[-1] if ends else 0) + 1, round(t * fps)))
+        last = ends[-1] if ends else 0
+        ends.append(last + fixed[k] if fixed and k in fixed else max(last + 1, round(t * fps)))
     return ends
 
 
@@ -204,13 +207,14 @@ def _grade(g: dict[str, float]) -> list[str]:
 def scenes(segs: list[Segment], at: list[tuple[int, float]],
            bridge: list[tuple[int, float] | None], first: dict[str, Any],
            audio: bool, workdir: Path,
-           out: Out, audio_map: dict[str, int] | None = None) -> Scenes:
-    """The filters of an edited part's segments."""
+           out: Out, audio_map: dict[str, int] | None = None,
+           ends: list[int] | None = None) -> Scenes:
+    """The filters of an edited part's segments; they end on these frames."""
     w, h = first.get("width") or 1920, first.get("height") or 1080
     fps = round(first.get("fps") or 24, 3) or 24
     n = len(segs)
     fx = [s.fx or {} for s in segs]
-    ends = frame_ends([s.duration for s in segs], fps)
+    ends = ends or frame_ends([s.duration for s in segs], fps)
     starts = [0, *ends[:-1]]
     frames = [e - s for s, e in zip(starts, ends, strict=True)]
     dur = [c / fps for c in frames]
