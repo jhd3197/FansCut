@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The first page now gets a new FansCut going. The ready-made movies you have the films for
+are on it, each with **Add to Plex**. If Plex still needs something for that, such as a
+program for the drive, the page says what and how; before, the button was just missing. A
+FansCut without any films asks where they are.
+
+A new FansCut connects to the Plex, Radarr and Sonarr on its computer by itself. That was
+meant to work already, but the downloads and `fanscut serve` skipped it. One that is set up
+is not changed, and `FANSCUT_AUTODETECT=0` turns it off.
+
+The ready-made movie of a show is also offered when your shows come from a plain folder,
+without TVDB ids in the names.
+
 The Build page says how much time your NVIDIA graphics card would save, and turns it on
 with one click. FansCut tries the card first, so the offer only shows on a PC where it
 works. For a long 4K cut it can be the difference between a day and a few hours. Health

@@ -88,6 +88,15 @@ On Windows use `.\dev.ps1` with the same commands. Without `dev.sh`,
 `pip install -e ".[dev]"`, then `python -m fanscut serve`. To get the UI from
 the Python server, run `npm run build` in `ui/` first.
 
+## First start
+
+1. FansCut connects to Plex, Radarr and Sonarr on the same computer by itself. If it finds
+   none, the first page asks where your films are: choose **Set it up yourself** for a
+   folder, or for apps on another computer.
+2. The [ready-made movies](virtual-movies.md#ready-made) you have the films for are on the
+   first page. **Add to Plex** puts one in your Plex. If Plex needs a program for that
+   first, the page names it.
+
 ## CLI
 
 There's also a small CLI:

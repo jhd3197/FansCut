@@ -18,8 +18,16 @@ export const SOURCE_NAMES = {
 export const labelTitle = (label, source) =>
   `${label}${source ? ` (${SOURCE_NAMES[source] || source})` : ''}`;
 
+const APPS = { plex: 'Plex', radarr: 'Radarr', sonarr: 'Sonarr' };
+
+// What "Find apps on this computer" did.
+export function foundApps({ filled, found }) {
+  if (filled.length) return `Connected ${filled.map((s) => APPS[s]).join(', ')} and saved.`;
+  return found.length ? `Found ${found.map((f) => APPS[f.service]).join(', ')}; already set up.` : 'No Plex, Radarr or Sonarr found on this computer.';
+}
+
 // Sidebar footer: which sources are on and where the library lives, from the
-// (masked) settings. {label: 'Plex · Sonarr', root: '/media'} or null.
+// (masked) settings. {on: 2, label: 'Plex · Sonarr', root: '/media'} or null.
 export function sourceSummary(cfg) {
   const lib = cfg?.library;
   if (!lib) return null;
@@ -27,5 +35,5 @@ export function sourceSummary(cfg) {
     ['Folder', lib.folder?.path || lib.movies?.path]].filter(([, v]) => v).map(([n]) => n);
   const host = (u) => { try { return new URL(u).host; } catch { return u; } };
   const root = lib.folder?.path || lib.movies?.path || (lib.plex?.url && host(lib.plex.url)) || '';
-  return { label: on.length ? on.join(' · ') : 'No source set up', root };
+  return { on: on.length, label: on.length ? on.join(' · ') : 'No source set up', root };
 }

@@ -44,6 +44,9 @@ export const leftOut = (titles, most = 4) => `Not in your library, so left out: 
 // this says what it is made of.
 export const plays = (titles) => `Plays ${titles.length > 2 ? `${titles[0]} and ${titles.length - 1} more` : titles.join(' and ')} from your library`;
 
+// The ready-made cuts there is no movie of yet.
+export const notMade = (ready) => ready.filter((r) => !r.joined);
+
 // "58 of 61 episodes" of a ready-made cut.
 export const haveOf = (r) => `${r.have === r.count ? `All ${r.count}` : `${r.have} of ${r.count}`} ${r.episodes ? 'episodes' : 'films'}`;
 

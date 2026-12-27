@@ -29,13 +29,13 @@ describe('sourceSummary', () => {
   it('names the sources that are on and the library root', () => {
     const cfg = { library: { plex: { url: 'http://plex.lan:32400' }, sonarr: { url: '' },
       radarr: { url: '' }, folder: { path: '/media' }, movies: { path: '' } } };
-    expect(sourceSummary(cfg)).toEqual({ label: 'Plex · Folder', root: '/media' });
+    expect(sourceSummary(cfg)).toEqual({ on: 2, label: 'Plex · Folder', root: '/media' });
   });
 
   it('falls back to the Plex host, and says when nothing is set up', () => {
     expect(sourceSummary({ library: { plex: { url: 'http://plex.lan:32400' } } }))
-      .toEqual({ label: 'Plex', root: 'plex.lan:32400' });
-    expect(sourceSummary({ library: {} })).toEqual({ label: 'No source set up', root: '' });
+      .toEqual({ on: 1, label: 'Plex', root: 'plex.lan:32400' });
+    expect(sourceSummary({ library: {} })).toEqual({ on: 0, label: 'No source set up', root: '' });
     expect(sourceSummary(null)).toBeNull();
   });
 });

@@ -292,6 +292,10 @@ keys, are secret or differ per computer. You have three ways to provide them:
    trimmed contents are the value. This is the Docker/Compose secrets style. If
    both `NAME` and `NAME_FILE` are set, `NAME` wins.
 
+A FansCut that has no source yet looks for Plex, Radarr and Sonarr on its own computer when
+it starts, and saves the addresses and keys it finds there in `config.yaml`. Set
+`FANSCUT_AUTODETECT=0` to turn that off.
+
 The settings API masks secrets (`••••`), and FansCut never logs them or puts
 them in error messages.
 

@@ -59,6 +59,15 @@ function Tools({ plex }) {
   );
 }
 
+// What Add to Plex still needs, where there is no movie yet to add.
+export function PlexNeeds() {
+  const { data: state, reload } = useApi('/virtual/plex', { quiet: true });
+  if (!state || state.ready) return null;
+  if (!state.set_up) return <p className="muted">FansCut can add these to your Plex once Plex is connected. <Link to="/settings?section=sources">Connect it in Settings</Link></p>;
+  if (state.missing.length > 0) return <Tools plex={{ state, reload, busy: false }} />;
+  return <p className="muted">Plex runs on another computer. Make one first: its page says how to add it there.</p>;
+}
+
 // Plex runs on another computer: the drive has to be turned on there, by hand.
 function Elsewhere({ v, plex, origin, auth }) {
   const { state, add, busy, step } = plex;
@@ -97,7 +106,7 @@ function Elsewhere({ v, plex, origin, auth }) {
 export function InPlex({ v, plex, origin, auth }) {
   const { state, step, off, busy } = plex;
   if (!state) return null;
-  if (!state.set_up) return <p className="muted">FansCut can add this movie to your Plex once Plex is connected. <Link to="/settings">Connect it in Settings</Link></p>;
+  if (!state.set_up) return <p className="muted">FansCut can add this movie to your Plex once Plex is connected. <Link to="/settings?section=sources">Connect it in Settings</Link></p>;
   return (
     <div className="virt-plex">
       {step === 'adding' && (
