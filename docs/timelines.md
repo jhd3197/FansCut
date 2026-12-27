@@ -14,7 +14,8 @@ can be turned back into content).
    parts that need them.
 2. Run **Sync**. Each anchor is matched against your own files, so BluRay vs
    streaming vs TV offsets, mid-episode ad cuts and even PAL speedups are
-   corrected.
+   corrected. In the release the cut was made from, every time stays as it is. In a
+   copy that only starts earlier or later, all cut points move together, to the frame.
 3. Review the sync report, with per-cut previews.
 4. Choose **Build and add to Plex** on the cut's page. The film goes into Plex by
    itself when it is done, and you can leave the page. **Only build** makes the file;
@@ -44,6 +45,40 @@ chronology notes, and "Export + anchors" to share the result.
 everyone in the [fanscut-community](https://github.com/jhd3197/fanscut-community)
 index, whose CI checks each entry.
 
+## Notes
+
+You can write notes on the whole cut and on single scenes. They are in the cut file, next to
+the times, and all of them are optional:
+
+```json
+{
+  "title": "The Long Tide",
+  "notes": [
+    "The songs stay in.",
+    "Made for the extended editions.",
+    "Picture of the first film sharpened with ExampleSharp 2.1."
+  ],
+  "parts": [{ "title": "One", "segments": [
+    { "src": "M901", "start": 312.4, "end": 498.0,
+      "desc": "The harbour at night",
+      "note": "Starts a minute later, so the storm comes sooner." }
+  ]}]
+}
+```
+
+- `notes` is a list of up to 50 notes on the cut. If you improved the picture with an AI
+  model, this is the place to name it and its version.
+- `desc` says what a scene is. The cut's page and the editors show it as the scene's name.
+- `note` is what you have to say about that scene, such as why it is cut that way.
+
+Each one is plain text on one line, up to 500 characters.
+
+Write them in **Arrange**, under the preview, or in the advanced editor. The cut's page shows
+them. A note doesn't touch the cut points: what **Sync** matched stays, and so do the ones you
+moved by hand.
+
+For what changed from one version of a cut to the next, use the releases of its GitHub repo.
+
 ## Movies as sources
 
 Timeline sources can also be **movies** (Radarr, Plex movie sections, or a
@@ -51,6 +86,9 @@ movies folder with one subfolder per movie): a source keyed `M<tmdb id>` with
 `{"kind": "movie", "tmdb": 27205, "edition": "extended"}`. If a scene's
 anchors don't exist in your edition (theatrical vs extended), sync marks the
 segment "not in your edition" and the render skips it with a warning.
+
+A source can also have a `title`. Leave it out to keep the names of films out of a
+public file: the id is enough, and FansCut fills in the names it knows.
 
 Segments accept `xfade_ms` for an audio crossfade that keeps sync by letting
 the outgoing audio run past the video cut. A single-part timeline renders as
@@ -86,7 +124,8 @@ Segments take optional edit operations, all applied to your own footage:
   [virtual movie](virtual-movies.md#how-one-leads-into-the-next) leads into it
   (`style`: `best`, `blend`, `cut`, `intermission`; a build plays it as a cut)
 - `j_cut` / `l_cut`
-- a music bridge (`audio.src` from another source)
+- a sound from another scene (`audio.src` and `audio.start`), see
+  [Scenes over a sound](#scenes-over-a-sound)
 - `title` cards (bundled Inter)
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
@@ -98,3 +137,31 @@ a line borrowed from another scene (`audio.src`) brings its subtitle, and a J-cu
 moves it with the sound. With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.
+
+## Scenes over a sound
+
+A song or a speech keeps playing while other scenes are shown, like a music video or a
+trailer. In the full editor (**Advanced** on the Arrange page), choose **Scenes over a sound**:
+
+1. Pick the film the sound is from, and where the sound starts and ends. **Hear the start**
+   and **Hear the end** play those moments. **Use this sound** puts it in the cut.
+2. Pick a scene, how far into the sound it comes and how many seconds it stays, then
+   **Lay it over the sound**. The next scene goes on where this one ends. Where there is no
+   scene, you see the picture that belongs to the sound.
+3. **Play it** plays the sound with its scenes before anything is built. FansCut first makes
+   a small copy of each scene, at most 60 a minute. **Next scene starts here** stops it and
+   takes that moment for the next scene.
+
+The sound never moves. Change where a scene starts or ends, or take it off again, and only
+the picture changes. Fade in, fade out and volume are for the whole sound.
+
+In the cut file each scene names its own sound, and the sound goes on because every
+`audio.start` is where the one before it stopped:
+
+```json
+{ "src": "TIDE", "start": 66, "end": 76, "audio": { "fade_in": 1 } },
+{ "src": "REEF", "start": 25.9, "end": 30.9, "audio": { "src": "TIDE", "start": 76 } },
+{ "src": "TIDE", "start": 81, "end": 145, "audio": { "fade_out": 2 } }
+```
+
+A sound that goes on like this is built without a break at the cuts.

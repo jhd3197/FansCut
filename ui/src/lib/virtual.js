@@ -44,6 +44,9 @@ export const leftOut = (titles, most = 4) => `Not in your library, so left out: 
 // this says what it is made of.
 export const plays = (titles) => `Plays ${titles.length > 2 ? `${titles[0]} and ${titles.length - 1} more` : titles.join(' and ')} from your library`;
 
+// The ready-made cuts there is no movie of yet.
+export const notMade = (ready) => ready.filter((r) => !r.joined);
+
 // "58 of 61 episodes" of a ready-made cut.
 export const haveOf = (r) => `${r.have === r.count ? `All ${r.count}` : `${r.have} of ${r.count}`} ${r.episodes ? 'episodes' : 'films'}`;
 
@@ -307,3 +310,6 @@ export function withWay(steps, ways, step, id) {
 }
 
 export const wingetCommand = (id) => `winget install --exact --id ${id}`;
+
+// Linux: lets other users, such as Plex's own, open a drive that this user turned on.
+export const LET_PLEX_IN = 'echo user_allow_other | sudo tee -a /etc/fuse.conf';

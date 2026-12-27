@@ -866,7 +866,8 @@ class VirtualService:
         shows = [s["src"] for s in segments if sources[s["src"]].get("kind") != "movie"]
         library: dict[str, Any] = {}
         if shows:
-            series = series or self.core._timeline_key(cut)
+            series = series or self.core._timeline_key(
+                {**cut, "series": readymade.show(cut["series"])})
             library |= self._show(series)
         if len(shows) < len(segments):
             library |= {f"M{tmdb}": m for tmdb, m in finder.by_tmdb(

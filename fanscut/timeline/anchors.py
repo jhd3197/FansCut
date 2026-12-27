@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -29,6 +30,7 @@ from ..render import ffmpeg
 WINDOW = 4.0  # seconds each side of the cut point
 AUDIO_FPS = 10  # fingerprint/audio.py frame rate
 VIDEO_FPS = 4
+PHASES = 6  # looked for between those too: a moving picture is another one a frame later
 AUDIO_BER_MAX = 0.32  # accept an audio match under this bit error rate
 VIDEO_DIST_MAX = 5.0  # true dHash matches score <1; unrelated content ~9+ (tuned on fixtures)
 VIDEO_CLEAR = 1.0  # and it must fit that much better than any place a second or more away
@@ -181,7 +183,7 @@ def make_anchors(ff: FFmpegCfg, path: str, t: float, fp: FingerprintCfg,
 # -- matching on import (user side) ------------------------------------------------
 def _video_at(ff: FFmpegCfg, path: str, start: float, duration: float) -> np.ndarray:
     crop = ffmpeg.detect_crop(ff, path, start, min(duration, 60.0))
-    return ffmpeg.decode_video(ff, path, start, duration, VIDEO_FPS, crop)
+    return ffmpeg.decode_video(ff, path, start, duration, VIDEO_FPS * PHASES, crop)
 
 
 def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
@@ -208,9 +210,14 @@ def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
                         "method": "audio", "confidence": round(1 - ber / AUDIO_BER_MAX, 3)}
         if video_bits is not None:
             frames = _video_at(ff, path, start, duration)
-            pos, dist = match_video(video_bits, video_hashes(frames))
+            hashes = video_hashes(frames)
+            tried = [(*match_video(video_bits, hashes[p::PHASES]), p) for p in range(PHASES)]
+            pos, dist, phase = min((x for x in tried if x[0] >= 0), key=lambda x: x[1],
+                                   default=(-1, 64.0, 0))
             if pos >= 0 and dist <= VIDEO_DIST_MAX:
-                hit = start + lead + (pos + 0.5) / VIDEO_FPS
+                # ffmpeg takes the last picture before the next half step. With the longer steps
+                # of an anchor that is 2 phases later in the film.
+                hit = start + lead + (pos + (phase - (PHASES // 2 - 1)) / PHASES) / VIDEO_FPS
                 return {"time": round(hit, 2), "offset": round(hit - t, 2),
                         "method": "video", "confidence": round(1 - dist / VIDEO_DIST_MAX, 3)}
         return None
@@ -280,3 +287,135 @@ def reconcile(boundaries: list[dict[str, Any]]) -> dict[str, Any]:
                     "outlier": outlier,
                     "low_confidence": not own or bnd.get("confidence", 0) < 0.3})
     return {"strategy": strategy, "boundaries": out}
+
+
+# -- a whole film's cut points at once -------------------------------------------------
+FINE = 0.2  # a match is up to this far off: it is looked for in steps of 0.1 or 0.25 s
+LOOKS = 9  # cut points whose sound is looked at closely: enough for a median
+FRAMES = 5  # ... and whose picture is, to find the frame
+
+
+def close_look(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float, offset: float,
+               anchor: str) -> float | None:
+    """The offset of an audio match to a hundredth of a second: the anchor is made again from
+    the user's file, a little earlier and later each time, until it is most like the author's."""
+    want = decode_bits(anchor, 39)
+    start = max(t - WINDOW, 0.0) + offset - FINE
+    if start < 0:
+        return None
+    try:
+        pcm = ffmpeg.decode_audio(ff, path, start, 2 * WINDOW + 0.35 + 2 * FINE, fp.sample_rate)
+    except AppError:
+        return None
+    size, step = int((2 * WINDOW + 0.35) * fp.sample_rate), fp.sample_rate // 100
+    wrong = []
+    for k in range(round(2 * FINE * 100) + 1):
+        bits = binarize(features(pcm[k * step:k * step + size], fp.sample_rate)[:len(want) + 2])
+        if len(bits) != len(want):
+            break
+        wrong.append(float((bits != want).mean()))
+    if not wrong or min(wrong) > AUDIO_BER_MAX:
+        return None
+    return round(offset - FINE + int(np.argmin(wrong)) / 100, 3)
+
+
+def agreed(places: list[tuple[int, float]]) -> float:
+    """How many frames, from what each place says and how clearly it says it. A picture that
+    hardly moves fits several frames about as well, so it has little say.
+
+    A whole number where the places agree. They don't when the frames of the two files fall
+    between each other: then it is the average."""
+    middle = float(np.median([n for n, _ in places]))
+    near = [(n, clear) for n, clear in places if abs(n - middle) <= 1]
+    said = [clear for _, clear in near]
+    if not sum(said):
+        return middle
+    n = float(np.average([n for n, _ in near], weights=said))
+    return float(round(n)) if abs(n - round(n)) < 0.1 else n
+
+
+def frames_moved(ff: FFmpegCfg, path: str, fps: float, about: int, reach: int,
+                 marks: list[tuple[float, str]]) -> float | None:
+    """How many frames the picture has moved, `about` give or take `reach`. Sound can't tell:
+    in many files it starts some hundredths of a second before or after the picture."""
+    def movement(mark: str) -> float:
+        h = decode_hashes(mark)
+        return float(_popcount(np.bitwise_xor(h[1:], h[:-1])).mean()) if len(h) > 1 else 0.0
+
+    best = []
+    # a still picture fits every frame: take the places where the most happens
+    for t, mark in sorted(marks, key=lambda m: -movement(m[1]))[:FRAMES]:
+        want, first = decode_hashes(mark), max(t - WINDOW, 0.0)
+        wrong: dict[int, float] = {}
+        try:
+            crop = ffmpeg.detect_crop(ff, path, max(first + about / fps, 0.0), 2 * WINDOW)
+            for n in range(about - reach, about + reach + 1):
+                if first + n / fps < 0:
+                    continue
+                got = video_hashes(ffmpeg.decode_video(ff, path, first + n / fps, 2 * WINDOW,
+                                                       VIDEO_FPS, crop))
+                m = min(len(got), len(want))
+                if m:
+                    wrong[n] = float(_popcount(np.bitwise_xor(got[:m], want[:m])).mean())
+        except AppError:
+            continue
+        n = min(wrong, key=lambda n: wrong[n], default=about)
+        if wrong and wrong[n] <= VIDEO_DIST_MAX:
+            others = [w for m, w in wrong.items() if m != n]
+            best.append((n, min(others) - wrong[n] if others else 0.0))
+    return agreed(best) if best else None
+
+
+def settle(ff: FFmpegCfg, fp: FingerprintCfg, path: str, rec: dict[str, Any],
+           marks: list[dict[str, str] | None]) -> tuple[dict[str, Any], Callable[[float], float]]:
+    """reconcile() for a cut that takes many scenes from one file: (the report, how far any
+    other moment of that file has moved).
+
+    One match is a tenth of a second coarse. That is two or three frames: each cut would show
+    a flash of the next shot, and scenes that follow on would repeat or lose a bit. So the
+    cut points that agree all move by the same number of frames, which is none in the release
+    the cut was made from. `marks`: the anchors, in the order of the cut points.
+    """
+    bounds = rec["boundaries"]
+    found = [b for b in bounds if b["offset"] is not None]
+    if not found:
+        return rec, lambda t: 0.0
+    if rec["strategy"] == "per-boundary":
+        ts, offs = (np.array([b[k] for b in found]) for k in ("t", "offset"))
+        return rec, lambda t: float(offs[np.abs(ts - t).argmin()])
+    if rec["strategy"] == "linear":
+        a, b0 = np.polyfit([b["t"] for b in found], [b["offset"] for b in found], 1)
+
+        def moved(t: float) -> float:
+            return float(a * t + b0)
+    else:
+        middle = float(np.median([b["offset"] for b in found]))
+        near = sorted(((b, m) for b, m in zip(bounds, marks, strict=True)
+                       if m and b["offset"] is not None
+                       and abs(b["offset"] - middle) <= FINE + 0.1),
+                      key=lambda p: -p[0]["confidence"])
+        heard = [p for p in near if p[0]["method"] == "audio"]
+        looks = [x for b, m in heard[:LOOKS]
+                 if (x := close_look(ff, fp, path, b["t"], b["offset"], m["a"])) is not None]
+        # without a look only pictures matched, as in a dub
+        shift = float(np.median(looks)) if looks else middle
+        try:
+            fps = float((ffmpeg.probe(ff, path).get("video") or {}).get("fps") or 0)
+        except AppError:
+            fps = 0.0
+        if looks and abs(shift) < 0.005:
+            shift = 0.0  # the very same sound
+        elif fps > 0:
+            about = round(shift * fps)
+            frame = frames_moved(ff, path, fps, about, 2 if looks else round(fps / VIDEO_FPS),
+                                [(b["t"], m["v"]) for b, m in near if "v" in m])
+            shift = (about if frame is None else frame) / fps
+            if frame is None and abs(shift) <= FINE:
+                shift = 0.0
+
+        def moved(t: float) -> float:
+            return shift
+    out = [b if b["offset"] is not None and abs(b["offset"] - moved(b["t"])) > FINE + 0.1
+           and not b["outlier"] else {**b, "corrected": round(b["t"] + moved(b["t"]), 3)}
+           for b in bounds]
+    return {**rec, "boundaries": out}, moved

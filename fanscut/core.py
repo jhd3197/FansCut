@@ -715,7 +715,8 @@ class Core:
             self.db.execute("UPDATE timelines SET title = ?, doc = ?, updated_at = ? WHERE id = ?",
                             (clean["title"], dumps(clean),
                              _dt.datetime.now().isoformat(timespec="seconds"), tid))
-            self.db.execute("DELETE FROM timeline_syncs WHERE timeline_id = ?", (tid,))
+            if not tl_recipe.same_places(json.loads(row["doc"]), clean):  # a new note is no reason
+                self.db.execute("DELETE FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         return self.get_timeline(tid)
 
     def delete_timeline(self, tid: str) -> None:
@@ -832,6 +833,7 @@ class Core:
         total = sum(len(v) for v in bounds.values())
         done = 0
         sources: dict[str, Any] = {}
+        moved: dict[str, Callable[[float], float]] = {}
         for src, blist in sorted(bounds.items()):
             path, _dur = files.get(src, (None, None))
             entry = doc["sources"].get(src, {})
@@ -854,7 +856,9 @@ class Core:
                                | {"anchored": bool(b["anchors"])} | r)
                 done += 1
                 ctx.progress(done / total, f"{src} {b['side']} of part {b['part']}")
-            rec = anchors_mod.reconcile(results)
+            rec, moved[src] = anchors_mod.settle(self.cfg.ffmpeg, self.cfg.fingerprint, path,
+                                                 anchors_mod.reconcile(results),
+                                                 [b["anchors"] for b in blist])
             matched = sum(1 for r in results if r["method"] != "none")
             # per-segment: anchors present but nothing matched = not in this edition
             segs: dict[str, str] = {}
@@ -874,7 +878,12 @@ class Core:
             sources[src] = {"matched": matched > 0, "matched_boundaries": matched,
                             "total_boundaries": len(results), "segments": segs, **meta, **rec}
         report = {"timeline_id": tid, "sources": sources,
-                  "unmatched_sources": [s for s, v in sources.items() if not v["matched"]]}
+                  "unmatched_sources": [s for s, v in sources.items() if not v["matched"]],
+                  # sound borrowed from another scene moves with that scene's file
+                  "sounds": {f"{pi}:{si}": round(a["start"] + moved[a["src"]](a["start"]), 3)
+                             for pi, part in enumerate(doc["parts"], start=1)
+                             for si, seg in enumerate(part["segments"], start=1)
+                             if (a := seg.get("audio") or {}).get("src") in moved}}
         old = self.db.one("SELECT report FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         kept = (json.loads(old["report"]).get("overrides") or {}) if old else {}
         names = {f"{b['part']}:{b['segment']}:{b['side']}" for v in sources.values()
@@ -978,6 +987,15 @@ class Core:
         except NotFoundError:
             return doc["series"].get("title", "Timeline")  # movie-only timeline
 
+    def _timeline_name(self, key: str, doc: dict[str, Any]) -> str:
+        """What the finished film or show is called."""
+        series = self._timeline_series_title(key, doc)
+        if key.startswith("movie:") and series == doc["title"]:
+            return plan.safe_name(series)  # a cut of films, with a name of its own
+        from .timeline import render as tl_render
+
+        return tl_render.show_name(series, doc["title"])
+
     def _toggle_state(self, doc: dict[str, Any],
                       files: dict[str, tuple[str | None, float | None]],
                       variant: str | None, toggles: dict[str, bool] | None
@@ -1009,7 +1027,7 @@ class Core:
         corr = tl_render.corrected_map(report)
         skip = self._skip_set(report)
         off, tview, vlabel = self._toggle_state(doc, files, variant, toggles)
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         parts = []
         for pi, part in enumerate(doc["parts"]):
@@ -1040,7 +1058,12 @@ class Core:
     def _film_there(self, out: Path) -> reuse.Film | None:
         """The film from an earlier build of this part, to copy unchanged pieces from."""
         kept = self.renders.pieces(str(out))
-        return reuse.recall(str(out), kept, ffmpeg.version(self.cfg.ffmpeg) or "") if kept else None
+        return reuse.recall(str(out), kept, self._encoder()) if kept else None
+
+    def _encoder(self) -> str:
+        """The ffmpeg that makes the films. A busy PC can be slow to say: without an answer
+        a long cut would be encoded all over, so this waits longer than Health does."""
+        return ffmpeg.version(self.cfg.ffmpeg, timeout=120) or ""
 
     def _timeline_part_path(self, show: str, doc: dict[str, Any], pi: int,
                             part_title: str) -> Path:
@@ -1102,7 +1125,7 @@ class Core:
                 for pi in range(len(doc["parts"]))]
         if not any(cut.segments for cut, _ in cuts):
             raise AppError("Nothing to render. Check the selected variant and skipped scenes.")
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
         show_dir = self.cfg.output_dir / show
@@ -1162,13 +1185,14 @@ class Core:
                     copied += rp.copied_seconds
                     stats.append({"runtime": round(cut.final_runtime, 1), "mode": rp.mode,
                                   "quality": quality, "copied": round(rp.copied_seconds, 1),
+                                  "gpu": self.cfg.ffmpeg.nvenc,
                                   "seconds": round(time.monotonic() - t0, 1),
                                   "height": self._out_height(cut)})
                     self.renders.drop_path(str(out), except_hash=h)
                     self.renders.add(h, key, f"{doc['title']} · part {pi + 1}", str(out),
                                      rp.mode, bool(keep), job_id=ctx.job_id,
                                      pieces=reuse.remember(str(out), rp.fps, rp.made,
-                                                           ffmpeg.version(self.cfg.ffmpeg) or ""))
+                                                           self._encoder()))
                     outputs.append(str(out))
                 ctx.phase(4, 5, "Subtitles and poster", f"part {pi + 1} of {n_parts}")
                 subs_written, subs_warn = subs.write_sidecars(
@@ -1395,7 +1419,7 @@ class Core:
         from .timeline import render as tl_render
 
         doc, key, _report = self._timeline_ctx(tid)
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         names = [show]
         for v in doc.get("variants", []):  # a variant build is "<show> (<label>)"
             names.append(tl_render.with_variant(show, v["label"]))
@@ -1440,15 +1464,18 @@ class Core:
                 continue
         return max(heights, default=0)
 
-    def _measured_speed(self, mode: str, res: str, fast: bool = False) -> float | None:
-        """Speed of the last builds on this machine with this mode, quality and source size:
-        output seconds over wall seconds, summed, so long builds count more than tiny ones."""
+    def _measured_speed(self, mode: str, res: str, fast: bool = False,
+                        gpu: bool = False) -> float | None:
+        """Speed of the last builds on this machine with this mode, quality, source size and
+        encoder: output seconds over wall seconds, summed, so long builds count more than tiny
+        ones. Builds from before FansCut noted the encoder are left out."""
         made = took = 0.0
         for r in self.db.query("SELECT result FROM jobs WHERE kind = 'timeline_render' AND"
                                " status = 'done' ORDER BY updated_at DESC LIMIT 30"):
             for st in (json.loads(r["result"]).get("stats") or []):
                 if (st.get("mode") == mode and st.get("seconds", 0) > 0
                         and not st.get("copied")  # says little about how fast it encodes
+                        and (mode == "copy" or st.get("gpu") == gpu)
                         and (st.get("quality") == "fast") == fast
                         and self._res_class(int(st.get("height") or 0)) == res):
                     made += float(st["runtime"])
@@ -1459,7 +1486,9 @@ class Core:
 
     def timeline_estimate(self, tid: str, variant: str | None = None) -> dict[str, Any]:
         """CutDetail's "Build on this PC" and Build's Best / Fast choice: how long, how big,
-        and why. `fast` is None when it would make the same thing as `best`."""
+        and why. `fast` is None when it would make the same thing as `best`. `card` says how
+        long both would take on this PC's graphics card, when it works and isn't used; `gpu`
+        is True when there is nothing to turn on."""
         dry = self.timeline_dry_run(tid, "auto", variant, reusing=True)
         live = [p for p in dry["parts"] if not p.get("skipped")]
         files = {s["file"] for p in live for s in p["segments"] if s.get("file")}
@@ -1486,11 +1515,13 @@ class Core:
             except OSError:
                 continue
 
-        def option(fast: bool, copied: list[float]) -> dict[str, Any]:
+        on_card = self.cfg.ffmpeg.nvenc
+
+        def option(fast: bool, copied: list[float], gpu: bool = on_card) -> dict[str, Any]:
             seconds, basis, size = 0.0, "measured", 0.0
             for p, there in zip(live, copied, strict=True):
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
-                speed = self._measured_speed(mode, res, fast)
+                speed = self._measured_speed(mode, res, fast, gpu)
                 if speed is None:
                     basis = "typical"
                     if mode == "copy":
@@ -1498,7 +1529,7 @@ class Core:
                     else:
                         kind = "fast" if fast and res == "4k" else "encode"
                         speed = self.TYPICAL_SPEED[(kind, res)]
-                        if self.cfg.ffmpeg.nvenc:
+                        if gpu:
                             speed *= self.GPU_FACTOR
                         elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
                             speed *= self.HEVC_FACTOR
@@ -1537,8 +1568,14 @@ class Core:
             quick = self.timeline_dry_run(tid, "auto", variant, quality="fast", reusing=True)
             fast = {**option(True, [p["copied"] for p in quick["parts"] if not p.get("skipped")]),
                     "name": "Fast · 1080p"}
+        card = None
+        if not on_card and (fast or any(p["mode"] != "copy" for p in live)) and ffmpeg.card_works(
+                self.cfg.ffmpeg, hdr or self.cfg.ffmpeg.video_codec == "hevc"):
+            none = [0.0] * len(live)  # what the processor made is not copied into it
+            card = {"best": option(False, none, True)["seconds"],
+                    "fast": option(True, none, True)["seconds"] if fast else None}
         return {**{k: best[k] for k in ("seconds", "label", "basis")}, "reasons": reasons,
-                "best": best, "fast": fast, "parts": len(live), "gpu": self.cfg.ffmpeg.nvenc,
+                "best": best, "fast": fast, "parts": len(live), "gpu": card is None, "card": card,
                 "runtime": dry["runtime"]}
 
     def set_timeline_options(self, tid: str, auto_rebuild: bool) -> dict[str, Any]:

@@ -7,6 +7,7 @@ needs forced subtitles in the viewer's language. Only metadata: no media.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 KNOWN_MOVIES: list[dict[str, Any]] = [
@@ -81,6 +82,15 @@ def movie(tmdb: int | None, title: str = "", year: int | None = None) -> dict[st
         if n and n in {norm(x) for x in names} and (not year or year == k["year"]):
             return k
     return None
+
+
+def called(source: dict[str, Any], said: str) -> str:
+    """The name of a film or show a cut needs. `said` is what the cut calls it: some say
+    nothing or only "Film 1", to keep real names out of public files."""
+    if said and not re.fullmatch(r"(film|movie|show|series) \d+", said, re.I):
+        return said
+    k = movie(source.get("tmdb")) or series(source.get("tvdb"))
+    return str(k["title"]) if k else said
 
 
 def series(tvdb: int | None, title: str = "") -> dict[str, Any] | None:

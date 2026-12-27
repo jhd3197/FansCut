@@ -9,6 +9,54 @@ films' own files stay as they are. The steps are done by Real-ESRGAN or by NVIDI
 effects for RTX cards; FansCut downloads them when you press the button.
 See `docs/virtual-movies.md`.
 
+## 0.1.10
+
+The first page now gets a new FansCut going. The ready-made movies you have the films for
+are on it, each with **Add to Plex**. If Plex still needs something for that, such as a
+program for the drive, the page says what and how; before, the button was just missing. A
+FansCut without any films asks where they are.
+
+**Add all to Plex** puts every ready-made movie you have all of in your Plex with one
+button, on the first page and under Virtual movies. The ones that need no converted copies
+go first, and the page shows how far they are and what went wrong with one that failed.
+
+A new FansCut connects to the Plex, Radarr and Sonarr on its computer by itself. That was
+meant to work already, but the downloads and `fanscut serve` skipped it. One that is set up
+is not changed, and `FANSCUT_AUTODETECT=0` turns it off.
+
+**Add to Plex** now works on Linux when Plex has a user of its own, which is the usual way
+to install it. The page says so first and has the command that lets Plex in. Where the
+home folder is closed to other users, as on Ubuntu, the drive goes in `/var/tmp`; until
+now Plex could not reach it whatever you did. After a crash of the drive on Linux or macOS
+it comes back by itself, and on a Mac FansCut finds rclone when you open it with a double-click.
+
+The ready-made movie of a show is also offered when your shows come from a plain folder,
+without TVDB ids in the names.
+
+The Build page says how much time your NVIDIA graphics card would save, and turns it on
+with one click. FansCut tries the card first, so the offer only shows on a PC where it
+works. For a long 4K cut it can be the difference between a day and a few hours. Health
+now tests the card too; before, it only looked for the encoder's name, which most ffmpeg
+builds have on any PC.
+
+Write notes on a cut and on single scenes, for example why a scene starts later. They are
+saved in the cut file as `notes` and `note`. You write them in **Arrange**, and the cut's
+page shows them, with the name of each scene. See `docs/timelines.md`.
+
+Changing only a cut's words, such as its title or a note, no longer throws away the matched
+cut points.
+
+**Scenes over a sound** in the full editor: pick a song or a speech from where to where,
+then lay other scenes over it, like a music video or a trailer. The sound stays whole
+whatever you do to the scenes, and **Play it** plays it all before you build. See
+`docs/timelines.md`.
+
+A sound that goes on over a cut no longer drops for a few thousandths of a second at the
+cut. Build a cut again to get it.
+
+In the full editor you can jump to any moment of the preview, and the length of a scene
+counts its speed and the last frame it holds.
+
 A long cut that you change is built again much sooner. Only the parts that changed are
 encoded; the others are copied out of the film from before, without losing quality. This
 works for films built from this version on.
@@ -17,9 +65,27 @@ A blend between two films no longer fails with "can't convert negative int to un
 It did for some files, mostly ones that ffmpeg wrote with AAC sound, and then the whole
 joined movie could not be saved.
 
+A cut made from another release finds its places in files with holes in their sound. Those
+moved everything after a hole, so a film could end seconds too early, and FansCut was sure
+of it. Finding intros and credits was off in the same files.
+
 Subtitles of a cut follow what you hear. A line borrowed from another scene had no
 subtitle, or the one of the scene you see. A line that starts before its picture, or runs
-on after it, was cut short. Build a cut again to get them.
+on after it, was cut short. A line whose start was cut away could show for up to a second
+with nothing said; it is left out now. Build a cut again to get them.
+
+On a busy PC a changed cut could be encoded from the start again without a word, because
+ffmpeg took too long to say its version. FansCut waits longer now. It also keeps trying to
+delete its work files when Windows still holds one.
+
+**Sync** lines a cut up to the exact frame, in every copy that only starts earlier or later.
+It was up to a tenth of a second off, even in the release a cut was made from, so a scene
+could end on a flash of the next shot. Sound borrowed from another scene now moves with its
+film. A copy that starts later is also found by its picture alone, as when its first sound
+track is a dub.
+
+A cut can leave out the names of its films. FansCut fills in the ones it knows, and a cut of
+films called "Took" is saved as "Took", not "Took timeline".
 
 ## 0.1.9
 

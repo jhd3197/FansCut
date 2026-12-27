@@ -314,3 +314,60 @@ def test_a_copy_that_is_not_right_is_encoded_instead(tmp_path, clips, monkeypatc
     assert not again.copied_seconds
     whole = built(tmp_path, now, tmp_path / "whole.mkv")
     assert np.array_equal(pictures(again.output)[1], pictures(whole.output)[1])
+
+
+@pytest.fixture(scope="module")
+def song(tmp_path_factory) -> str:
+    """A film with a tone that never repeats: a moment left out or heard twice shows."""
+    out = str(tmp_path_factory.mktemp("song") / "song.mkv")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "color=gray:size=64x48:rate=24000/1001", "-f", "lavfi", "-i",
+                    "aevalsrc='0.4*sin(2*PI*(200*t+9*t*t))':s=48000", "-t", "60", "-c:v",
+                    "libx264", "-preset", "ultrafast", "-g", "24", "-pix_fmt", "yuv420p",
+                    "-c:a", "flac", out], check=True)
+    return out
+
+
+def heard(tmp_path: Path, segs: list[Segment]) -> np.ndarray:
+    cut = CutPlan(segs, [], [], 0, sum(s.duration for s in segs), CutOptions())
+    rp = plan.build_plan(cut, FF, tmp_path / "out.mkv", tmp_path,
+                         lambda f: ffmpeg.probe(FF, f), mode="encode")
+    rp.command[rp.command.index("aac")] = "flac"
+    run.execute(rp, tmp_path, lambda _p: None)
+    return ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("kind", ["song", "own", "xfade", "dissolve", "j_cut"])
+def test_a_sound_that_carries_on_is_left_whole(tmp_path, clips, song, kind):
+    """It dipped at each cut, and up to half a frame was skipped or heard twice there."""
+    segs, at = [], 7.0
+    for k in range(13):
+        size = round((9.3 + k % 4 * 0.37) * FRAME, 3)
+        fx = {"audio": {"src": "SONG", "start": round(at, 3), "volume": 0.9}}
+        own = kind == "own" or (kind == "song" and k % 5 == 0)
+        start = at if own else 3.0 + k
+        fx = {"audio": {"volume": 0.9}} if own else fx
+        fx |= FX.get(kind, {}) if k else {}
+        segs.append(Segment("SONG" if own else f"S{k}", song if own else clips[k % 2],
+                            round(start, 3), round(start + size, 3), fx=fx,
+                            xfade_ms=100 if kind == "xfade" and k else 0,
+                            audio_file=None if own else song))
+        at += size
+    pcm = heard(tmp_path, segs)
+    want = ffmpeg.decode_audio(FF, song, 7.0, at - 7.0, 48000) * 0.9 * 0.5 ** 0.5  # now stereo
+    n = min(len(pcm), len(want)) - 960  # the end fades out, over 10 ms
+    assert abs(len(pcm) - len(want)) <= FRAME * 48000
+    assert np.abs(pcm[960:n] - want[960:n]).max() < 0.01
+
+
+@needs_ffmpeg
+def test_a_sound_that_jumps_still_fades_at_the_cut(tmp_path, clips, song):
+    def scene(k: int, at: float, **audio: float) -> Segment:
+        return Segment(f"S{k}", clips[0], 1.0, 2.001, audio_file=song,
+                       fx={"audio": {"src": "SONG", "start": at, **audio}})
+
+    for second in (scene(1, 5.1), scene(1, 6.0 + 0.001, volume=0.5), scene(1, 6.001, fade_in=0.2)):
+        pcm = np.abs(heard(tmp_path, [scene(0, 5.0), second]))
+        cut = round(24 * FRAME * 48000)
+        assert pcm[cut - 24:cut + 24].max() < 0.1 < pcm[cut - 2400:cut - 960].max()

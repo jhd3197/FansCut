@@ -455,9 +455,13 @@ function FilmGroups({ id, doc, segs, filmOf, colour, current, onPick }) {
             </div>
             {g.items.map((x) => (
               <button key={x.n} type="button" className="film-group-row cutp-row" aria-current={x.n === current ? 'true' : undefined}
-                aria-label={`Preview ${name} from ${hms(x.seg.start)}`} onClick={() => onPick(x.n)}>
+                aria-label={[`Preview ${name} from ${hms(x.seg.start)}`, x.seg.desc, x.seg.note].filter(Boolean).join('. ')} onClick={() => onPick(x.n)}>
                 <img src={sourceFrameUrl(id, x.seg.src, (x.seg.start + x.seg.end) / 2)} alt="" loading="lazy" />
-                <span className="mono tiny cutp-soft" style={{ flex: 1, minWidth: 0 }}>{hms(x.seg.start)} to {hms(x.seg.end)}</span>
+                <span className="cutp-scene">
+                  {x.seg.desc && <span className="cutp-scene-name">{x.seg.desc}</span>}
+                  <span className="mono tiny cutp-soft">{hms(x.seg.start)} to {hms(x.seg.end)}</span>
+                  {x.seg.note && <span className="cutp-scene-note">{x.seg.note}</span>}
+                </span>
                 <span className="mono tiny cutp-dim">{hms(x.dur)}</span>
               </button>
             ))}
@@ -556,6 +560,13 @@ export function CutDetail() {
 
         <BuildBand id={id} tl={tl.data} report={report} segs={segs} total={total} jobs={jobs} plex={plex} onSynced={syncRep.reload} />
         <ShareAsk only={{ kind: 'timeline', id }} now={jobs.render?.status} />
+
+        {doc.notes?.length > 0 && (
+          <section className="cutp-notes" aria-labelledby="cutp-notes">
+            <h2 id="cutp-notes">Notes</h2>
+            <ul>{doc.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+          </section>
+        )}
 
         <section className="cutp-build" aria-labelledby="cutp-in">
           <div className="cutp-build-head">

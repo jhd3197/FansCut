@@ -19,8 +19,14 @@ class PlexBody(BaseModel):
 
 @router.get("/virtual/plex")
 def plex_status(core: CoreDep) -> dict[str, Any]:
-    """What Add to Plex needs, and whether the drive is on."""
-    return core.in_plex.status()
+    """What Add to Plex needs, whether the drive is on, and how far the movies are."""
+    return {**core.in_plex.status(), "movies": core.in_plex.asked()}
+
+
+@router.post("/virtual/plex", status_code=202)
+def add_all_to_plex(core: CoreDep, body: PlexBody) -> dict[str, Any]:
+    """Make every ready-made movie the library has all of, and add each to Plex."""
+    return core.in_plex.submit_ready(body.folder)
 
 
 @router.delete("/virtual/plex/drive")

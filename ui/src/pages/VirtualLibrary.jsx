@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
-import { coverUrl, fmtBytes, haveOf, leftOut, needsCopies, plays, reasons, setGroups, virtualState } from '../lib/virtual.js';
+import { coverUrl, fmtBytes, haveOf, leftOut, needsCopies, notMade, plays, reasons, setGroups, virtualState } from '../lib/virtual.js';
 import { ArtPoster, Poster, Search, Section, enc, hm } from '../components/kit.jsx';
 import { ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { useJoinFilms } from '../lib/useJoinFilms.js';
+import { PlexNeeds } from './VirtualPlex.jsx';
 import './Virtual.css';
 
 const ACTIVE = ['queued', 'running'];
@@ -111,8 +112,8 @@ function Tiles({ id, title, note, sets, join, busy, plex }) {
   );
 }
 
-// Looks once by itself when there are series, or ready-made cuts, nobody has checked yet.
-function useFinder(unchecked) {
+// Looks once by itself when there are ready-made cuts, or `sets`, nobody has checked yet.
+function useFinder(unchecked, sets) {
   const q = useApi('/virtual/sets');
   const { act, msg, busy, clear } = useAct();
   const asked = useRef(false);
@@ -121,13 +122,45 @@ function useFinder(unchecked) {
   usePoll(q.reload, 2500, active);
   const { reload } = q;
   const look = () => act(async () => { await api('/virtual/sets/look', { method: 'POST' }); await reload(); });
-  const fresh = Boolean(q.data) && !active && !['failed', 'cancelled'].includes(job?.status) && (unchecked || q.data.sets.some((s) => s.state === 'unchecked'));
+  const fresh = Boolean(q.data) && !active && !['failed', 'cancelled'].includes(job?.status) && (unchecked || (sets && q.data.sets.some((s) => s.state === 'unchecked')));
   useEffect(() => {
     if (!fresh || asked.current) return;
     asked.current = true;
     api('/virtual/sets/look', { method: 'POST' }).then(reload, () => {});
   }, [fresh, reload]);
   return { q, job, active, look, act, msg, busy, clear };
+}
+
+// The ready-made cuts this library has films for, and the search that says what each one takes.
+function useReadyMade({ sets = true } = {}) {
+  const made = useApi('/virtual/ready', { quiet: true });
+  const ready = made.data?.ready || [];
+  const unchecked = ready.some((r) => !r.checked);
+  const finder = useFinder(unchecked, sets);
+  const { active } = finder;
+  const { reload } = made;
+  usePoll(reload, 5000, active && unchecked);
+  useEffect(() => { if (unchecked && !active) reload(); }, [unchecked, active, reload]);
+  return { ready, finder };
+}
+
+// The ones that are not made yet, for Discover.
+export function ReadyShelf() {
+  const open = notMade(useReadyMade({ sets: false }).ready);
+  const { join, msg, busy, clear } = useJoinFilms();
+  const plex = Boolean(useApi('/virtual/plex', { quiet: true }).data?.ready);
+  return (
+    <section className="box disc-ready" aria-labelledby="disc-ready">
+      <div className="disc-sec-head">
+        <h2 id="disc-ready">Ready-made movies</h2>
+        <Link to="/virtual" className="disc-all">All virtual movies</Link>
+      </div>
+      <p className="disc-meta">A whole series as one long movie, played straight from your own files.</p>
+      <PlexNeeds />
+      <Notice msg={msg} onClose={clear} />
+      <div className="grid">{open.map((r) => <ReadyTile key={r.id} r={r} join={join} busy={busy} plex={plex} />)}</div>
+    </section>
+  );
 }
 
 // Make the movie a cut file describes, from the files in this library.
@@ -155,13 +188,8 @@ function FromCut({ act, join, busy }) {
 export function VirtualLibrary() {
   usePageTitle('Virtual movies');
   const mine = useApi('/virtual');
-  const made = useApi('/virtual/ready', { quiet: true });
-  const ready = made.data?.ready || [];
-  const unchecked = ready.some((r) => !r.checked);
-  const { q, job, active, look, act, msg, busy, clear } = useFinder(unchecked);
-  const { reload: reloadMade } = made;
-  usePoll(reloadMade, 5000, active && unchecked); // until it is known what each one takes
-  useEffect(() => { if (unchecked && !active) reloadMade(); }, [unchecked, active, reloadMade]);
+  const { ready, finder } = useReadyMade();
+  const { q, job, active, look, act, msg, busy, clear } = finder;
   const { join, msg: joinMsg, busy: joining, clear: clearJoin } = useJoinFilms();
   const toPlex = Boolean(useApi('/virtual/plex', { quiet: true }).data?.ready);
   const [find, setFind] = useState('');
@@ -191,6 +219,7 @@ export function VirtualLibrary() {
       {ready.length > 0 && (
         <Section id="v-made" title="Ready-made" count={ready.length}>
           <span className="muted">Cut and checked already: where every film or episode starts and ends is found in your own files. One that doesn’t fit the others gets a converted copy first.</span>
+          <PlexNeeds />
           <div className="grid">{ready.map((r) => <ReadyTile key={r.id} r={r} join={join} busy={joining} plex={toPlex} />)}</div>
         </Section>
       )}

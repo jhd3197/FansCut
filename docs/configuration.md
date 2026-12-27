@@ -164,7 +164,7 @@ See [OP/ED and recap trimming](trimming.md).
 ffmpeg:
   binary: ffmpeg
   probe_binary: ffprobe
-  nvenc: false           # true = h264_nvenc instead of libx264 when re-encoding
+  nvenc: false           # true = encode on an NVIDIA card, several times faster
   crf: 20
   preset: medium         # x264 preset
   audio_bitrate: 192k    # stereo; surround sound is always 5.1 in AC-3 at 640k
@@ -292,6 +292,10 @@ keys, are secret or differ per computer. You have three ways to provide them:
    (`FANSCUT_PLEX_TOKEN_FILE=/run/secrets/plex_token`) point at a file whose
    trimmed contents are the value. This is the Docker/Compose secrets style. If
    both `NAME` and `NAME_FILE` are set, `NAME` wins.
+
+A FansCut that has no source yet looks for Plex, Radarr and Sonarr on its own computer when
+it starts, and saves the addresses and keys it finds there in `config.yaml`. Set
+`FANSCUT_AUTODETECT=0` to turn that off.
 
 The settings API masks secrets (`••••`), and FansCut never logs them or puts
 them in error messages.

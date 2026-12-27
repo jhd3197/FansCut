@@ -53,11 +53,13 @@ def ui_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "ui" / "dist"
 
 
-def _autodetect(cfg: Config, path: Path) -> None:
-    """Fill empty Plex/Radarr/Sonarr settings from the apps on this machine and
-    save them, so a local install needs no keys typed in. FANSCUT_AUTODETECT=0
-    turns it off."""
-    if os.environ.get("FANSCUT_AUTODETECT", "1") == "0":
+def connect_local(cfg: Config, path: Path) -> None:
+    """At the start of a FansCut that reads no library yet: connect the Plex, Radarr and
+    Sonarr on this machine and save that, so a local install needs no keys typed in. One
+    that is set up is left as it is. FANSCUT_AUTODETECT=0 turns it off."""
+    lib = cfg.library
+    if (os.environ.get("FANSCUT_AUTODETECT", "1") == "0" or lib.plex.url or lib.sonarr.url
+            or lib.radarr.url or lib.folder.path or lib.movies.path):
         return
     from .library import autodetect
 
@@ -144,7 +146,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
     if cfg is None:  # a real start (tests pass their own config and skip this)
         cfg = config.load(path)
         logs.setup(cfg.data_dir)
-        _autodetect(cfg, path)
+        connect_local(cfg, path)
         ensure_api_key(cfg, path)
     elif not cfg.server.api_key:
         cfg.server.api_key = security.new_key()
