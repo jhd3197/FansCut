@@ -1,6 +1,6 @@
 -- The community's database (Cloudflare D1, which is SQLite).
 CREATE TABLE IF NOT EXISTS cuts (
-  id         TEXT PRIMARY KEY,            -- its place in the address: harry-potter
+  id         TEXT PRIMARY KEY,            -- its place in the address: all-the-tides
   key        TEXT NOT NULL UNIQUE,        -- SHA-256 of the key its sharer's FansCut holds
   entry      TEXT NOT NULL,               -- what the list says about it (JSON)
   cut        TEXT NOT NULL,               -- the cut file (JSON): times, names, fingerprints
