@@ -3,7 +3,7 @@
 //
 //   GET    /index.json       every shared cut: {schema: 1, cuts: [entry]}
 //   GET    /cuts/<id>.json   one cut file
-//   GET    /<id>             a page about it, for people
+//   GET    /<id>             a page about it, for people. The website's, when SITE says where that is
 //   POST   /cuts             share one, or change it: {cut, made, by, note}
 //   DELETE /cuts/<id>        take it down
 //
@@ -124,6 +124,7 @@ async function answer(request, env) {
     const row = await read1(cut, 'cut');
     return row ? send(row.x, 'application/json', 200, 60) : fail(404, 'no such cut');
   }
+  if (env.SITE && (pathname === '/' || ID.test(pathname.slice(1)))) return Response.redirect(`${env.SITE}${pathname}${pathname === '/' ? '' : '/'}`, 302);
   if (pathname === '/') return page(homePage((await env.DB.prepare('SELECT count(*) AS n FROM cuts WHERE live = 1').first()).n));
   if (pathname === '/robots.txt') return send('User-agent: *\nAllow: /\n', 'text/plain', 200, 3600);
   const id = pathname.slice(1);

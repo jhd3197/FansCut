@@ -9,7 +9,7 @@ video, no pictures and no accounts.
 | --- | --- |
 | `GET /index.json` | Every shared cut, without its places |
 | `GET /cuts/<id>.json` | One cut, as FansCut makes it |
-| `GET /<id>` | Its page, for people with a link |
+| `GET /<id>` | Its page, for people with a link. With `SITE` set in `wrangler.jsonc`, that is the page on the website |
 | `POST /cuts` | Share a cut, or change it: `{"cut": {…}, "made": "joined", "by": "", "note": ""}` |
 | `DELETE /cuts/<id>` | Take it down |
 
