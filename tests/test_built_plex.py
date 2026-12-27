@@ -35,7 +35,12 @@ class FolderPlex(FakePlex):
             return {}
         if path.startswith("/services/browse/"):
             at = b64decode(path.rsplit("/", 1)[1]).decode()
-            return {"size": 1} if os.path.isdir(at) and at not in self.gone else None
+            inside = list(Path(at).iterdir()) if os.path.isdir(at) and at not in self.gone else []
+            # Plex says "nothing in it" for a folder it can't open, and names files when asked
+            found = {"Path": [p.name for p in inside if p.is_dir()],
+                     "File": [p.name for p in inside if p.is_file()
+                              and q.get("includeFiles") == "1"]}
+            return {"size": sum(map(len, found.values())), **{k: v for k, v in found.items() if v}}
         if m := re.fullmatch(r"/library/sections/(\d+)/(refresh|all)", path):
             folders = [at["path"] for at in self.sections[int(m[1]) - 1]["Location"]]
             if m[2] == "refresh":
