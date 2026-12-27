@@ -1,6 +1,7 @@
 """Join clips: the end of one episode and the start of the next made into one short file."""
 
 import json
+import struct
 import subprocess
 from pathlib import Path
 
@@ -54,6 +55,21 @@ def episode(path: Path, n: int, colour: str = "white", *, audio=("ac3", "ac3"), 
     subprocess.run([*cmd, "-c:v", *video, "-g", "24", "-ac", str(channels), "-strict", "-2",
                     "-cluster_time_limit", "1000", str(path)], check=True)
     return path
+
+
+def early_pictures(path: Path, ms: int = 40) -> None:
+    """The same film, but its blocks play a little before the cluster they are in. ffmpeg
+    writes that when a packet of sound comes first."""
+    b = bytearray(path.read_bytes())
+    for i, p, end in list(mkv._spans(b, 0, len(b))):  # noqa: SLF001
+        for j, q, last in list(mkv._spans(b, p, end)) if i == 0x18538067 else []:  # noqa: SLF001
+            for k, x, y in list(mkv._spans(b, q, last)) if j == mkv.CLUSTER else []:  # noqa: SLF001
+                if k == mkv.TIMESTAMP:
+                    b[x:y] = (int.from_bytes(b[x:y], "big") + ms).to_bytes(y - x, "big")
+                elif k == mkv.SIMPLE_BLOCK:
+                    at = mkv.vint(b, x)[1]
+                    b[at:at + 2] = struct.pack(">h", struct.unpack(">h", b[at:at + 2])[0] - ms)
+    path.write_bytes(b)
 
 
 def side(path: Path) -> joins.Side:
@@ -173,6 +189,30 @@ def test_a_fade_between_two_episodes_becomes_a_blend(client, tmp_path, colour):
     assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
     assert r.content[4:8] == b"ftyp"
     assert c.get(f"/api/virtual/{vid}/joins/2/preview").status_code == 404
+
+
+def test_pictures_a_little_before_their_cluster_can_be_blended(client, tmp_path):
+    c = client.start("white", "white")
+    one, two = (path_of(tmp_path / "shows", n) for n in (1, 2))
+    before = frames(one), frames(two)
+    for path in (one, two):
+        early_pictures(path)
+    assert (frames(one), frames(two)) == before
+    c.post("/api/library/refresh")
+    vid = create(c)
+    v = saved(c, vid, ("S01E01", None, 12.0, ""), ("S01E02", 4.1, None, ""))
+    join = v["films"][1]["joined"]
+    assert v["state"] == "ready" and join["mode"] == "blend" and join["why"] == ""
+    out = tmp_path / "joined.mkv"
+    out.write_bytes(c.get(f"/api/virtual/drive/{v['file']}").content)
+    got = frames(out)
+    assert len(got) == pytest.approx(v["duration"] * FPS, abs=2)
+    assert got[:220] == before[0][:220] and got[-150:] == before[1][-150:]
+    times = [float(x) for x in subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time",
+         "-of", "csv=p=0", str(out)], capture_output=True, check=True, text=True
+    ).stdout.replace(",", " ").split()]
+    assert np.abs(np.diff(times) - 1 / FPS).max() < .003  # no picture is missing or twice
 
 
 def test_an_episode_that_opens_cold_is_joined_from_its_first_picture(client):

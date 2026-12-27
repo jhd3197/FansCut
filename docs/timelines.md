@@ -62,6 +62,11 @@ files at a time, and joins them at the end without encoding again. The pieces si
 to the output in a hidden folder and are deleted afterwards, so leave room on that drive
 for twice the size of the finished file.
 
+When you change such a cut and build it again, only the pieces that changed are encoded.
+FansCut copies the others out of the film from before, without losing quality, and makes
+the sound anew. The film has to be where FansCut put it, untouched, and built with the same
+settings and the same version of ffmpeg. Delete the film first to make everything anew.
+
 ## Toggles and variants
 
 Sources can be `"optional": true`. A **toggle** (`id`, `label`, `default`,

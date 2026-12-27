@@ -336,8 +336,14 @@ def _v17() -> str:
     """
 
 
+def _v18() -> str:
+    # What the pieces of a long film show (render/reuse.py): when its cut changes, the next
+    # build copies the ones that stayed the same. JSON; empty = made in one go.
+    return "ALTER TABLE renders ADD COLUMN pieces TEXT NOT NULL DEFAULT '';"
+
+
 MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11,
-                                       _v12, _v13, _v14, _v15, _v16, _v17]
+                                       _v12, _v13, _v14, _v15, _v16, _v17, _v18]
 
 
 
