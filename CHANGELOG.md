@@ -28,6 +28,10 @@ A blend between two films no longer fails with "can't convert negative int to un
 It did for some files, mostly ones that ffmpeg wrote with AAC sound, and then the whole
 joined movie could not be saved.
 
+A cut made from another release finds its places in files with holes in their sound. Those
+moved everything after a hole, so a film could end seconds too early, and FansCut was sure
+of it. Finding intros and credits was off in the same files.
+
 Subtitles of a cut follow what you hear. A line borrowed from another scene had no
 subtitle, or the one of the scene you see. A line that starts before its picture, or runs
 on after it, was cut short. A line whose start was cut away could show for up to a second

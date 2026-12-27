@@ -230,6 +230,23 @@ def test_decode_audio_length(videos):
     assert np.abs(pcm).max() > 0.05
 
 
+def test_a_hole_in_the_sound_does_not_move_what_comes_after(tmp_path):
+    whole, holed = tmp_path / "whole.mkv", tmp_path / "holed.mkv"
+    beep = "sine=440:r=8000:d=12,volume='between(t,9,9.5)':eval=frame"
+    for path, extra in ((whole, ""), (holed, ",aselect='not(between(t,1,3)+between(t,5,6))'")):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", beep + extra,
+                        "-c:a", "pcm_s16le", str(path)], check=True)
+    packets = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "packet=duration_time", "-of", "csv=p=0",
+         str(holed)], capture_output=True, check=True, text=True).stdout.split()
+    assert sum(float(p.strip(",")) for p in packets) < 10  # it does have holes
+    for path in (whole, holed):
+        for start in (0.0, 4.0):
+            pcm = np.abs(ffmpeg.decode_audio(FF, str(path), start, 12 - start, 8000))
+            assert start + (pcm > 0.02).argmax() / 8000 == pytest.approx(9.0, abs=0.15)
+            assert len(pcm) / 8000 == pytest.approx(12 - start, abs=0.15)
+
+
 def write_wav(path, samples, sr=8000):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)

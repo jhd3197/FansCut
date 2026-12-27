@@ -211,10 +211,14 @@ class Prober:
 def decode_audio(
     cfg: FFmpegCfg, path: str, start: float, duration: float, sample_rate: int
 ) -> np.ndarray:
-    """Mono float32 PCM of [start, start+duration) at `sample_rate`."""
+    """Mono float32 PCM of [start, start+duration) at `sample_rate`.
+
+    Holes in the sound are filled with silence, so a sample's place is its time in the file.
+    """
     raw = run_capture(
         [cfg.binary, "-v", "error", "-ss", f"{max(start, 0):.3f}", "-t", f"{duration:.3f}",
-         "-i", path, "-vn", "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
+         "-i", path, "-vn", "-af", "aresample=async=1",
+         "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
         timeout=300,
     )
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
