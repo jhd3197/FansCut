@@ -7,6 +7,7 @@ import { LET_PLEX_IN, mountCommand, plexStep, wingetCommand } from '../lib/virtu
 import { Seg, enc } from '../components/kit.jsx';
 import { Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
+import { AddAll } from './VirtualAddAll.jsx';
 
 export function Copy({ text, label }) {
   const [done, setDone] = useState(false);
@@ -68,10 +69,11 @@ function Tools({ plex }) {
   );
 }
 
-// What Add to Plex still needs, where there is no movie yet to add.
+// Above the ready-made movies: what Add to Plex still needs, or one button for all of them.
 export function PlexNeeds() {
   const { data: state, reload } = useApi('/virtual/plex', { quiet: true });
-  if (!state || state.ready) return null;
+  if (!state) return null;
+  if (state.ready) return <AddAll state={state} reload={reload} />;
   if (!state.set_up) return <p className="muted">FansCut can add these to your Plex once Plex is connected. <Link to="/settings?section=sources">Connect it in Settings</Link></p>;
   if (state.missing.length > 0 || state.shut_out) return <Tools plex={{ state, reload, busy: false }} />;
   return <p className="muted">Plex runs on another computer. Make one first: its page says how to add it there.</p>;

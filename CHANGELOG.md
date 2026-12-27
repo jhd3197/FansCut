@@ -7,6 +7,10 @@ are on it, each with **Add to Plex**. If Plex still needs something for that, su
 program for the drive, the page says what and how; before, the button was just missing. A
 FansCut without any films asks where they are.
 
+**Add all to Plex** puts every ready-made movie you have all of in your Plex with one
+button, on the first page and under Virtual movies. The ones that need no converted copies
+go first, and the page shows how far they are and what went wrong with one that failed.
+
 A new FansCut connects to the Plex, Radarr and Sonarr on its computer by itself. That was
 meant to work already, but the downloads and `fanscut serve` skipped it. One that is set up
 is not changed, and `FANSCUT_AUTODETECT=0` turns it off.

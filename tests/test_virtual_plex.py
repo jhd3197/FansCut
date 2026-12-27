@@ -236,6 +236,76 @@ def test_one_button_for_a_ready_made_cut(client, plex, ready_made):
     assert now["job"]["status"] == "done" and now["added"], now["job"]
 
 
+def test_one_button_for_all_of_them(client, plex, ready_made, monkeypatch):
+    """Each is made and added. The ones without copies go first, one the library has only
+    some films of is left out, and one that can't be made holds up none of the others."""
+    cut = readymade.known()["tides"]["cut"]
+    part = {**cut, "title": "Three Tides", "sources": {
+        **cut["sources"], "M903": {"kind": "movie", "tmdb": 903, "duration": 4}}, "parts": [
+            {**cut["parts"][0], "segments": [*cut["parts"][0]["segments"],
+                                             {"src": "M903", "start": 0, "end": 4}]}]}
+    all_of = {n: {"about": "", "cut": {**cut, "title": n}}
+              for n in ("Big", "Broken", "New", "Tides")}
+    monkeypatch.setattr(readymade, "known", lambda: {**all_of, "part": {"about": "", "cut": part}})
+    looked = {"Big": {"copies": {"films": ["x"], "size": 9, "duration": 8}},
+              "Broken": {"copies": None}, "Tides": {"copies": None}}  # nobody has at New yet
+    monkeypatch.setattr(client.core.virtual_sets, "known", lambda sid, films: looked.get(
+        sid.removeprefix(finder.READY), {}))
+    make_one = client.core.virtual.create_from_cut
+
+    def made_from(raw, series="", ready=""):
+        if ready == "Broken":
+            raise AppError("its films are gone")
+        return make_one(raw, series, ready)
+    monkeypatch.setattr(client.core.virtual, "create_from_cut", made_from)
+
+    r = client.post("/api/virtual/plex", json={})
+    assert r.status_code == 202, r.text
+    assert [m["title"] for m in r.json()["added"]] == ["Tides", "Big", "New"]
+    assert r.json()["failed"] == [{"title": "Broken", "why": "its films are gone"}]
+    waiting = client.get("/api/virtual/plex").json()["movies"]
+    assert [(m["title"], m["status"]) for m in waiting] == [
+        ("Tides", "queued"), ("Big", "queued"), ("New", "queued")]
+    client.core.worker.run_pending()
+    assert set(plex.items.values()) == {"Tides", "Big", "New"} and len(made(plex)) == 1
+    assert {m["status"] for m in client.get("/api/virtual/plex").json()["movies"]} == {"done"}
+    done = [j["title"] for j in jobs(client, "virtual_plex") if "is in Plex" in j["message"]]
+    assert done == ["Add Tides to Plex", "Add Big to Plex", "Add New to Plex"]
+    # pressed again: nothing is made a second time
+    assert client.post("/api/virtual/plex", json={}).json()["added"] == []
+    assert len(client.get("/api/virtual").json()["virtual"]) == 3
+
+
+def test_the_page_says_how_far_they_are_and_what_failed(client, plex, ready_made, monkeypatch):
+    vid = client.post("/api/virtual/plex", json={}).json()["added"][0]["id"]
+    seen = []
+    find = client.core.virtual._find_cuts
+
+    def looking(row, ctx):
+        ctx.progress(0.5)
+        seen.extend(client.get("/api/virtual/plex").json()["movies"])
+        return find(row, ctx)
+    monkeypatch.setattr(client.core.virtual, "_find_cuts", looking)
+    with monkeypatch.context() as m:
+        m.setattr(client.core.in_plex, "find", lambda *a: None)  # Plex does not find it in time
+        client.core.worker.run_pending()
+    assert [(m["id"], m["status"], m["progress"]) for m in seen] == [(vid, "running", 0.5)]
+    [left] = client.get("/api/virtual/plex").json()["movies"]
+    assert left["status"] == "failed" and "Plex has not found" in left["message"]
+    assert add(client, vid)["added"]
+    assert [m["status"] for m in client.get("/api/virtual/plex").json()["movies"]] == ["done"]
+    client.delete(f"/api/virtual/{vid}")
+    assert client.get("/api/virtual/plex").json()["movies"] == []
+
+
+def test_all_of_them_wait_until_plex_is_set_up(client, plex, ready_made, monkeypatch):
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(
+        lambda: [{"id": "rclone", "name": "rclone"}]))
+    r = client.post("/api/virtual/plex", json={})
+    assert r.status_code == 400 and "Install rclone first" in r.text
+    assert client.get("/api/virtual").json()["virtual"] == []  # none is made for nothing
+
+
 def test_one_button_makes_the_copies_a_ready_made_cut_needs(client, plex, ready_made, odd):
     """One film has another frame rate: it is converted without a question, then Plex has it."""
     assert not client.get("/api/virtual/ready").json()["ready"][0]["checked"]

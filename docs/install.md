@@ -94,8 +94,8 @@ the Python server, run `npm run build` in `ui/` first.
    none, the first page asks where your films are: choose **Set it up yourself** for a
    folder, or for apps on another computer.
 2. The [ready-made movies](virtual-movies.md#ready-made) you have the films for are on the
-   first page. **Add to Plex** puts one in your Plex. If Plex needs a program for that
-   first, the page names it.
+   first page. **Add to Plex** puts one in your Plex, and **Add all to Plex** puts all of
+   them there. If Plex needs a program for that first, the page names it.
 
 ## CLI
 

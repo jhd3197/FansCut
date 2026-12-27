@@ -5,7 +5,9 @@
 Discover (the home page) lists what your library is one click away from:
 
 - the [ready-made movies](virtual-movies.md#ready-made) you have the films for and
-  haven't made yet, each with **Add to Plex**;
+  haven't made yet, each with **Add to Plex**. With two or more, **Add all to Plex** makes
+  and adds every one you have all films or episodes of. Those that need no converted copies
+  go first, and Virtual movies shows how far they are;
 - community timeline cuts dropped into `<data_dir>/recipes`;
 - a merged film and a watch-order playlist for any Plex collection you own two
   or more films of;

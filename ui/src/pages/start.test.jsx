@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { resetStore } from '../lib/store.js';
 import { Discover } from './Discover.jsx';
+import { forAll } from './VirtualAddAll.jsx';
+import { VirtualLibrary } from './VirtualLibrary.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 vi.setConfig({ testTimeout: 20_000 }); // longer than a slow `shows`
@@ -87,6 +89,54 @@ it('adds a ready-made movie to Plex with one button', async () => {
   await press('Add to Plex');
   await shows(() => sent.includes('POST /api/virtual/v2/plex'));
   expect(sent.filter((x) => x.startsWith('POST'))).toEqual(['POST /api/virtual/from-cut', 'POST /api/virtual/v2/plex']);
+});
+
+it('adds all of them with one button, and says how far that is', async () => {
+  answers['/api/settings'] = FOLDER;
+  const copies = { films: ['x'], size: 3e9, duration: 9000 };
+  const two = [tides(), tides({ id: 'lamps', title: 'Lamps', copies })];
+  answers['/api/virtual/ready'] = { ready: two };
+  answers['/api/virtual/plex'] = ready;
+  answers['POST /api/virtual/plex'] = () => {
+    answers['/api/virtual/ready'] = { ready: two.map((r) => ({ ...r, joined: { id: r.id, title: r.title } })) };
+    answers['/api/virtual/plex'] = { ...ready, movies: [
+      { id: 'tides', title: 'Tides', status: 'running', progress: 0.4, message: 'Finding the same places in your files' },
+      { id: 'lamps', title: 'Lamps', status: 'queued', progress: 0, message: '' }] };
+    return { added: two.map(({ id, title }) => ({ id, title })), failed: [] };
+  };
+  root = createRoot(box);
+  await act(async () => root.render(
+    <MemoryRouter initialEntries={['/']}><Routes><Route path="/" element={<Discover />} /><Route path="/virtual" element={<VirtualLibrary />} /></Routes></MemoryRouter>));
+  await shows(() => button('Add all 2 to Plex'));
+  expect(box.textContent).toMatch(/With copies that fit, up to [\d.]+ GB in all/);
+  await press('Add all 2 to Plex');
+  await shows(() => box.textContent.includes('Adding Tides to Plex, then Lamps.'));
+  expect(sent.filter((x) => x.startsWith('POST'))).toEqual(['POST /api/virtual/plex']);
+  expect(box.querySelector('h1').textContent).toBe('Virtual movies');
+  expect(button('Add all 2 to Plex')).toBeFalsy();
+  // the page asks by itself, and says when they are there
+  sent = [];
+  const now = (id, title, status, message = '') => ({ id, title, status, progress: 0, message });
+  answers['/api/virtual/plex'] = { ...ready, movies: [now('tides', 'Tides', 'done'), now('lamps', 'Lamps', 'done')] };
+  await shows(() => box.textContent.includes('Tides and Lamps are in your Plex.'));
+  await shows(() => sent.includes('GET /api/virtual')); // the tiles too
+  // one that failed says why, with the way to its page
+  await act(async () => root.unmount());
+  resetStore();
+  answers['/api/virtual/plex'] = { ...ready, movies: [now('lamps', 'Lamps', 'failed', 'Its drive is off'), now('tides', 'Tides', 'done')] };
+  root = createRoot(box);
+  await act(async () => root.render(<MemoryRouter><VirtualLibrary /></MemoryRouter>));
+  await shows(() => box.textContent.includes('Lamps is not in Plex yet: Its drive is off'));
+  expect(box.querySelector('.virt-plex a[href="/virtual/lamps"]')).toBeTruthy();
+  expect(box.textContent).not.toContain('Tides is in your Plex'); // that is no news
+});
+
+it('offers one button only for what the library has all of', () => {
+  const part = tides({ id: 'part', have: 1 });
+  expect(forAll([tides(), part])).toBeNull(); // its own button does that
+  expect(forAll([tides(), tides({ id: 'b' }), part])).toEqual({ label: 'Add the 2 complete ones to Plex', note: '' });
+  expect(forAll([tides(), tides({ id: 'b', checked: false })]).note).toContain('still checking');
+  expect(forAll([tides(), tides({ id: 'b', joined: { id: 'v' } })])).toBeNull();
 });
 
 it('says what Plex still needs in place of a missing button', async () => {
