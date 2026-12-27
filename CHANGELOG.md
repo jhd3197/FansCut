@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+The films in a virtual movie can get a better picture. Turn on what they need: clean up,
+sharper, or HDR colours. You see an example first, then one button makes a copy of every
+film on your graphics card, and the movie plays those once all of them are made. The
+films' own files stay as they are. The steps are done by Real-ESRGAN or by NVIDIA's own
+effects for RTX cards; FansCut downloads them when you press the button.
+See `docs/virtual-movies.md`.
+
 A long cut that you change is built again much sooner. Only the parts that changed are
 encoded; the others are copied out of the film from before, without losing quality. This
 works for films built from this version on.

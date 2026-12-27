@@ -21,6 +21,7 @@ The Docker image reads `/config/config.yaml`; start from
 | `catalogues` | `offline: true` means never call AniList, Jikan or GitHub |
 | `fillers` | where the snapshot lives, where to refresh it from, whether to use Jikan as a fallback |
 | `fingerprint` | sample rate, how many minutes of head/tail to analyse, min/max segment length, match threshold |
+| `sharpen` | where Real-ESRGAN is, for better copies in virtual movies, and the folder for the copies |
 | `ffmpeg` | binaries, `nvenc`, CRF, x264 preset, audio bitrate, `mkv` or `mp4` |
 | `render` | output cache: default keep flag, auto-delete days for non-kept renders, preferred audio language |
 | `automation` | Sonarr webhook: accept it, run detection first, keep flag for its renders |
@@ -183,7 +184,7 @@ A series fan cut is still named `Title - fan cut.<hash>.mkv`. With
 is added to the Plex collection when Plex is set up. `flat` keeps the file
 directly in the output folder, which is the older layout.
 
-`ffmpeg.binary` and `render.effectcraft_cli` can only be set in the file, never
+`ffmpeg.binary`, `sharpen.binary` and `render.effectcraft_cli` can only be set in the file, never
 through the settings API (see [Security](security.md)). With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead of ffmpeg.
