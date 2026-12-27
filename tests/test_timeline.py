@@ -182,7 +182,9 @@ def test_timeline_sync_job_and_report(client, monkeypatch):
     doc["sources"] = {"S01E01": {"duration": 1440.0}, "S01E04": {"duration": 1440.0}}
     doc["parts"] = [{"title": "p1", "segments": [
         {"src": "S01E01", "start": 100.0, "end": 200.0,
-         "anchors": {"start": {"a": "a1:" + "QUJD" * 100}, "end": {"a": "a1:" + "QUJD" * 100}}}]}]
+         "anchors": {"start": {"a": "a1:" + "QUJD" * 100}, "end": {"a": "a1:" + "QUJD" * 100}}},
+        {"src": "S01E04", "start": 10.0, "end": 20.0, "audio": {"src": "S01E01", "start": 150.0}},
+    ]}]
     tid = client.post(f"{E}/timelines", json=doc).json()["id"]
 
     seen = []
@@ -200,13 +202,18 @@ def test_timeline_sync_job_and_report(client, monkeypatch):
     core = client.app_ref.state.core
     core.worker.run_pending()
     done = client.get(f"/api/jobs/{job['id']}").json()
-    assert done["status"] == "done" and done["result"]["boundaries"] == 2
+    assert done["status"] == "done" and done["result"]["boundaries"] == 4
 
     rep = client.get(f"/api/timelines/{tid}/sync").json()
     assert rep["synced"] is True
     src = rep["sources"]["S01E01"]
     assert src["matched"] is True and src["strategy"] == "constant"
     assert [b["corrected"] for b in src["boundaries"]] == [102.3, 202.3]
+    # sound borrowed from that file has moved with it, into a scene that has not
+    from fanscut.timeline import render
+    segments, _ = render.part_segments(core.get_timeline(tid)["doc"], 0, {
+        "S01E01": ("/a.mkv", 1440.0), "S01E04": ("/b.mkv", 1440.0)}, render.corrected_map(rep))
+    assert (segments[1].start, segments[1].fx["audio"]["start"]) == (10.0, 152.3)
     # writing on it leaves the matched cut points, the moved ones too
     client.put(f"/api/timelines/{tid}/cut-points",
                json={"part": 1, "segment": 1, "side": "start", "t": 103.0})
@@ -283,3 +290,11 @@ def test_plex_completion_requires_successful_collection_add(client, monkeypatch)
     assert not core._plex_finalize("Took", ["cut.mkv"])["plex_added"]
     plex.add_to_collection.side_effect = None
     assert core._plex_finalize("Took", ["cut.mkv"])["plex_added"]
+
+
+def test_a_cut_of_films_keeps_its_own_name(client):
+    core = client.app_ref.state.core
+    doc = {"title": "Took", "series": {"title": "Took"}}
+    assert core._timeline_name("movie:901", doc) == "Took"
+    assert core._timeline_name("movie:901", {**doc, "title": "Took — one movie"}) == (
+        "Took (one movie)")

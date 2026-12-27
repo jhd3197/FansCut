@@ -4,9 +4,11 @@ import json
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from fanscut.config import FFmpegCfg, FingerprintCfg
+from fanscut.render import ffmpeg
 from fanscut.timeline import anchors
 from tests.conftest import needs_ffmpeg
 
@@ -162,3 +164,32 @@ def test_reconcile_blockcut_per_boundary(releases, author_anchors):
     assert abs(by_t[100.0]["corrected"] - 70.0) <= 0.3
     assert abs(by_t[30.5]["corrected"] - 30.5) <= 0.3
     assert by_t[61.2]["low_confidence"] is True
+
+
+def _frames_moved(releases, name: str, t: float) -> int:
+    """The truth, one frame at a time: how many frames later `name` shows what base shows at t,
+    both asked for the way a build asks (these files start their sound before the picture)."""
+    def frames(path, start: float, n: int) -> np.ndarray:
+        raw = ffmpeg.run_capture(
+            [FF.binary, "-v", "error", "-ss", f"{start:.6f}", "-i", str(path), "-frames:v", str(n),
+             "-vf", "scale=160:120,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo",
+             "-"], timeout=60)
+        return np.frombuffer(raw, np.uint8).reshape(-1, 120, 160).astype(int)
+    off = np.abs(frames(releases[name], t - 5 / 24, 75) - frames(releases["base"], t, 1))
+    return int(off.mean((1, 2)).argmin()) - 5
+
+
+@pytest.mark.parametrize(("name", "about"), [("base", 0), ("reenc", 0), ("shifted", 2.3),
+                                             ("dub", 1.7)])
+def test_a_whole_cut_moves_with_the_picture(releases, author_anchors, name, about):
+    """A tenth of a second off is a flash of the next shot at every cut."""
+    path = str(releases[name])
+    frames = np.mean([_frames_moved(releases, name, t) for t in CUTS])
+    assert frames / 24 == pytest.approx(about, abs=0.2)
+    found = [{"t": t, **anchors.find_in_file(FF, FP, path, t, a)}
+             for t, a in author_anchors.items()]
+    rec, moved = anchors.settle(FF, FP, path, anchors.reconcile(found),
+                                list(author_anchors.values()))
+    assert moved(12.0) * 24 == pytest.approx(frames)
+    assert [b["corrected"] for b in rec["boundaries"]] == [
+        round(t + frames / 24, 3) for t in author_anchors]

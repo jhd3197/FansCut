@@ -69,6 +69,15 @@ On a busy PC a changed cut could be encoded from the start again without a word,
 ffmpeg took too long to say its version. FansCut waits longer now. It also keeps trying to
 delete its work files when Windows still holds one.
 
+**Sync** lines a cut up to the exact frame, in every copy that only starts earlier or later.
+It was up to a tenth of a second off, even in the release a cut was made from, so a scene
+could end on a flash of the next shot. Sound borrowed from another scene now moves with its
+film. A copy that starts later is also found by its picture alone, as when its first sound
+track is a dub.
+
+A cut can leave out the names of its films. FansCut fills in the ones it knows, and a cut of
+films called "Took" is saved as "Took", not "Took timeline".
+
 ## 0.1.9
 
 **Build and add to Plex** on a cut's page does both in one step: the film goes into Plex
