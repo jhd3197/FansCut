@@ -339,16 +339,17 @@ class InPlex:
             time.sleep(2)
 
     def sees(self, root: str) -> bool | None:
-        """Whether Plex can open that folder (None: it does not say)."""
+        """Whether Plex can open that folder and something is in it (None: it does not say).
+        Files count too: a film's own folder has no folders in it."""
         coded = b64encode(root.encode()).decode()
         if "/" in coded:
             return None
         try:
             found = self._plex.request("GET", f"/services/browse/{coded}",
-                                       params={"includeFiles": 0}).get("MediaContainer") or {}
+                                       params={"includeFiles": 1}).get("MediaContainer") or {}
         except ClientError:
             return False
-        return bool(found.get("Path") or found.get("size"))
+        return bool(found.get("Path") or found.get("File") or found.get("size"))
 
     def _blind(self, root: str) -> str:
         if not self.here():

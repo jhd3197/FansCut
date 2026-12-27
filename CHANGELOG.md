@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Add to Plex** on a cut you built works the first time too. It said Plex can't open the
+folder, because a film's own folder has only files in it.
+
 Cuts that are encoded again keep their surround sound. It used to become stereo, and the
 bass channel was lost. Now it is 5.1 in AC-3, which TVs and receivers play as it is. Build
 a cut again to get it; stereo films stay stereo.
