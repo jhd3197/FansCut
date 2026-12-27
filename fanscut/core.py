@@ -709,7 +709,8 @@ class Core:
             self.db.execute("UPDATE timelines SET title = ?, doc = ?, updated_at = ? WHERE id = ?",
                             (clean["title"], dumps(clean),
                              _dt.datetime.now().isoformat(timespec="seconds"), tid))
-            self.db.execute("DELETE FROM timeline_syncs WHERE timeline_id = ?", (tid,))
+            if not tl_recipe.same_places(json.loads(row["doc"]), clean):  # a new note is no reason
+                self.db.execute("DELETE FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         return self.get_timeline(tid)
 
     def delete_timeline(self, tid: str) -> None:

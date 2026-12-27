@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Write notes on a cut and on single scenes, for example why a scene starts later. They are
+saved in the cut file as `notes` and `note`. You write them in **Arrange**, and the cut's
+page shows them, with the name of each scene. See `docs/timelines.md`.
+
+Changing only a cut's words, such as its title or a note, no longer throws away the matched
+cut points.
+
 ## 0.1.9
 
 **Build and add to Plex** on a cut's page does both in one step: the film goes into Plex

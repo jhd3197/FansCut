@@ -23,8 +23,8 @@ What is sent:
   release
 - the name, the note, and your name if you gave one
 
-What isn't: the films, the cover, file and folder names, notes you kept on scenes, links,
-and anything about your Plex. Links in the name or the note are refused.
+What isn't: the films, the cover, file and folder names, your notes on the cut and its
+scenes, links, and anything about your Plex. Links in the name or the note are refused.
 
 **Share the changes** sends your cut again after you changed it, and the link stays the same.
 **Take it down** removes it. There is no account: your FansCut keeps a key for each cut you
