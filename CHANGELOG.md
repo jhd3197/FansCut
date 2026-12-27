@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.8
 
 A cut you built goes into Plex with one button, **Add to Plex** on its page, in
