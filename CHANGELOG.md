@@ -10,6 +10,8 @@ Subtitles of a long cut are ready much sooner: each film is read once for all it
 languages, not once for each. A film that takes too long to read no longer fails a build
 that is otherwise done; the build says which film has no subtitles.
 
+The time a fast build of 4K films takes is no longer guessed three times too short.
+
 ## 0.1.8
 
 A cut you built goes into Plex with one button, **Add to Plex** on its page, in

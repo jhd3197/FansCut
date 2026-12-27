@@ -1139,6 +1139,7 @@ class Core:
                               f" · {'copied' if rp.mode == 'copy' else 're-encoded'}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)
                     stats.append({"runtime": round(cut.final_runtime, 1), "mode": rp.mode,
+                                  "quality": quality,
                                   "seconds": round(time.monotonic() - t0, 1),
                                   "height": self._out_height(cut)})
                     self.renders.drop_path(str(out), except_hash=h)
@@ -1381,8 +1382,10 @@ class Core:
 
     # -- build estimates --------------------------------------------------------------
     # Output seconds made per wall second when nothing was measured on this machine yet.
+    # A fast build of 4K films still reads and converts 4K, so it is nowhere near as quick
+    # as one of HD films: 4 h 46 min of HDR took 127 min with NVENC.
     TYPICAL_SPEED = {"copy": 40.0, ("encode", "4k"): 0.4, ("encode", "hd"): 1.6,
-                     ("encode", "sd"): 4.0}
+                     ("encode", "sd"): 4.0, ("fast", "4k"): 0.45}
     GPU_FACTOR = 5.0  # NVENC against libx264
     HEVC_FACTOR = 0.5  # x265 on the CPU against x264
 
@@ -1399,14 +1402,15 @@ class Core:
                 continue
         return max(heights, default=0)
 
-    def _measured_speed(self, mode: str, res: str) -> float | None:
-        """Speed of the last builds on this machine with this mode and size: output
-        seconds over wall seconds, summed, so long builds count more than tiny ones."""
+    def _measured_speed(self, mode: str, res: str, fast: bool = False) -> float | None:
+        """Speed of the last builds on this machine with this mode, quality and source size:
+        output seconds over wall seconds, summed, so long builds count more than tiny ones."""
         made = took = 0.0
         for r in self.db.query("SELECT result FROM jobs WHERE kind = 'timeline_render' AND"
                                " status = 'done' ORDER BY updated_at DESC LIMIT 30"):
             for st in (json.loads(r["result"]).get("stats") or []):
                 if (st.get("mode") == mode and st.get("seconds", 0) > 0
+                        and (st.get("quality") == "fast") == fast
                         and self._res_class(int(st.get("height") or 0)) == res):
                     made += float(st["runtime"])
                     took += float(st["seconds"])
@@ -1445,16 +1449,16 @@ class Core:
 
         def option(fast: bool) -> dict[str, Any]:
             seconds, basis, size = 0.0, "measured", 0.0
-            cls = "hd" if fast and res == "4k" else res
             for p in live:
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
-                speed = self._measured_speed(mode, cls)
+                speed = self._measured_speed(mode, res, fast)
                 if speed is None:
                     basis = "typical"
                     if mode == "copy":
                         speed = self.TYPICAL_SPEED["copy"]
                     else:
-                        speed = self.TYPICAL_SPEED[("encode", cls)]
+                        kind = "fast" if fast and res == "4k" else "encode"
+                        speed = self.TYPICAL_SPEED[(kind, res)]
                         if self.cfg.ffmpeg.nvenc:
                             speed *= self.GPU_FACTOR
                         elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
