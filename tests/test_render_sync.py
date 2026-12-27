@@ -12,6 +12,7 @@ loud depends on the ffmpeg version, and a fade is timed by how loud it is.
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -21,7 +22,7 @@ import pytest
 from fanscut.config import FFmpegCfg
 from fanscut.models import Segment
 from fanscut.planner import CutOptions, CutPlan
-from fanscut.render import ffmpeg, plan, run
+from fanscut.render import ffmpeg, plan, reuse, run
 from fanscut.render.effects import frame_ends
 from tests.conftest import needs_ffmpeg
 
@@ -203,3 +204,113 @@ def test_fade_between_episodes_keeps_the_planned_length(tmp_path, clips):
     assert int(streams.strip().strip(",")) == round(total * FPS)
     assert len(ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000)) / 48000 == pytest.approx(
         total, abs=0.05)
+
+
+# -- built again over its own film (render/reuse.py) -------------------------------------
+FEW = 13  # each scene is a piece here, and a piece is a run of ffmpeg
+
+
+def built(tmp_path: Path, segs: list[Segment], out: Path, old: reuse.Film | None = None,
+          ff: FFmpegCfg = FF) -> plan.RenderPlan:
+    cut = CutPlan(segs, [], [], 0, sum(s.duration for s in segs), CutOptions())
+    rp = plan.build_plan(cut, ff, out, tmp_path, lambda f: ffmpeg.probe(ff, f), mode="encode",
+                         old=old)
+    if "aac" in rp.command:
+        rp.command[rp.command.index("aac")] = "flac"
+    run.execute(rp, tmp_path, lambda _p: None)
+    return rp
+
+
+def film(rp: plan.RenderPlan) -> reuse.Film:
+    known = reuse.recall(rp.output, reuse.remember(rp.output, rp.fps, rp.made, "me"), "me")
+    assert known
+    return known
+
+
+def pictures(path: str) -> tuple[np.ndarray, np.ndarray]:
+    times = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "packet=pts_time", "-of", "csv=p=0", path],
+                           capture_output=True, check=True, text=True).stdout
+    grey = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-fps_mode", "passthrough", "-vf",
+                           "scale=1:1,format=gray", "-f", "rawvideo", "-"],
+                          capture_output=True, check=True).stdout
+    return (np.array(sorted(float(x.strip(",")) for x in times.split())),
+            np.frombuffer(grey, np.uint8).astype(int))
+
+
+def changed(clips: tuple[str, str], segs: list[Segment]) -> list[Segment]:
+    """The same cut with another opening, a scene less and one that ends earlier."""
+    now = [replace(s) for s in segs]
+    now[8] = replace(now[8], end=round(now[8].end - 3 * FRAME, 3))
+    del now[4]
+    opening = [Segment("N1", clips[0], 40.1, 40.9), Segment("N2", clips[1], 42.03, 42.71)]
+    return [*opening, replace(now[1], fx={}, xfade_ms=0), *now[2:]]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("kinds", "container", "codec"), [
+    (["plain"] * FEW, "mkv", "h264"), (["plain"] * FEW, "mp4", "hevc"),
+    (every_kind()[:FEW], "mkv", "hevc"), (every_kind()[:FEW], "mp4", "h264")],
+    ids=["plain-mkv", "plain-mp4", "edited-mkv", "edited-mp4"])
+def test_a_changed_cut_takes_the_rest_from_its_film(tmp_path, clips, monkeypatch, kinds,
+                                                    container, codec):
+    monkeypatch.setattr(plan, "OPEN_PIXELS", 1)
+    ff = FF.model_copy(update={"video_codec": codec, "container": container})
+    before = timeline(clips, kinds)
+    out = tmp_path / f"cut.{container}"
+    first = built(tmp_path, before, out, ff=ff)
+    assert not first.copied_seconds
+    now = changed(clips, before)
+    again = built(tmp_path, now, out, film(first), ff)
+    fresh = built(tmp_path, now, tmp_path / f"fresh.{container}", ff=ff)
+    assert sum(p.copied for p in again.pieces) >= len(again.pieces) / 2
+    assert 0 < again.copied_seconds < again.total_seconds
+    (t0, v0), (t1, v1) = pictures(fresh.output), pictures(again.output)
+    assert len(t0) == len(t1) and np.abs(t0 - t1).max() < 0.003
+    assert (np.abs(v0 - v1) > 3).sum() <= len(now)  # a join may sit a frame to the side
+    sound = [len(ffmpeg.decode_audio(ff, rp.output, 0, 600, 48000)) for rp in (fresh, again)]
+    assert abs(sound[0] - sound[1]) <= 48
+    # and once more, from the film that was partly copied itself: nothing is left to encode
+    third = built(tmp_path, now, out, film(again), ff)
+    assert all(p.copied for p in third.pieces)
+    assert np.array_equal(pictures(third.output)[1], v1)
+
+
+@needs_ffmpeg
+def test_picture_and_sound_stay_together_in_a_cut_built_again(tmp_path, clips, monkeypatch):
+    monkeypatch.setattr(plan, "OPEN_PIXELS", 1)
+    out = tmp_path / "cut.mkv"
+    before = timeline(clips, ["plain"] * FEW)
+    segs = [Segment("N", clips[1], 40.013, 40.861), *before]  # moves all by part of a frame
+    rp = built(tmp_path, segs, out, film(built(tmp_path, before, out)))
+    assert [p.copied for p in rp.pieces] == [False] + [True] * FEW
+    picture, sound = measured_joins(out)
+    planned = np.cumsum([s.duration for s in segs])[:-1]
+    assert len(picture) == len(planned) and len(sound) == len(planned)
+    assert np.abs(picture - planned).max() <= 1.5 * FRAME + 0.001
+    assert np.abs(picture - sound).max() <= 0.01
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("wrong", ["place", "encoder"])
+def test_a_copy_that_is_not_right_is_encoded_instead(tmp_path, clips, monkeypatch, wrong):
+    monkeypatch.setattr(plan, "OPEN_PIXELS", 1)
+    out = tmp_path / "cut.mkv"
+    segs = timeline(clips, ["plain"] * FEW)
+    first = built(tmp_path, segs, out, ff=FF if wrong == "place" else
+                  FF.model_copy(update={"crf": 12}))
+    old = film(first)
+    if wrong == "place":  # no keyframe there
+        for p in old.pieces:
+            p.start += 5
+        now = segs
+    else:  # what is known about the film is wrong: its pieces don't fit the new ones
+        fresh = built(tmp_path, segs, tmp_path / "other.mkv")
+        for p, q in zip(old.pieces, fresh.made, strict=True):
+            p.scenes = q.scenes
+        now = [Segment("N", clips[1], 40, 41), *segs]
+    again = built(tmp_path, now, out, old)
+    assert any(p.copy for p in again.pieces) and not any(p.copied for p in again.pieces)
+    assert not again.copied_seconds
+    whole = built(tmp_path, now, tmp_path / "whole.mkv")
+    assert np.array_equal(pictures(again.output)[1], pictures(whole.output)[1])
