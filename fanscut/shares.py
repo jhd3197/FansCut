@@ -43,6 +43,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 LINK_RE = re.compile(r"://|\bwww\.|\b[a-z0-9-]+\."
                      r"(com|net|org|io|xyz|info|ru|cn|top|shop|site|online|link|gg|tv|app)\b", re.I)
 KEPT = ("schema", "kind", "title", "series", "sources", "parts", "toggles", "variants")
+WORDS = ("desc", "note")  # what a scene's maker wrote on it: stays here
 GONE = "The community can't be reached right now. Try again later"
 
 
@@ -124,7 +125,7 @@ def _needs(sources: list[dict[str, Any]], made: str) -> str:
 def _signature(cut: dict[str, Any]) -> str:
     """Changes when what would be sent does. Without the fingerprints: they take long to make,
     and follow from the rest."""
-    parts = [[{k: v for k, v in s.items() if k not in ("anchors", "desc")} for s in p["segments"]]
+    parts = [[{k: v for k, v in s.items() if k not in ("anchors", *WORDS)} for s in p["segments"]]
              for p in cut["parts"]]
     facts = dumps([parts, cut.get("toggles"), cut.get("variants")])
     return hashlib.sha256(facts.encode()).hexdigest()[:24]
@@ -369,7 +370,7 @@ class Shares:
             show = self.core.library.get_series(key)
             series = {"title": show.title} | {
                 k: v for k, v in (("year", show.year), ("tvdb_id", show.tvdb_id)) if v}
-        parts = [{**p, "segments": [{k: v for k, v in seg.items() if k != "desc"}
+        parts = [{**p, "segments": [{k: v for k, v in seg.items() if k not in WORDS}
                                     for seg in p["segments"]]}
                  for p in doc["parts"] if p["segments"]]
         return {**doc, "series": series, "sources": sources, "parts": parts}

@@ -30,6 +30,13 @@ works. For a long 4K cut it can be the difference between a day and a few hours.
 now tests the card too; before, it only looked for the encoder's name, which most ffmpeg
 builds have on any PC.
 
+Write notes on a cut and on single scenes, for example why a scene starts later. They are
+saved in the cut file as `notes` and `note`. You write them in **Arrange**, and the cut's
+page shows them, with the name of each scene. See `docs/timelines.md`.
+
+Changing only a cut's words, such as its title or a note, no longer throws away the matched
+cut points.
+
 A long cut that you change is built again much sooner. Only the parts that changed are
 encoded; the others are copied out of the film from before, without losing quality. This
 works for films built from this version on.

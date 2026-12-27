@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useLoad, usePageTitle } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
-import { flatSegments, nudge, rulerTicks } from '../lib/timeline.js';
+import { flatSegments, nudge, rulerTicks, toNotes, toSave } from '../lib/timeline.js';
 import { joinCheck, linesIn, moveAcrossParts } from '../lib/joins.js';
 import { useApi } from '../lib/store.js';
 import { enc } from '../components/kit.jsx';
@@ -160,7 +160,7 @@ export function Arrange() {
     trim(s, j.fix.edge, j.fix.delta);
   };
   const save = () => act(async () => {
-    const clean = { ...doc, parts: doc.parts.filter((p) => p.segments.length) };
+    const clean = toSave(doc);
     await api(`/timelines/${enc(id)}`, { method: 'PUT', body: clean });
     setDoc(structuredClone(clean));
     setDirty(false);
@@ -330,6 +330,24 @@ export function Arrange() {
               ) : <span className="muted">Last scene. Nothing comes after it.</span>}
             </section>
           )}
+
+          <section className="arr-notes" aria-label="Notes">
+            {cur && (
+              <label>
+                <span>Note on scene {cur.n}{cur.seg.desc && <span className="muted">, {cur.seg.desc}</span>}</span>
+                <textarea className="input" rows={3} maxLength={500} placeholder="Why it is cut this way" value={cur.seg.note || ''}
+                  onChange={(e) => {
+                    const note = e.target.value.replace(/\n/g, ' ');
+                    edit((d) => { d.parts[cur.pi].segments[cur.si].note = note || undefined; });
+                  }} />
+              </label>
+            )}
+            <label>
+              <span>Notes on the cut</span>
+              <textarea className="input" rows={3} placeholder="One on each line" value={(doc.notes || []).join('\n')}
+                onChange={(e) => { const notes = toNotes(e.target.value); edit((d) => { d.notes = notes; }); }} />
+            </label>
+          </section>
 
           <section className="arr-lanes" aria-label="Cut timeline">
             <div className="arr-lane-names">

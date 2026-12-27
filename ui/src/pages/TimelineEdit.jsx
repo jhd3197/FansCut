@@ -5,7 +5,7 @@ import { useAct, useCrumbRoot, useLoad, usePoll } from '../lib/hooks.js';
 import { SegmentFx, GradePanel } from '../components/SegmentFx.jsx';
 import { fmtDuration, fmtTime, parseTime } from '../lib/time.js';
 import {
-  flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts,
+  flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts, toNotes, toSave,
 } from '../lib/timeline.js';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice, Progress, StatusTag } from '../components/ui.jsx';
 import { enc } from '../components/kit.jsx';
@@ -279,11 +279,11 @@ export function TimelineEdit() {
   const isOver = (t) => over && drag && over.kind === t.kind && over.pi === t.pi && over.si === t.si;
 
   const save = () => act(async () => {
-    const clean = { ...doc, parts: doc.parts.filter((p) => p.segments.length) };
-    await api(`/timelines/${enc(id)}`, { method: 'PUT', body: clean });
+    const saved = await api(`/timelines/${enc(id)}`, { method: 'PUT', body: toSave(doc) });
     await Promise.all([tl.reload(), syncQ.reload(), varQ.reload()]);
     setDoc(null); setDirty(false); setSel(null);
-  }, 'Saved. Sync was reset: run it again before rendering.');
+    return saved;
+  }, (saved) => (saved.synced ? 'Saved' : 'Saved. Sync was reset: run it again before rendering.'));
   const sync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Sync queued');
   const dryRun = () => act(async () => {
     setDry(await api(`/timelines/${enc(id)}/render`, { method: 'POST', read: true, body: { dry_run: true, variant: variant || null } }));
@@ -640,6 +640,10 @@ export function TimelineEdit() {
                         <dt>Segments</dt><dd className="mono">{flat.segs.length}</dd>
                         <dt>Runtime</dt><dd className="mono">{fmtTime(total)}</dd>
                         <dt>Sources</dt><dd className="mono">{srcKeys.length}{missing.length ? ` · ${missing.length} missing` : ''}</dd>
+                        <dt>Notes</dt>
+                        <dd><textarea className="sel" rows={7} aria-label="Notes, one on each line" placeholder="One on each line"
+                          value={(doc.notes || []).join('\n')}
+                          onChange={(e) => { const notes = toNotes(e.target.value); edit((d) => { d.notes = notes; }, 'notes'); }} /></dd>
                       </dl>
                     </div>
                     <p style={{ margin: 0, color: 'var(--nm)' }}>Click a clip on the timeline to edit it. Drag clips to reorder them, or drag parts in the project list.</p>
@@ -671,6 +675,9 @@ export function TimelineEdit() {
                         <dt>Description</dt>
                         <dd><textarea className="sel" rows={2} aria-label="Description" value={selSeg.desc || ''}
                           onChange={(e) => setSeg('desc', e.target.value)} /></dd>
+                        <dt>Note</dt>
+                        <dd><textarea className="sel" rows={3} aria-label="Note" placeholder="Why it is cut this way" value={selSeg.note || ''}
+                          onChange={(e) => setSeg('note', e.target.value.replace(/\n/g, ' '))} /></dd>
                       </dl>
                     </div>
                     <SegmentFx seg={selSeg} set={setSegFx} first={sel.pi === 0 && sel.si === 0} />

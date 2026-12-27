@@ -44,6 +44,40 @@ chronology notes, and "Export + anchors" to share the result.
 everyone in the [fanscut-community](https://github.com/jhd3197/fanscut-community)
 index, whose CI checks each entry.
 
+## Notes
+
+You can write notes on the whole cut and on single scenes. They are in the cut file, next to
+the times, and all of them are optional:
+
+```json
+{
+  "title": "The Long Tide",
+  "notes": [
+    "The songs stay in.",
+    "Made for the extended editions.",
+    "Picture of the first film sharpened with ExampleSharp 2.1."
+  ],
+  "parts": [{ "title": "One", "segments": [
+    { "src": "M901", "start": 312.4, "end": 498.0,
+      "desc": "The harbour at night",
+      "note": "Starts a minute later, so the storm comes sooner." }
+  ]}]
+}
+```
+
+- `notes` is a list of up to 50 notes on the cut. If you improved the picture with an AI
+  model, this is the place to name it and its version.
+- `desc` says what a scene is. The cut's page and the editors show it as the scene's name.
+- `note` is what you have to say about that scene, such as why it is cut that way.
+
+Each one is plain text on one line, up to 500 characters.
+
+Write them in **Arrange**, under the preview, or in the advanced editor. The cut's page shows
+them. A note doesn't touch the cut points: what **Sync** matched stays, and so do the ones you
+moved by hand.
+
+For what changed from one version of a cut to the next, use the releases of its GitHub repo.
+
 ## Movies as sources
 
 Timeline sources can also be **movies** (Radarr, Plex movie sections, or a

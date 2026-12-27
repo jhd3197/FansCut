@@ -25,6 +25,9 @@
 .cutp-progress > span { display: block; height: 100%; border-radius: 4px; background: var(--sky); transition: width .4s ease; }
 .cutp-done { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--sky); color: var(--on-sky); }
 
+.cutp-notes { margin-top: 30px; }
+.cutp-notes h2 { font-size: 18px; }
+.cutp-notes ul { display: grid; gap: 6px; max-width: 68ch; margin: 10px 0 0; padding-left: 18px; list-style: disc; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .cutp-build { margin-top: 30px; }
 .cutp-build-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding-bottom: 10px; }
 .cutp-build-head h2 { font-size: 18px; }
@@ -37,6 +40,9 @@
 .cutp-row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 .cutp-row[aria-current] { box-shadow: inset 0 0 0 1px var(--sky); }
 .cutp-row:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+.cutp-scene { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cutp-scene-name { font-size: 13px; line-height: 1.35; }
+.cutp-scene-note { max-width: 60ch; font-size: 13px; line-height: 1.4; color: var(--dim); }
 .cutp-row img { flex: none; width: 72px; height: 30px; border-radius: 4px; object-fit: cover; background: color-mix(in srgb, var(--film, var(--faint)) 40%, var(--page)); }
 
 /* the poster picker */

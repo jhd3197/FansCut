@@ -1,5 +1,7 @@
 """Timeline recipes (schema 2, kind=timeline): validation, import, missing sources."""
 
+import copy
+
 import pytest
 
 from fanscut.timeline import recipe as tl
@@ -44,6 +46,39 @@ def test_validate_anchors():
                                "v": "v1:" + base64.b64encode(b"y" * 256).decode()}}}]}]}
     clean = tl.validate(doc)
     assert clean["parts"][0]["segments"][0]["anchors"]["start"]["a"].startswith("a1:")
+
+
+def noted() -> dict:
+    """TWO_PART with a note on the cut and one on its first scene."""
+    doc = copy.deepcopy(TWO_PART)
+    doc["notes"] = ["The songs stay in.", "Extended editions only."]
+    doc["parts"][0]["segments"][0] |= {"desc": "The dock fight", "note": "Starts later: no shout"}
+    return doc
+
+
+def test_notes_on_a_cut_and_on_a_scene():
+    out = tl.validate(noted())
+    assert out["notes"] == ["The songs stay in.", "Extended editions only."]
+    first, second = out["parts"][0]["segments"]
+    assert (first["desc"], first["note"]) == ("The dock fight", "Starts later: no shout")
+    assert "note" not in second and tl.validate(out) == out
+    plain = tl.validate({**TWO_PART, "notes": []})
+    assert plain == tl.validate(TWO_PART) and "notes" not in plain
+
+
+@pytest.mark.parametrize(("notes", "said"), [
+    ("one text", "expected a list"), (["a"] * 51, "at most 50"), ([3], "note 1"),
+    (["fine", ""], "note 2"), (["x" * 501], "over 500"), (["two\nlines"], "plain text")])
+def test_bad_notes_are_named(notes, said):
+    with pytest.raises(tl.TimelineError, match=said):
+        tl.validate({**TWO_PART, "notes": notes})
+
+
+def test_a_bad_note_on_a_scene_is_named():
+    doc = noted()
+    doc["parts"][0]["segments"][0]["note"] = ["a list"]
+    with pytest.raises(tl.TimelineError, match="part 1 segment 1.note"):
+        tl.validate(doc)
 
 
 def _bad(**over):
@@ -172,7 +207,18 @@ def test_timeline_sync_job_and_report(client, monkeypatch):
     src = rep["sources"]["S01E01"]
     assert src["matched"] is True and src["strategy"] == "constant"
     assert [b["corrected"] for b in src["boundaries"]] == [102.3, 202.3]
-    # an edit invalidates the sync
+    # writing on it leaves the matched cut points, the moved ones too
+    client.put(f"/api/timelines/{tid}/cut-points",
+               json={"part": 1, "segment": 1, "side": "start", "t": 103.0})
+    seg = doc["parts"][0]["segments"][0]
+    seg |= {"desc": "The harbour", "note": "Without the first shout"}
+    doc |= {"title": "Another name", "notes": ["The songs stay in."]}
+    saved = client.put(f"/api/timelines/{tid}", json=doc).json()
+    assert saved["doc"]["notes"] == ["The songs stay in."] and saved["title"] == "Another name"
+    kept = client.get(f"/api/timelines/{tid}/sync").json()
+    assert [b["corrected"] for b in kept["sources"]["S01E01"]["boundaries"]] == [103.0, 202.3]
+    # another cut point invalidates the sync
+    seg["end"] = 210.0
     client.put(f"/api/timelines/{tid}", json=doc)
     assert client.get(f"/api/timelines/{tid}/sync").json()["synced"] is False
 
