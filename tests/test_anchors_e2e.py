@@ -193,3 +193,10 @@ def test_a_whole_cut_moves_with_the_picture(releases, author_anchors, name, abou
     assert moved(12.0) * 24 == pytest.approx(frames)
     assert [b["corrected"] for b in rec["boundaries"]] == [
         round(t + frames / 24, 3) for t in author_anchors]
+
+
+def test_a_nearly_still_picture_does_not_move_the_cut():
+    """It fits one frame as well as the next, so the places that are sure decide."""
+    assert anchors.agreed([(-60, 2.0), (-60, 0.8), (-60, 1.1), (-60, 0.4), (-61, 0.01)]) == -60
+    assert anchors.agreed([(55, 1.0), (56, 1.0)]) == 55.5  # the frames fall between each other
+    assert anchors.agreed([(3, 0.0), (3, 0.0), (9, 2.0)]) == 3

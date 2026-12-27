@@ -317,13 +317,25 @@ def close_look(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float, offset: f
     return round(offset - FINE + int(np.argmin(wrong)) / 100, 3)
 
 
+def agreed(places: list[tuple[int, float]]) -> float:
+    """How many frames, from what each place says and how clearly it says it. A picture that
+    hardly moves fits several frames about as well, so it has little say.
+
+    A whole number where the places agree. They don't when the frames of the two files fall
+    between each other: then it is the average."""
+    middle = float(np.median([n for n, _ in places]))
+    near = [(n, clear) for n, clear in places if abs(n - middle) <= 1]
+    said = [clear for _, clear in near]
+    if not sum(said):
+        return middle
+    n = float(np.average([n for n, _ in near], weights=said))
+    return float(round(n)) if abs(n - round(n)) < 0.1 else n
+
+
 def frames_moved(ff: FFmpegCfg, path: str, fps: float, about: int, reach: int,
                  marks: list[tuple[float, str]]) -> float | None:
     """How many frames the picture has moved, `about` give or take `reach`. Sound can't tell:
-    in many files it starts some hundredths of a second before or after the picture.
-
-    A whole number where all places agree. They don't when the frames of the two files fall
-    between each other: then it is the average."""
+    in many files it starts some hundredths of a second before or after the picture."""
     def movement(mark: str) -> float:
         h = decode_hashes(mark)
         return float(_popcount(np.bitwise_xor(h[1:], h[:-1])).mean()) if len(h) > 1 else 0.0
@@ -347,9 +359,9 @@ def frames_moved(ff: FFmpegCfg, path: str, fps: float, about: int, reach: int,
             continue
         n = min(wrong, key=lambda n: wrong[n], default=about)
         if wrong and wrong[n] <= VIDEO_DIST_MAX:
-            best.append(n)
-    middle = np.median(best) if best else 0
-    return float(np.mean([n for n in best if abs(n - middle) <= 1])) if best else None
+            others = [w for m, w in wrong.items() if m != n]
+            best.append((n, min(others) - wrong[n] if others else 0.0))
+    return agreed(best) if best else None
 
 
 def settle(ff: FFmpegCfg, fp: FingerprintCfg, path: str, rec: dict[str, Any],
