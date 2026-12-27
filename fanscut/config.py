@@ -51,6 +51,7 @@ ENV_FIELDS = {
 # Fields the settings API will not change: they name programs FansCut runs, or
 # hold the keys that guard the API. Set them in config.yaml or the environment.
 READ_ONLY_HTTP = ("ffmpeg.binary", "ffmpeg.probe_binary", "render.effectcraft_cli",
+                  "sharpen.binary",
                   "server.api_key", "server.viewer_key", "server.auth",
                   "server.allowed_hosts", "server.trusted_proxies")
 
@@ -161,6 +162,13 @@ class FFmpegCfg(BaseModel):
     container: Literal["mkv", "mp4"] = "mkv"
     # auto: HEVC 10-bit when a source is HDR (keeps PQ/HLG + mastering data), else H.264
     video_codec: Literal["auto", "h264", "hevc"] = "auto"
+
+
+class SharpenCfg(BaseModel):
+    """Better copies for virtual movies."""
+
+    binary: str = ""  # realesrgan-ncnn-vulkan; "" = looked for in <data>/sharpen and on PATH
+    folder: str = ""  # keeps the copies in <folder>/fanscut-sharper; "" = in the data folder
 
 
 class CutCfg(BaseModel):
@@ -366,6 +374,7 @@ class Config(ConfigBase):
     fillers: FillersCfg = Field(default_factory=FillersCfg)
     fingerprint: FingerprintCfg = Field(default_factory=FingerprintCfg)
     ffmpeg: FFmpegCfg = Field(default_factory=FFmpegCfg)
+    sharpen: SharpenCfg = Field(default_factory=SharpenCfg)
     cut: CutCfg = Field(default_factory=CutCfg)
     render: RenderCfg = Field(default_factory=RenderCfg)
     automation: AutomationCfg = Field(default_factory=AutomationCfg)

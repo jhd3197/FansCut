@@ -17,6 +17,7 @@ from .check import SILENCE, audio_tracks, makeable
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter-SemiBold.ttf"
 INK, TITLE, NEXT, COUNT = "#0B0E14", "#FFFFFF", "#B8C0CC", "#8A94A3"
 FADE = 0.6
+WHITE = 203  # nits, in HDR: as bright as a white page usually is there
 LAYOUTS = {1: "mono", 2: "stereo", 6: "5.1"}
 
 
@@ -80,6 +81,15 @@ def picture(v: dict[str, Any], codec: str) -> list[str]:
             "-colorspace", matrix]
 
 
+def _coloured(v: dict[str, Any]) -> str:
+    """Filters that write the card's colours down the way the films do."""
+    if (v.get("hdr") or "SDR") != "SDR":
+        return (f"format=gbrp,zscale=tin=bt709:pin=bt709:min=gbr:rin=pc:npl={WHITE}"
+                ":t=smpte2084:p=bt2020:m=bt2020nc:r=tv")
+    return ("scale=out_color_matrix=" + ("bt709" if colours(v)[2] == "bt709" else "bt601")
+            + ":out_range=tv")
+
+
 def make(cfg: FFmpegCfg, out: Path, title: str, seconds: float, heads: list[mkv.Head],
          info: dict[str, Any], scene: Path | None = None) -> None:
     """Write the card as an MKV with the films' picture format, tracks and track numbers.
@@ -103,9 +113,7 @@ def make(cfg: FFmpegCfg, out: Path, title: str, seconds: float, heads: list[mkv.
             cmd += ["-f", "lavfi", "-i",
                     f"anullsrc=r={int(t.rate)}:cl={LAYOUTS[t.channels]}"]
         cmd += ["-filter_complex",
-                f"[0:v]fps={fps},{look}"
-                f"scale=out_color_matrix={'bt709' if colours(v)[2] == 'bt709' else 'bt601'}"
-                f":out_range=tv,format={v['pix_fmt']}[v]", "-map", "[v]"]
+                f"[0:v]fps={fps},{look}{_coloured(v)},format={v['pix_fmt']}[v]", "-map", "[v]"]
         for i in range(len(audio)):
             cmd += ["-map", f"{i + 1}:a"]
         cmd += [*picture(v, heads[0].video.codec), "-preset", "veryfast", "-crf", "20"]
