@@ -166,7 +166,7 @@ ffmpeg:
   nvenc: false           # true = h264_nvenc instead of libx264 when re-encoding
   crf: 20
   preset: medium         # x264 preset
-  audio_bitrate: 192k
+  audio_bitrate: 192k    # stereo; surround sound is always 5.1 in AC-3 at 640k
   container: mkv         # mkv | mp4
 
 render:                  # output cache: an unchanged cut replays the existing file

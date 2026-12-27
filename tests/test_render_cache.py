@@ -25,6 +25,7 @@ def test_render_hash_is_stable_and_sensitive(tmp_path):
     assert h1 == render_hash("folder:X", cut, "copy", ff, [])
     assert h1 != render_hash("folder:X", cut, "encode", ff, [])
     assert h1 != render_hash("folder:Y", cut, "copy", ff, [])
+    assert h1 != render_hash("folder:X", cut, "copy", ff, [], surround=True)
     assert h1 != render_hash("folder:X", cut, "copy", FFmpegCfg(container="mp4"), [])
     f.write_bytes(b"y" * 200)  # same path, new size -> source changed
     assert h1 != render_hash("folder:X", cut, "copy", ff, [])

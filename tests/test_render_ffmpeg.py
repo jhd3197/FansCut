@@ -94,6 +94,39 @@ def test_encode_render_is_frame_accurate_and_mixes_sizes(tmp_path):
     assert len(meta["chapters"]) == 2
 
 
+def test_each_speaker_of_a_surround_film_keeps_its_own_sound(tmp_path):
+    """One tone per speaker. A stereo film's sound stays in front, a mono one's in the centre."""
+    def film(name, tones, layout, codec):
+        sound = "|".join(f"0.3*sin(2*PI*{f}*t)" for f in tones)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=duration=6:size=160x120:rate=24", "-f", "lavfi", "-i",
+                        f"aevalsrc={sound}:c={layout}:s=48000:d=6", "-c:v", "libx264", "-pix_fmt",
+                        "yuv420p", "-c:a", codec, "-b:a", "256k", str(tmp_path / name)],
+                       check=True)
+        return str(tmp_path / name)
+
+    speakers = [300, 500, 700, 60, 1100, 1300]  # front left, right, centre, bass, both sides
+    plan, _ = render(tmp_path, [
+        Segment("S01E01", film("a.mkv", speakers, "5.1(side)", "ac3"), 1, 3),
+        Segment("S01E02", film("b.mkv", [400, 600], "stereo", "aac"), 1, 3),
+        Segment("S01E03", film("c.mkv", [800], "mono", "aac"), 1, 3)], mode="encode")
+    audio = ffmpeg.probe(FF, plan.output)["audio"]
+    assert (audio["codec"], audio["channels"]) == ("ac3", 6)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", plan.output, "-map", "0:a", "-f", "f32le",
+                          "-"], capture_output=True, check=True).stdout
+    sound = np.frombuffer(raw, np.float32).reshape(-1, 6)
+    assert len(sound) == pytest.approx(6 * 48000, abs=1600)
+    for k, tones in enumerate([speakers, [400, 600, 0, 0, 0, 0], [0, 0, 800, 0, 0, 0]]):
+        scene = sound[(2 * k * 48000 + 24000):(2 * k * 48000 + 72000)]  # a second in its middle
+        for channel, tone in enumerate(tones):
+            heard = np.abs(np.fft.rfft(scene[:, channel])) / 24000
+            if tone:
+                assert heard.argmax() == pytest.approx(tone, abs=1)
+                assert heard.max() == pytest.approx(0.3, abs=0.03)
+            else:
+                assert heard.max() < 0.002
+
+
 def test_fade_render_runs(tmp_path, videos):
     a, b = videos
     segs = [Segment("S01E01", str(a), 0, 3), Segment("S01E02", str(b), 0, 3)]

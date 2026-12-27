@@ -399,7 +399,7 @@ export function Settings() {
             {toggle('ffmpeg.nvenc', 'NVIDIA GPU', `Encode on an NVIDIA GPU (${get('ffmpeg.video_codec') === 'h264' ? 'h264_nvenc' : get('ffmpeg.video_codec') === 'hevc' ? 'hevc_nvenc' : 'h264_nvenc / hevc_nvenc'})`)}
             {num('ffmpeg.crf', 'Quality (CRF)', 'Lower is better and bigger. 18–23 is typical.', { min: 0, max: 51 })}
             {select('ffmpeg.preset', 'Encoder preset', opts(PRESETS))}
-            {text('ffmpeg.audio_bitrate', 'Audio bitrate')}
+            {text('ffmpeg.audio_bitrate', 'Audio bitrate', 'For stereo. Surround sound is always 5.1 in AC-3 at 640k.')}
             <PathField label="ffmpeg binary" value={get('ffmpeg.binary') ?? ''} hint="Set in config.yaml." readOnly />
             <PathField label="ffprobe binary" value={get('ffmpeg.probe_binary') ?? ''} hint="Set in config.yaml." readOnly />
             <PathField label="EffectCraft" value={get('render.effectcraft_cli') || 'Not set'} hint="Renders segments with effects and grades. Empty keeps everything in ffmpeg. Set in config.yaml." readOnly />

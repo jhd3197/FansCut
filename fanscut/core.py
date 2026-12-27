@@ -474,7 +474,7 @@ class Core:
         rp.warnings.extend(warnings)
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
-        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap)
+        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
         filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
         if self.cfg.render.series_layout == "folder":
             out = self.cfg.output_dir / stem / filename
@@ -1119,7 +1119,7 @@ class Core:
                 # a fast build never stands in for a best one, nor the other way round
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
-                                self.cfg.ffmpeg, rp.chapters, amap)
+                                self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
                 h = self.renders.key_for(h, str(out))
                 n_parts = len(doc["parts"])
                 if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):

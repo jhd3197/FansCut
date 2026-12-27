@@ -34,6 +34,8 @@ from ..models import Segment
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter-SemiBold.ttf"
 DECLICK = 0.01
 RATE = 48000  # output sample rate
+STEREO = "stereo"
+SURROUND = "5.1(side)"  # the way ffmpeg reads AC-3, so those sources pass unmixed
 
 
 # HDR (PQ / HLG) to SDR BT.709 per segment, for 1080p "fast" builds: linear light,
@@ -48,6 +50,7 @@ class Out:
     pix_fmt: str
     hdr: bool
     tonemap: frozenset[str] = frozenset()  # files whose HDR goes to SDR (quality "fast")
+    layout: str = STEREO
 
 
 def _q(path: str | Path) -> str:
@@ -316,7 +319,7 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
                      "asetpts=PTS-STARTPTS"]
             if sp != 1.0:
                 chain.append(atempo(sp))
-        chain += [f"aresample={RATE}", "aformat=sample_fmts=fltp:channel_layouts=stereo",
+        chain += [f"aresample={RATE}", f"aformat=sample_fmts=fltp:channel_layouts={out.layout}",
                   exact_samples(samples[k])]
         if a.get("volume") is not None:
             chain.append(f"volume={a['volume']:.4f}")
