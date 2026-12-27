@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Callable
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,18 @@ def _hms(text: str | None) -> float | None:
     except ValueError:
         return None
     return h * 3600 + m * 60 + s
+
+
+@lru_cache(maxsize=16384)
+def _tmdb_by_title(title: str, year: int | None) -> int | None:
+    from ..virtual.finder import tmdb_of as looked_up
+
+    return looked_up(Movie(key="", source="", title=title, year=year))
+
+
+def tmdb_of(m: Movie) -> int | None:
+    """A film's TMDB id. A plain folder of films has none: then its title and year tell."""
+    return m.tmdb_id or _tmdb_by_title(m.title, m.year)
 
 
 class Library:
@@ -281,7 +293,8 @@ class Library:
     def find_movie(self, tmdb_id: int | None, title: str = "", edition: str = "") -> Movie | None:
         """Resolve a movie source: by TMDB id, then title; edition prefers a matching name."""
         movies, _ = self.list_movies()
-        cands = [m for m in movies if tmdb_id and m.tmdb_id == tmdb_id]
+        cands = [m for m in movies if tmdb_id and m.tmdb_id == tmdb_id] or [
+            m for m in movies if tmdb_id and not m.tmdb_id and tmdb_of(m) == tmdb_id]
         if not cands and title:
             cands = [m for m in movies if m.title.lower() == title.lower()]
         if edition and len(cands) > 1:

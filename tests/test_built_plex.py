@@ -89,8 +89,9 @@ def cut(client, parts=1) -> str:
     made = client.post(f"/api/series/{key}/timelines", json=doc)
     assert made.status_code == 201, made.text
     tid: str = made.json()["id"]
-    assert client.post(f"/api/timelines/{tid}/sync").status_code < 300
+    job = client.post(f"/api/timelines/{tid}/sync").json()
     client.core.worker.run_pending()
+    assert "used as they are" in client.get(f"/api/jobs/{job['id']}").json()["message"]
     build(client, tid)
     return tid
 

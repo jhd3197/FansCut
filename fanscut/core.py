@@ -37,7 +37,7 @@ from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
-from .library.service import Library, same_show
+from .library.service import Library, same_show, tmdb_of
 from .models import LABELS, TRIM_KINDS, Episode
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, run
@@ -880,10 +880,14 @@ class Core:
             "INSERT OR REPLACE INTO timeline_syncs (timeline_id, report, updated_at)"
             " VALUES (?,?,?)", (tid, dumps(report), now))
         matched = sum(v.get("matched_boundaries", 0) for v in sources.values())
-        check = f" · {total - matched} to check" if matched < total else ""
+        # a cut point without a fingerprint has nothing to match, and nothing to check
+        bare = sum(not b["anchored"] for v in sources.values() for b in v.get("boundaries", []))
+        want = total - bare
+        check = f" · {want - matched} to check" if matched < want else ""
         return {"sources": len(sources), "boundaries": total,
                 "unmatched": len(report["unmatched_sources"]),
-                "message": f"{matched} of {total} cut points matched{check}"}
+                "message": f"{matched} of {want} cut points matched{check}" if want else
+                "No fingerprints in this cut: its times are used as they are"}
 
     # -- timeline rendering -------------------------------------------------------
     def _source_files(self, key: str, doc: dict[str, Any]
@@ -1758,7 +1762,7 @@ class Core:
 
         movies, _ = self.library.list_movies()
         series, _ = self.library.list_series()
-        tmdb = {m.tmdb_id for m in movies if m.tmdb_id and m.file}
+        tmdb = {n for m in movies if m.file and (n := tmdb_of(m))}
         genres_of = {m.tmdb_id: m.genres for m in movies if m.tmdb_id and m.genres}
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
         tvdb = {s.tvdb_id for s in series if s.tvdb_id}
