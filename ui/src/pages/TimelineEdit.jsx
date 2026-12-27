@@ -9,7 +9,7 @@ import { TimeInput } from '../components/TimeInput.jsx';
 import { fmtDuration, fmtTime } from '../lib/time.js';
 import { heard, isCovered, keepLength, moveOverSound, segLength, setEdge, soundRun, soundRuns, takeOff } from '../lib/sound.js';
 import {
-  flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts,
+  flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts, toNotes, toSave,
 } from '../lib/timeline.js';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice, Progress, StatusTag } from '../components/ui.jsx';
 import { enc } from '../components/kit.jsx';
@@ -330,12 +330,13 @@ export function TimelineEdit() {
   const isOver = (t) => over && drag && over.kind === t.kind && over.pi === t.pi && over.si === t.si;
 
   const save = () => act(async () => {
-    const clean = { ...doc, parts: doc.parts.filter((p) => p.segments.length) };
-    await api(`/timelines/${enc(id)}`, { method: 'PUT', body: clean });
+    const body = toSave(doc);
+    const saved = await api(`/timelines/${enc(id)}`, { method: 'PUT', body });
     await Promise.all([tl.reload(), syncQ.reload(), varQ.reload()]);
     setDoc(null); setDirty(false);
-    if (clean.parts.length < doc.parts.length) { setSel(null); setPlaying(null); } // the numbers of the parts changed
-  }, 'Saved. Sync was reset: run it again before rendering.');
+    if (body.parts.length < doc.parts.length) { setSel(null); setPlaying(null); } // the numbers of the parts changed
+    return saved;
+  }, (saved) => (saved.synced ? 'Saved' : 'Saved. Sync was reset: run it again before rendering.'));
   const sync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Sync queued');
   const dryRun = () => act(async () => {
     setDry(await api(`/timelines/${enc(id)}/render`, { method: 'POST', read: true, body: { dry_run: true, variant: variant || null } }));
@@ -701,6 +702,10 @@ export function TimelineEdit() {
                         <dt>Segments</dt><dd className="mono">{flat.segs.length}</dd>
                         <dt>Runtime</dt><dd className="mono">{fmtTime(total)}</dd>
                         <dt>Sources</dt><dd className="mono">{srcKeys.length}{missing.length ? ` · ${missing.length} missing` : ''}</dd>
+                        <dt>Notes</dt>
+                        <dd><textarea className="sel" rows={7} aria-label="Notes, one on each line" placeholder="One on each line"
+                          value={(doc.notes || []).join('\n')}
+                          onChange={(e) => { const notes = toNotes(e.target.value); edit((d) => { d.notes = notes; }, 'notes'); }} /></dd>
                       </dl>
                     </div>
                     <p style={{ margin: 0, color: 'var(--nm)' }}>Click a clip on the timeline to edit it. Drag clips to reorder them, or drag parts in the project list.</p>
@@ -733,6 +738,9 @@ export function TimelineEdit() {
                         <dt>Description</dt>
                         <dd><textarea className="sel" rows={2} aria-label="Description" value={selSeg.desc || ''}
                           onChange={(e) => setSeg('desc', e.target.value)} /></dd>
+                        <dt>Note</dt>
+                        <dd><textarea className="sel" rows={3} aria-label="Note" placeholder="Why it is cut this way" value={selSeg.note || ''}
+                          onChange={(e) => setSeg('note', e.target.value.replace(/\n/g, ' '))} /></dd>
                       </dl>
                     </div>
                     {overSound(doc.parts[sel.pi].segments, sel.si) && (

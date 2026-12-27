@@ -11,6 +11,7 @@ import contextlib
 import os
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def execute(
     for name, text in plan.files.items():
         (workdir / name).write_text(text, encoding="utf-8")
     if plan.pieces:  # what a run that was killed left behind
-        shutil.rmtree(plan.pieces_dir, ignore_errors=True)
+        _clear(plan.pieces_dir)
         Path(plan.pieces_dir).mkdir(parents=True, exist_ok=True)
     try:
         at = 0.0
@@ -52,10 +53,20 @@ def execute(
         os.replace(plan.output_tmp, plan.output)
     finally:
         if plan.pieces:
-            shutil.rmtree(plan.pieces_dir, ignore_errors=True)
+            _clear(plan.pieces_dir)
         with contextlib.suppress(OSError):
             Path(plan.output_tmp).unlink()
     return plan.output
+
+
+def _clear(folder: str) -> None:
+    """Delete the pieces. Windows refuses while something still reads one, a virus scanner
+    for instance, and they are as large as the film: so try again for a few seconds."""
+    for wait in (0.0, 0.2, 1.0, 3.0):
+        time.sleep(wait)
+        shutil.rmtree(folder, ignore_errors=True)
+        if not Path(folder).exists():
+            return
 
 
 def _copy(plan: RenderPlan, piece: Piece, first: str, on_progress: Callable[[float], None],

@@ -206,3 +206,13 @@ export function gradeFilter(g = {}) {
   return [`brightness(${(2 ** ex).toFixed(3)})`, `saturate(${g.saturation ?? 1})`, `contrast(${g.contrast ?? 1})`,
     t ? `sepia(${Math.min(Math.abs(t) / 100, 0.5).toFixed(2)}) hue-rotate(${t > 0 ? -10 : 170}deg)` : ''].filter(Boolean).join(' ');
 }
+
+// The notes on a cut as typed, one on each line. Empty lines stay while somebody types.
+export const toNotes = (text) => (text ? text.split('\n') : undefined);
+
+// A cut as it is saved: without empty parts and empty notes.
+export const toSave = (doc) => ({
+  ...doc,
+  parts: doc.parts.filter((p) => p.segments.length),
+  notes: doc.notes?.filter((n) => n.trim()),
+});

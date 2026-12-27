@@ -9,8 +9,13 @@ seconds, ordering, and lossy cut-point anchors.
      "sources": {"S04E21": {"duration": 1420.3, "note": "..."}},
      "parts": [{"title": "Year -1003", "segments": [
          {"src": "S04E21", "start": 312.4, "end": 498.0,
-          "anchors": {"start": {"a": "a1:...", "v": "v1:..."}, "end": {...}}}]}],
+          "anchors": {"start": {"a": "a1:...", "v": "v1:..."}, "end": {...}},
+          "desc": "The harbour at night", "note": "Shorter, so the storm comes sooner."}]}],
+     "notes": ["The songs stay in.", "..."],
      "credits": {"author": "...", "based_on": "...", "license": "..."}}
+
+`desc` says what a scene is; `note` is what its author has to say about it, and `notes` about
+the whole cut. All three are optional.
 
 Everything here is untrusted input: validate() is strict and complete.
 """
@@ -18,6 +23,7 @@ Everything here is untrusted input: validate() is strict and complete.
 from __future__ import annotations
 
 import base64
+import json
 import math
 import re
 from typing import Any
@@ -44,6 +50,7 @@ MAX_ANCHOR = {"a": 640, "v": 512}  # bytes: some more than the 8 seconds FansCut
 MIN_AUDIO = 5  # bytes: one row of 39 bits
 MAX_TOGGLES = 50
 MAX_VARIANTS = 20
+MAX_NOTES = 50  # on the whole cut
 TOLERANCE = 5.0  # a cut may point up to this far past the stated duration
 
 
@@ -268,6 +275,8 @@ def validate(doc: Any) -> dict[str, Any]:
                 clean_seg["anchors"] = _anchors(seg["anchors"], f"{what}.anchors")
             if seg.get("desc") is not None:
                 clean_seg["desc"] = _text(seg["desc"], f"{what}.desc", MAX_NOTE, required=False)
+            if seg.get("note"):
+                clean_seg["note"] = _text(seg["note"], f"{what}.note", MAX_NOTE)
             try:
                 clean_seg.update(effects.validate(seg, what, sources))
             except effects.EffectError as exc:
@@ -289,6 +298,11 @@ def validate(doc: Any) -> dict[str, Any]:
             raise TimelineError(f"over {MAX_SEGMENTS} segments in total")
         parts.append({"title": ptitle, "segments": segs})
 
+    notes = doc.get("notes") or []
+    if not isinstance(notes, list) or len(notes) > MAX_NOTES:
+        raise TimelineError(f"notes: expected a list of at most {MAX_NOTES}")
+    notes = [_text(n, f"note {i}", MAX_NOTE) for i, n in enumerate(notes, start=1)]
+
     credits = doc.get("credits")
     clean_credits = {}
     if credits is not None:
@@ -303,6 +317,8 @@ def validate(doc: Any) -> dict[str, Any]:
     variants = _variants(doc.get("variants"), toggles)
     if variants:
         out["variants"] = variants
+    if notes:
+        out["notes"] = notes
     if clean_credits:
         out["credits"] = clean_credits
     if doc.get("poster") is not None:  # a link only; downloaded locally on install
@@ -314,6 +330,17 @@ def validate(doc: Any) -> dict[str, Any]:
         if doc.get(k) is not None:
             out[k] = _text(doc[k], k, limit, required=False)
     return out
+
+
+def same_places(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Whether two recipes cut the same places, whatever they call them. The cut points matched
+    for one then hold for the other."""
+    def places(doc: dict[str, Any]) -> str:
+        return json.dumps([
+            {k: {f: v for f, v in s.items() if f != "note"} for k, s in doc["sources"].items()},
+            [[{k: v for k, v in seg.items() if k not in ("desc", "note")}
+              for seg in p["segments"]] for p in doc["parts"]]], sort_keys=True)
+    return places(a) == places(b)
 
 
 def missing_sources(doc: dict[str, Any], available: set[str]) -> list[dict[str, Any]]:

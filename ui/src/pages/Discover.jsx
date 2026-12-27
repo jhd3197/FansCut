@@ -10,8 +10,10 @@ import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import { discoverShelves } from '../lib/shelves.js';
 import { communityPath, lengthOf, whatOf } from '../lib/community.js';
 import { useApi } from '../lib/store.js';
+import { sourceSummary } from '../lib/labels.js';
 import { CommunityArt as SharedArt } from './Community.jsx';
 import { SetCard, useSets } from './Sets.jsx';
+import { Connect, ReadyMade } from './Start.jsx';
 import './Discover.css';
 
 // -- shared with the Collection and Movie pages --------------------------------------------
@@ -349,6 +351,8 @@ export function Discover() {
   const [adding, setAdding] = useState(false);
   const [more, setMore] = useState(1);
   const { sets } = useSets();
+  const from = sourceSummary(useApi('/settings', { quiet: true }).data);
+  const empty = Boolean(from && !from.on); // a new FansCut: nothing to read films from
 
   const all = data?.items || [];
   const catalogue = data?.catalogue || null;
@@ -383,9 +387,11 @@ export function Discover() {
       <ErrorBox error={error} onRetry={reload} />
       {loading && !data && <SkeletonTiles n={12} />}
 
-      {data && all.length === 0 && (
+      {empty ? <Connect onDone={reload} /> : !needle && <ReadyMade />}
+
+      {data && all.length === 0 && !empty && (
         <Empty>
-          No suggestions yet. Films that share a Plex collection become merges and story orders here.
+          No suggestions yet. Films that belong together become merges and story orders here.
           Check your sources in <Link to="/settings?section=sources">Settings</Link> or add a cut by repo URL.
         </Empty>
       )}

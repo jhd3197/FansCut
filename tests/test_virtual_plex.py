@@ -1,7 +1,9 @@
 """Add to Plex: the library, the scan and the cover with a Plex that answers as the real one
 does, and the drive with a stand-in for rclone."""
 
+import errno
 import json
+import os
 import re
 import sys
 import time
@@ -124,6 +126,7 @@ def client(cfg, tmp_path, movies, plex, monkeypatch):
     monkeypatch.setattr(plexes, "ASK_AGAIN", 0.0)
     monkeypatch.setattr(plexes.time, "sleep", lambda s: None)
     monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: []))
+    monkeypatch.setattr(drives.Drive, "shut_out", staticmethod(lambda: False))
     with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
         core = c.app.state.core
 
@@ -231,6 +234,76 @@ def test_one_button_for_a_ready_made_cut(client, plex, ready_made):
     v = client.get(f"/api/virtual/{vid}").json()
     assert v["state"] == "ready" and not any(f["converted"] for f in v["films"])
     assert now["job"]["status"] == "done" and now["added"], now["job"]
+
+
+def test_one_button_for_all_of_them(client, plex, ready_made, monkeypatch):
+    """Each is made and added. The ones without copies go first, one the library has only
+    some films of is left out, and one that can't be made holds up none of the others."""
+    cut = readymade.known()["tides"]["cut"]
+    part = {**cut, "title": "Three Tides", "sources": {
+        **cut["sources"], "M903": {"kind": "movie", "tmdb": 903, "duration": 4}}, "parts": [
+            {**cut["parts"][0], "segments": [*cut["parts"][0]["segments"],
+                                             {"src": "M903", "start": 0, "end": 4}]}]}
+    all_of = {n: {"about": "", "cut": {**cut, "title": n}}
+              for n in ("Big", "Broken", "New", "Tides")}
+    monkeypatch.setattr(readymade, "known", lambda: {**all_of, "part": {"about": "", "cut": part}})
+    looked = {"Big": {"copies": {"films": ["x"], "size": 9, "duration": 8}},
+              "Broken": {"copies": None}, "Tides": {"copies": None}}  # nobody has at New yet
+    monkeypatch.setattr(client.core.virtual_sets, "known", lambda sid, films: looked.get(
+        sid.removeprefix(finder.READY), {}))
+    make_one = client.core.virtual.create_from_cut
+
+    def made_from(raw, series="", ready=""):
+        if ready == "Broken":
+            raise AppError("its films are gone")
+        return make_one(raw, series, ready)
+    monkeypatch.setattr(client.core.virtual, "create_from_cut", made_from)
+
+    r = client.post("/api/virtual/plex", json={})
+    assert r.status_code == 202, r.text
+    assert [m["title"] for m in r.json()["added"]] == ["Tides", "Big", "New"]
+    assert r.json()["failed"] == [{"title": "Broken", "why": "its films are gone"}]
+    waiting = client.get("/api/virtual/plex").json()["movies"]
+    assert [(m["title"], m["status"]) for m in waiting] == [
+        ("Tides", "queued"), ("Big", "queued"), ("New", "queued")]
+    client.core.worker.run_pending()
+    assert set(plex.items.values()) == {"Tides", "Big", "New"} and len(made(plex)) == 1
+    assert {m["status"] for m in client.get("/api/virtual/plex").json()["movies"]} == {"done"}
+    done = [j["title"] for j in jobs(client, "virtual_plex") if "is in Plex" in j["message"]]
+    assert done == ["Add Tides to Plex", "Add Big to Plex", "Add New to Plex"]
+    # pressed again: nothing is made a second time
+    assert client.post("/api/virtual/plex", json={}).json()["added"] == []
+    assert len(client.get("/api/virtual").json()["virtual"]) == 3
+
+
+def test_the_page_says_how_far_they_are_and_what_failed(client, plex, ready_made, monkeypatch):
+    vid = client.post("/api/virtual/plex", json={}).json()["added"][0]["id"]
+    seen = []
+    find = client.core.virtual._find_cuts
+
+    def looking(row, ctx):
+        ctx.progress(0.5)
+        seen.extend(client.get("/api/virtual/plex").json()["movies"])
+        return find(row, ctx)
+    monkeypatch.setattr(client.core.virtual, "_find_cuts", looking)
+    with monkeypatch.context() as m:
+        m.setattr(client.core.in_plex, "find", lambda *a: None)  # Plex does not find it in time
+        client.core.worker.run_pending()
+    assert [(m["id"], m["status"], m["progress"]) for m in seen] == [(vid, "running", 0.5)]
+    [left] = client.get("/api/virtual/plex").json()["movies"]
+    assert left["status"] == "failed" and "Plex has not found" in left["message"]
+    assert add(client, vid)["added"]
+    assert [m["status"] for m in client.get("/api/virtual/plex").json()["movies"]] == ["done"]
+    client.delete(f"/api/virtual/{vid}")
+    assert client.get("/api/virtual/plex").json()["movies"] == []
+
+
+def test_all_of_them_wait_until_plex_is_set_up(client, plex, ready_made, monkeypatch):
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(
+        lambda: [{"id": "rclone", "name": "rclone"}]))
+    r = client.post("/api/virtual/plex", json={})
+    assert r.status_code == 400 and "Install rclone first" in r.text
+    assert client.get("/api/virtual").json()["virtual"] == []  # none is made for nothing
 
 
 def test_one_button_makes_the_copies_a_ready_made_cut_needs(client, plex, ready_made, odd):
@@ -507,6 +580,12 @@ def test_what_is_missing_is_said_before_anything_is_queued(client, monkeypatch):
     assert ([m["name"] for m in now["missing"]], now["ready"]) == (["rclone", "WinFsp"], False)
     r = client.post(f"/api/virtual/{vid}/plex", json={})
     assert r.json()["detail"] == "Install rclone and WinFsp first"
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: []))
+    monkeypatch.setattr(drives.Drive, "shut_out", staticmethod(lambda: True))
+    now = client.get(f"/api/virtual/{vid}/plex").json()
+    assert now["shut_out"] and not now["ready"]
+    r = client.post(f"/api/virtual/{vid}/plex", json={})
+    assert r.status_code == 400 and "user_allow_other" in r.json()["detail"]
     client.core.cfg.library.plex.token = ""
     assert not client.get("/api/virtual/plex").json()["set_up"]
     assert "Settings" in client.post(f"/api/virtual/{vid}/plex", json={}).json()["detail"]
@@ -583,6 +662,72 @@ def test_the_key_is_not_on_the_command_line(cfg, monkeypatch):
     assert d._environment()["RCLONE_HTTP_HEADERS"] == 'X-Api-Key,"look,""only"'
     d.listening = ("::1", 7001)  # from the command line, not the settings
     assert d.address() == "http://[::1]:7001/api/virtual/drive/"
+
+
+def test_rclone_is_found_where_an_app_does_not_look(monkeypatch, tmp_path):
+    monkeypatch.setattr(drives, "WINDOWS", False)
+    monkeypatch.setattr(drives, "BINS", (str(tmp_path / "none"), str(tmp_path)))
+    monkeypatch.setenv("PATH", str(tmp_path / "system"))
+    assert drives.find_rclone() is None
+    program = tmp_path / ("rclone.bat" if sys.platform == "win32" else "rclone")
+    program.write_text("")
+    program.chmod(0o755)
+    assert Path(drives.find_rclone()).samefile(program)
+
+
+def test_a_crashed_drive_is_taken_away_first(monkeypatch, tmp_path):
+    at, ran, real = tmp_path / "drive", [], os.stat
+    dead = {str(at)}
+
+    def look(path, *args, **kwargs):
+        if str(path) in dead:
+            raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
+        return real(path, *args, **kwargs)
+
+    def run(command, **_):
+        ran.append(command)
+        dead.clear()
+    monkeypatch.setattr(drives, "WINDOWS", False)
+    monkeypatch.setattr(drives.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(drives.subprocess, "run", run)
+    monkeypatch.setattr(drives.os, "stat", look)
+    drives.Drive._tidy(str(at))
+    assert ran == [["/bin/fusermount3", "-uz", str(at)]] and at.is_dir()
+    drives.Drive._tidy(str(at))  # a folder that is fine is left alone
+    assert len(ran) == 1
+
+
+def test_the_user_plex_runs_as(monkeypatch, tmp_path):
+    monkeypatch.setattr(drives, "PROC", tmp_path)
+    assert drives.plex_user() is None
+    (tmp_path / "1").mkdir()  # one that just ended
+    (tmp_path / "1" / "status").write_text("")
+    assert drives.plex_user() is None
+    for pid, name, user in (("2", "init", 0), ("20", "Plex Media Serv", 997), ("x", "Plex", 5)):
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "status").write_text(f"Name:\t{name}\nState:\tS\nUid:\t{user}\t{user}\n")
+    assert drives.plex_user() == 997
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems have one user for both")
+def test_plex_gets_a_drive_it_can_reach(monkeypatch, cfg, tmp_path):
+    home, tmp = tmp_path / "home", tmp_path / "tmp"
+    home.mkdir(mode=0o750)
+    tmp.mkdir()
+    monkeypatch.setattr(drives, "OPEN", tmp)
+    cfg.paths.data_dir = str(home / "data")
+    d, let_in = drives.Drive(LittleCore(cfg)), [False]
+    monkeypatch.setattr(drives, "_others_may_look", lambda: let_in[0])
+    monkeypatch.setattr(drives, "plex_user", lambda: os.geteuid() + 1)
+    assert d.shut_out() and d._free_place() == str(home / "data" / "drive")
+    let_in[0] = True
+    place = Path(d._free_place())
+    assert not d.shut_out() and place.parent == tmp and place.is_dir()
+    assert d._free_place() == str(place)  # always the same one, so Plex keeps its movies
+    place.rmdir()
+    place.symlink_to(home)  # someone else was first
+    with pytest.raises(AppError, match="belongs to someone else"):
+        d._free_place()
 
 
 def test_which_computer_plex_runs_on(monkeypatch):

@@ -32,6 +32,7 @@ import '@marcarr/settings-kit/settings.css';
 import './Settings.css';
 import { api } from '../lib/api.js';
 import { useAct } from '../lib/hooks.js';
+import { foundApps } from '../lib/labels.js';
 import { toast } from '../lib/toast.js';
 import { useApi } from '../lib/store.js';
 import { ErrorBox, Loading } from '../components/ui.jsx';
@@ -55,7 +56,6 @@ const STILLS = [['2', '2'], ['4', '4'], ['6', '6']];
 const QUALITY = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const WEIGHTS = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['color', 'Colour'], ['detail', 'Detail']];
 const opts = (xs) => xs.map((x) => ({ value: x, label: x }));
-const SERVICE = { plex: 'Plex', radarr: 'Radarr', sonarr: 'Sonarr' };
 
 /** How long the process has been running, for AboutPanel's Uptime row. */
 function formatUptime(seconds) {
@@ -206,10 +206,7 @@ export function Settings() {
     const r = await api('/settings/detect', { method: 'POST' });
     commit(settingsOf(r.settings));
     return r;
-  }, (r) => {
-    if (r.filled.length) return `Connected ${r.filled.map((s) => SERVICE[s]).join(', ')} and saved.`;
-    return r.found.length ? `Found ${r.found.map((f) => SERVICE[f.service]).join(', ')}; already set up.` : 'No Plex, Radarr or Sonarr found on this computer.';
-  });
+  }, foundApps);
   // Plex sign-in saved the token (and maybe the URL) on the server: mark both copies
   const plexSigned = (r) => {
     const mark = (c) => {

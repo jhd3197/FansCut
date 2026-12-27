@@ -29,6 +29,7 @@ from .effects import sound_shifts
 
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 FLASH = 0.4  # seconds: a piece of a cue has to stay longer than this to be read
+LINGER = 1.0  # seconds a cue often stays after its words: that much of its end says nothing
 SLOW_DISK = 5_000_000  # bytes a second a film is read at, at worst
 _TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{3})")
 
@@ -80,9 +81,10 @@ def retime(segments: list[tuple[float, float, float, float, list[Cue]]]) -> list
     """segments: (out_start, src_start, src_end, speed, cues of that source) in order.
 
     A cue whose sound runs on under a change of picture stays one cue. What a cut leaves
-    of a line it takes out is dropped when it would only flash up.
+    of a line it takes out is dropped when it would only flash up, and so is the end of a
+    line whose words are gone.
     """
-    out: list[tuple[Cue, float]] = []  # with how long the whole cue is
+    out: list[tuple[Cue, float, float]] = []  # how long the whole cue is, and has to be left
     made: dict[int, Cue] = {}  # a source's cue: what became of it last
     for t0, a, b, speed, cues in segments:
         for c in cues:
@@ -95,9 +97,9 @@ def retime(segments: list[tuple[float, float, float, float, list[Cue]]]) -> list
                 before.end = new.end
                 continue
             made[id(c)] = new
-            out.append((new, (c.end - c.start) / speed))
-    return [c for c, whole in out
-            if (left := c.end - c.start) >= FLASH or left >= whole / 2]
+            out.append((new, (c.end - c.start) / speed, LINGER if s > c.start + 0.1 else FLASH))
+    return [c for c, whole, least in out
+            if (left := c.end - c.start) >= least or left >= whole / 2]
 
 
 def heard(segs: list[Segment]) -> list[tuple[str, float, float, float, float]]:

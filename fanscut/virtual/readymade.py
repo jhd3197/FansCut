@@ -17,6 +17,8 @@ from marcarr.common.errors import NotFoundError
 from . import sharing
 
 FOLDER = Path(__file__).parent / "ready"
+# The shows those cuts play, by TVDB id: (title, year), for a library that has no ids.
+SHOWS = {74852: ("Avatar: The Last Airbender", 2005)}
 
 
 @functools.lru_cache(maxsize=1)
@@ -27,6 +29,13 @@ def known() -> dict[str, dict[str, Any]]:
         doc = json.loads(p.read_text("utf-8"))
         out[p.stem] = {"about": doc["about"], "cut": sharing.read(doc["cut"])}
     return out
+
+
+def show(about: dict[str, Any]) -> dict[str, Any]:
+    """The show a cut file is of, as a plain folder would call it. The cuts that come with
+    FansCut only say its TVDB id, which a folder doesn't have."""
+    title, year = SHOWS.get(about.get("tvdb_id") or 0, (about.get("title"), about.get("year")))
+    return {**about, "title": title, "year": year}
 
 
 def made(doc: dict[str, Any], rid: str, series: str = "") -> bool:
