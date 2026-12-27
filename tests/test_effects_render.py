@@ -194,6 +194,47 @@ def test_subtitles_follow_the_cut(tmp_path):
         assert c.start == pytest.approx(s, abs=0.1) and c.end == pytest.approx(e, abs=0.1)
 
 
+def test_a_film_is_read_once_for_all_its_subtitles(tmp_path, monkeypatch):
+    cue = "1\n00:00:01,000 --> 00:00:02,000\n{}\n"
+    a = src(tmp_path / "a.mkv", srt=cue.format("hello"))
+    (tmp_path / "es.srt").write_text(cue.format("hola"), encoding="utf-8")
+    two = str(tmp_path / "two.mkv")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", a, "-i", str(tmp_path / "es.srt"),
+                    "-map", "0", "-map", "1", "-c", "copy", "-metadata:s:s:1", "language=spa",
+                    two], check=True)
+    reads = []
+    real = subs.procs.run
+
+    def run_(cmd, *a, **k):
+        reads.extend([cmd] if "srt" in cmd else [])  # the rest looks at what the file has
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(subs.procs, "run", run_)
+    out = tmp_path / "out.mkv"
+    written, warns = subs.write_sidecars(FF, [seg(two, 0.5, 3.0), seg(two, 0.0, 3.0)], out,
+                                         lambda f: ffmpeg.probe(FF, f))
+    assert len(reads) == 1 and not warns
+    text = {Path(w).name: [c.text for c in subs.parse_srt(Path(w).read_text(encoding="utf-8"))]
+            for w in written}
+    assert text == {"out.eng.srt": ["hello"] * 2, "out.spa.srt": ["hola"] * 2}
+
+
+def test_a_film_too_slow_to_read_does_not_fail_the_build(tmp_path, monkeypatch):
+    slow = src(tmp_path / "slow.mkv", srt="1\n00:00:01,000 --> 00:00:02,000\nlate\n")
+    good = src(tmp_path / "good.mkv", srt="1\n00:00:01,000 --> 00:00:02,000\non time\n")
+    real = subs.procs.run
+
+    def run_(cmd, *a, **k):
+        if slow in cmd and "srt" in cmd:
+            raise subprocess.TimeoutExpired(cmd, 600)
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(subs.procs, "run", run_)
+    written, warns = subs.write_sidecars(FF, [seg(slow, 0.0, 3.0), seg(good, 0.0, 3.0)],
+                                         tmp_path / "out.mkv", lambda f: ffmpeg.probe(FF, f))
+    cues = subs.parse_srt(Path(written[0]).read_text(encoding="utf-8"))
+    assert [(c.text, round(c.start)) for c in cues] == [("on time", 4)]
+    assert len(warns) == 1 and "slow.mkv" in warns[0]
+
+
 def test_forced_tracks_stay_forced():
     assert subs.sidecar_name("Took", ("eng", True, False)) == "Took.eng.forced.srt"
     assert subs.track_key({"language": "eng", "title": "SDH", "forced": False}) == \
