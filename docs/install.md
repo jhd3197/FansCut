@@ -56,6 +56,8 @@ There's also a small CLI:
 fanscut serve | scan | doctor | fillers refresh | recipe ai
 ```
 
+`fanscut` without a command is the same as `fanscut serve`.
+
 `fanscut recipe validate --file` checks a timeline cut offline (see
 [Timeline cuts](timelines.md)).
 

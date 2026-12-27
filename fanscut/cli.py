@@ -1,5 +1,6 @@
 """fanscut command line.
 
+    fanscut                       # the same as fanscut serve
     fanscut serve [--host H] [--port P] [--config FILE]
     fanscut doctor
     fanscut fillers refresh
@@ -140,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"fanscut {__version__}")
     ap.add_argument("--config", help="path to config.yaml (default: FANSCUT_CONFIG, ./config.yaml)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="run the web app")
     s.add_argument("--host")
     s.add_argument("--port", type=int)
@@ -164,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="FansCut to talk to (default: FANSCUT_URL or this config's server)")
     m.set_defaults(fn=_mcp)
     args = ap.parse_args(argv)
+    if args.cmd is None:  # FansCut.bat and the Windows shortcuts start it without a command
+        args = s.parse_args([], args)
     logs.setup(None)
     try:
         cfg = config.load(args.config)
