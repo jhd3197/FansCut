@@ -1,5 +1,6 @@
 // @ts-check
 // Timeline math, kept free of React so it can be tested.
+import { segLength } from './sound.js';
 
 export const TRIM_KINDS = ['recap', 'intro', 'outro', 'preview'];
 export const TRIM_NAMES = { recap: 'Recap', intro: 'OP', outro: 'ED', preview: 'Preview' };
@@ -65,7 +66,7 @@ export function flatSegments(doc) {
   let at = 0;
   (doc?.parts || []).forEach((part, pi) => {
     (part.segments || []).forEach((seg, si) => {
-      const dur = Math.max(0, (seg.end ?? 0) - (seg.start ?? 0));
+      const dur = segLength(seg);
       out.push({ pi, si, seg, at, dur, n: out.length + 1 });
       at += dur;
     });

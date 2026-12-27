@@ -120,7 +120,8 @@ Segments take optional edit operations, all applied to your own footage:
   [virtual movie](virtual-movies.md#how-one-leads-into-the-next) leads into it
   (`style`: `best`, `blend`, `cut`, `intermission`; a build plays it as a cut)
 - `j_cut` / `l_cut`
-- a music bridge (`audio.src` from another source)
+- a sound from another scene (`audio.src` and `audio.start`), see
+  [Scenes over a sound](#scenes-over-a-sound)
 - `title` cards (bundled Inter)
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
@@ -132,3 +133,31 @@ a line borrowed from another scene (`audio.src`) brings its subtitle, and a J-cu
 moves it with the sound. With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.
+
+## Scenes over a sound
+
+A song or a speech keeps playing while other scenes are shown, like a music video or a
+trailer. In the full editor (**Advanced** on the Arrange page), choose **Scenes over a sound**:
+
+1. Pick the film the sound is from, and where the sound starts and ends. **Hear the start**
+   and **Hear the end** play those moments. **Use this sound** puts it in the cut.
+2. Pick a scene, how far into the sound it comes and how many seconds it stays, then
+   **Lay it over the sound**. The next scene goes on where this one ends. Where there is no
+   scene, you see the picture that belongs to the sound.
+3. **Play it** plays the sound with its scenes before anything is built. FansCut first makes
+   a small copy of each scene, at most 60 a minute. **Next scene starts here** stops it and
+   takes that moment for the next scene.
+
+The sound never moves. Change where a scene starts or ends, or take it off again, and only
+the picture changes. Fade in, fade out and volume are for the whole sound.
+
+In the cut file each scene names its own sound, and the sound goes on because every
+`audio.start` is where the one before it stopped:
+
+```json
+{ "src": "TIDE", "start": 66, "end": 76, "audio": { "fade_in": 1 } },
+{ "src": "REEF", "start": 25.9, "end": 30.9, "audio": { "src": "TIDE", "start": 76 } },
+{ "src": "TIDE", "start": 81, "end": 145, "audio": { "fade_out": 2 } }
+```
+
+A sound that goes on like this is built without a break at the cuts.

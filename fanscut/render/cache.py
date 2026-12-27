@@ -16,12 +16,14 @@ import datetime as _dt
 import hashlib
 import json
 import os
+from itertools import pairwise
 from typing import Any
 
 from marcarr.common.db import Database
 
 from ..config import FFmpegCfg
 from ..planner import CutPlan
+from .effects import carries_on, heard_from
 
 
 def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
@@ -54,6 +56,10 @@ def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
         payload["audio_map"] = audio_map
     if surround:  # was made stereo up to 0.1.8: those files are not reused
         payload["surround"] = True
+    # a sound that carries on over a cut dipped there up to 0.1.9: those files are not reused
+    if mode != "copy" and any(carries_on(a, b, heard_from(a)[1] + a.duration, 0.05)
+                              for a, b in pairwise(cut.segments)):
+        payload["sound"] = 2
     # MKV is the original format. Preserve existing MKV filenames on upgrade.
     if ff.container != "mkv":
         payload["container"] = ff.container
