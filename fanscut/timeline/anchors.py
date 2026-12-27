@@ -215,7 +215,9 @@ def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
             pos, dist, phase = min((x for x in tried if x[0] >= 0), key=lambda x: x[1],
                                    default=(-1, 64.0, 0))
             if pos >= 0 and dist <= VIDEO_DIST_MAX:
-                hit = start + lead + (pos + (phase + 0.5) / PHASES) / VIDEO_FPS
+                # ffmpeg takes the last picture before the next half step. With the longer steps
+                # of an anchor that is 2 phases later in the film.
+                hit = start + lead + (pos + (phase - (PHASES // 2 - 1)) / PHASES) / VIDEO_FPS
                 return {"time": round(hit, 2), "offset": round(hit - t, 2),
                         "method": "video", "confidence": round(1 - dist / VIDEO_DIST_MAX, 3)}
         return None

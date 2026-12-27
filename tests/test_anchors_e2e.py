@@ -200,3 +200,10 @@ def test_a_nearly_still_picture_does_not_move_the_cut():
     assert anchors.agreed([(-60, 2.0), (-60, 0.8), (-60, 1.1), (-60, 0.4), (-61, 0.01)]) == -60
     assert anchors.agreed([(55, 1.0), (56, 1.0)]) == 55.5  # the frames fall between each other
     assert anchors.agreed([(3, 0.0), (3, 0.0), (9, 2.0)]) == 3
+
+
+def test_a_picture_alone_is_not_late(releases, author_anchors):
+    """It said 0.1 s too much in every file, the author's own too."""
+    for t, a in author_anchors.items():
+        r = anchors.find_in_file(FF, FP, str(releases["base"]), t, {"v": a["v"]})
+        assert r["method"] == "video" and abs(r["offset"]) <= 0.05
