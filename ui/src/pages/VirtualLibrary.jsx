@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
-import { coverUrl, fmtBytes, haveOf, leftOut, needsCopies, reasons, setGroups, virtualState } from '../lib/virtual.js';
+import { coverUrl, fmtBytes, haveOf, leftOut, needsCopies, plays, reasons, setGroups, virtualState } from '../lib/virtual.js';
 import { ArtPoster, Poster, Search, Section, enc, hm } from '../components/kit.jsx';
 import { ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
@@ -82,6 +82,7 @@ function ReadyTile({ r, join, busy, plex }) {
         <b className="cap-title">{r.title}</b>
         <span className="meta">{haveOf(r)} · {hm(r.duration / 60)}</span>
         <span className="tiny muted">{r.about}</span>
+        <span className="tiny muted" title={r.of.join('\n')}>{plays(r.of)}</span>
         {r.missing.length > 0 && <span className="tiny muted" title={r.missing.join('\n')}>{leftOut(r.missing, 2)}</span>}
         {r.copies && !r.joined && <span className="tiny">{needsCopies(r.copies, r.episodes ? 'episode' : 'film')}</span>}
       </div>

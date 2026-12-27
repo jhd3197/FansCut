@@ -41,7 +41,7 @@ library:
     url: ""              # e.g. http://jellyfin:8096
     api_key: ""
   folder:
-    path: ""             # plain mode: one subfolder per series, no Sonarr needed
+    path: ""             # plain mode: one subfolder per series, no Sonarr needed; "{tvdb-555}" sets the id
   movies:
     path: ""             # one subfolder per movie; "{tmdb-555}" in the name sets the id
   # Sonarr/Plex report paths as they see them. If FansCut sees the same files

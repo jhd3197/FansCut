@@ -71,3 +71,11 @@ def test_scan_folder(tmp_path):
 
 def test_scan_missing_folder(tmp_path):
     assert scan.list_folder_series(tmp_path / "nope") == []
+
+
+def test_a_show_folder_can_say_which_show_it_is(tmp_path):
+    for name in ("Harbor Lights (2005) {tvdb-555}", "Night Boat"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "S01E01.mkv").write_bytes(b"x")
+    assert [(s.title, s.year, s.tvdb_id) for s in scan.list_folder_series(tmp_path)] == [
+        ("Harbor Lights", 2005, 555), ("Night Boat", None, None)]
