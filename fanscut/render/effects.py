@@ -97,6 +97,20 @@ def exact_samples(n: int) -> str:
     return f"apad,atrim=end_sample={n}"
 
 
+def sound_shifts(segs: list[Segment], dur: list[float]) -> list[float]:
+    """How much later than its picture each segment's sound starts, in seconds.
+
+    A J-cut starts it early (below zero), an L-cut late. The sound before it stops at the
+    same moment, so entry k + 1 is also where sound k ends; the last entry is the end.
+    """
+    out = [0.0] * (len(segs) + 1)
+    for k in range(1, len(segs)):
+        fx = segs[k].fx or {}
+        out[k] = (min(fx.get("l_cut", 0.0), dur[k] / 2)
+                  - min(fx.get("j_cut", 0.0), dur[k - 1] / 2))
+    return out
+
+
 def join_sounds(samples: list[int], overlap: list[int]) -> list[str]:
     """Filters that join the sounds [a0], [a1]... into [a].
 
@@ -279,22 +293,10 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         return made
 
     # audio pieces
-    lead = [0.0] * n     # extra audio before the in-point (J-cut on k)
-    tail = [0.0] * n     # extra audio after the out-point (L-cut on k+1)
-    cut_head = [0.0] * n
-    cut_tail = [0.0] * n
-    axf = [0.0] * n      # crossfade into k
-    for k in range(1, n):
-        j, ll = fx[k].get("j_cut", 0.0), fx[k].get("l_cut", 0.0)
-        j = min(j, dur[k - 1] / 2)
-        ll = min(ll, dur[k] / 2)
-        lead[k] += j
-        cut_tail[k - 1] += j
-        tail[k - 1] += ll
-        cut_head[k] += ll
-        axf[k] = max(segs[k].xfade_ms / 1000, xd[k] / fps)
-    samples = [round((ends[k] / fps + tail[k] - cut_tail[k]) * RATE)
-               - round((starts[k] / fps + cut_head[k] - lead[k]) * RATE) for k in range(n)]
+    shift = sound_shifts(segs, dur)
+    axf = [0.0] + [max(segs[k].xfade_ms / 1000, xd[k] / fps) for k in range(1, n)]  # into k
+    samples = [round((ends[k] / fps + shift[k + 1]) * RATE)
+               - round((starts[k] / fps + shift[k]) * RATE) for k in range(n)]
     # a sound can't take longer to fade in than it lasts
     overlap = [min(round(x * RATE), size) for x, size in zip(axf, samples, strict=True)]
     # the overlap is real sound from after the out-point
@@ -306,12 +308,12 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         length = samples[k] / RATE
         if a.get("src") and s.audio_file and bridge[k] is not None:
             b_in, b_off = bridge[k]  # type: ignore[misc]
-            a0 = a.get("start", 0.0) - lead[k] + cut_head[k]
+            a0 = a.get("start", 0.0) + shift[k]
             src = f"[{b_in}:a:{(audio_map or {}).get(s.audio_file, 0)}]"
             chain = [f"atrim=start={max(a0, 0) - b_off:.3f}:end={max(a0, 0) + length - b_off:.6f}",
                      "asetpts=PTS-STARTPTS"]
         else:
-            a0 = s.start + (cut_head[k] - lead[k]) * sp
+            a0 = s.start + shift[k] * sp
             a1 = a0 + (length - f.get("hold", 0.0)) * sp  # a held frame is silent
             n_in, off = at[k]
             src = f"[{n_in}:a:{(audio_map or {}).get(s.file, 0)}]"

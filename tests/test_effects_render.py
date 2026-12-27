@@ -194,6 +194,49 @@ def test_subtitles_follow_the_cut(tmp_path):
         assert c.start == pytest.approx(s, abs=0.1) and c.end == pytest.approx(e, abs=0.1)
 
 
+def lines(tmp_path: Path, *segs: Segment) -> list[tuple[str, float, float]]:
+    """The subtitles a cut gets, to a tenth of a second (AAC shifts a file by 0.02)."""
+    written, warns = subs.write_sidecars(FF, list(segs), tmp_path / "out.mkv",
+                                         lambda f: ffmpeg.probe(FF, f))
+    assert not warns
+    cues = subs.parse_srt(Path(written[0]).read_text(encoding="utf-8")) if written else []
+    return [(c.text, round(c.start, 1), round(c.end, 1)) for c in cues]
+
+
+def test_subtitles_come_with_a_borrowed_line(tmp_path):
+    a = src(tmp_path / "a.mkv", srt="1\n00:00:01,000 --> 00:00:02,000\nnot heard\n")
+    b = src(tmp_path / "b.mkv", srt="1\n00:00:05,000 --> 00:00:06,000\nborrowed\n")
+    # 3 s of a's picture with b's sound from 4.0; a's own line under it is not heard
+    over = seg(a, 0.0, 3.0, audio={"src": "B", "start": 4.0}, _audio_file=b)
+    assert lines(tmp_path, over, seg(a, 0.5, 2.5)) == [
+        ("borrowed", 1.0, 2.0), ("not heard", 3.5, 4.5)]
+    muted = seg(a, 0.0, 3.0, audio={"volume": 0})
+    assert lines(tmp_path, muted, seg(b, 4.0, 7.0)) == [("borrowed", 4.0, 5.0)]
+
+
+def test_subtitles_start_with_an_early_or_late_sound(tmp_path):
+    a = src(tmp_path / "a.mkv", srt="1\n00:00:02,600 --> 00:00:04,000\nout\n")
+    b = src(tmp_path / "b.mkv", srt="1\n00:00:03,500 --> 00:00:05,000\nin\n")
+    # b's sound starts 0.5 s before its picture, and a's stops there
+    assert lines(tmp_path, seg(a, 0.0, 3.0), seg(b, 4.0, 6.0, j_cut=0.5)) == [
+        ("in", 2.5, 4.0)]
+    # a's sound goes on for 0.5 s under b's picture
+    assert lines(tmp_path, seg(a, 0.0, 3.0), seg(b, 4.0, 6.0, l_cut=0.5)) == [
+        ("out", 2.6, 3.5), ("in", 3.5, 4.0)]
+
+
+def test_a_line_that_runs_on_under_a_new_picture_stays_one_subtitle(tmp_path):
+    a = src(tmp_path / "a.mkv", srt="1\n00:00:01,000 --> 00:00:03,000\none line\n")
+    b = src(tmp_path / "b.mkv")
+    goes_on = seg(b, 0.0, 2.0, audio={"src": "A", "start": 2.0}, _audio_file=a)
+    assert lines(tmp_path, seg(a, 0.0, 2.0), goes_on) == [("one line", 1.0, 3.0)]
+    # the 0.2 s a cut leaves of it would only flash up
+    assert lines(tmp_path, seg(a, 0.0, 1.2), seg(a, 0.0, 4.0)) == [("one line", 2.2, 4.2)]
+    # played twice, it is there twice
+    assert lines(tmp_path, seg(a, 0.0, 4.0), seg(a, 0.0, 4.0)) == [
+        ("one line", 1.0, 3.0), ("one line", 5.0, 7.0)]
+
+
 def test_a_film_is_read_once_for_all_its_subtitles(tmp_path, monkeypatch):
     cue = "1\n00:00:01,000 --> 00:00:02,000\n{}\n"
     a = src(tmp_path / "a.mkv", srt=cue.format("hello"))
