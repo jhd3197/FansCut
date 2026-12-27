@@ -103,6 +103,15 @@ it('says what Plex still needs in place of a missing button', async () => {
   answers['/api/virtual/plex'] = ready;
   await press('I installed it');
   await shows(() => button('Add to Plex'));
+  await act(async () => root.unmount());
+  resetStore();
+  answers['/api/virtual/plex'] = { ...ready, windows: false, ready: false, shut_out: true };
+  await open();
+  await shows(() => box.textContent.includes('sudo tee -a /etc/fuse.conf'));
+  expect(button('Add to Plex')).toBeFalsy();
+  answers['/api/virtual/plex'] = ready;
+  await press('I ran it');
+  await shows(() => button('Add to Plex'));
 });
 
 it('leaves a library alone that has nothing for them, or has them all', async () => {

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, usePoll } from '../lib/hooks.js';
-import { mountCommand, plexStep, wingetCommand } from '../lib/virtual.js';
+import { LET_PLEX_IN, mountCommand, plexStep, wingetCommand } from '../lib/virtual.js';
 import { Seg, enc } from '../components/kit.jsx';
 import { Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
@@ -43,6 +43,15 @@ export function PlexButton({ v, plex }) {
 
 function Tools({ plex }) {
   const { state, reload, busy } = plex;
+  if (state.missing.length === 0) {
+    return (
+      <div className="virt-plex">
+        <span>Plex has a user of its own on this computer, who can’t open the drive with your virtual movies yet. Run this once to allow it:</span>
+        <Copy label="the command that lets Plex open the drive" text={LET_PLEX_IN} />
+        <div><button type="button" className="btn btn-sm" disabled={busy} onClick={reload}>I ran it</button></div>
+      </div>
+    );
+  }
   return (
     <div className="virt-plex">
       <span>Plex plays files, so FansCut shows it your virtual movies as a drive. That needs {state.missing.length === 1 ? 'a free program' : 'two free programs'} on this computer, installed once:</span>
@@ -64,7 +73,7 @@ export function PlexNeeds() {
   const { data: state, reload } = useApi('/virtual/plex', { quiet: true });
   if (!state || state.ready) return null;
   if (!state.set_up) return <p className="muted">FansCut can add these to your Plex once Plex is connected. <Link to="/settings?section=sources">Connect it in Settings</Link></p>;
-  if (state.missing.length > 0) return <Tools plex={{ state, reload, busy: false }} />;
+  if (state.missing.length > 0 || state.shut_out) return <Tools plex={{ state, reload, busy: false }} />;
   return <p className="muted">Plex runs on another computer. Make one first: its page says how to add it there.</p>;
 }
 
@@ -123,7 +132,7 @@ export function InPlex({ v, plex, origin, auth }) {
         </span>
       )}
       {state.added?.notes?.map((n) => <span key={n} className="muted">{n}</span>)}
-      {state.missing.length > 0 ? <Tools plex={plex} /> : !state.here ? <Elsewhere v={v} plex={plex} origin={origin} auth={auth} /> : (
+      {state.missing.length > 0 || state.shut_out ? <Tools plex={plex} /> : !state.here ? <Elsewhere v={v} plex={plex} origin={origin} auth={auth} /> : (
         <span className="muted">
           {state.drive.on ? `The drive ${state.drive.at} shows your virtual movies to Plex. FansCut turns it on when it starts and off when it stops.`
             : 'Add to Plex turns on a drive with your virtual movies, makes a Plex library for it and gives this one its cover.'}

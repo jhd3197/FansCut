@@ -11,6 +11,12 @@ A new FansCut connects to the Plex, Radarr and Sonarr on its computer by itself.
 meant to work already, but the downloads and `fanscut serve` skipped it. One that is set up
 is not changed, and `FANSCUT_AUTODETECT=0` turns it off.
 
+**Add to Plex** now works on Linux when Plex has a user of its own, which is the usual way
+to install it. The page says so first and has the command that lets Plex in. Where the
+home folder is closed to other users, as on Ubuntu, the drive goes in `/var/tmp`; until
+now Plex could not reach it whatever you did. After a crash of the drive on Linux or macOS
+it comes back by itself, and on a Mac FansCut finds rclone when you open it with a double-click.
+
 The ready-made movie of a show is also offered when your shows come from a plain folder,
 without TVDB ids in the names.
 

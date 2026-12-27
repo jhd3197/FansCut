@@ -11,6 +11,7 @@ import contextlib
 import ipaddress
 import re
 import socket
+import sys
 import time
 from base64 import b64encode
 from pathlib import Path
@@ -122,8 +123,11 @@ class InPlex:
         saved = self.drive.saved()
         here = self.set_up() and self.here()
         missing = self.drive.missing() if here else []
+        shut_out = here and self.drive.shut_out()
         return {"set_up": self.set_up(), "here": here, "windows": WINDOWS, "missing": missing,
-                "ready": self.set_up() and not missing and bool(here or saved["folder"]),
+                "shut_out": shut_out,
+                "ready": self.set_up() and not missing and not shut_out
+                and bool(here or saved["folder"]),
                 "drive": {"on": bool(saved["on"]), "at": saved["at"],
                           "running": self.drive.running()},
                 "folder": saved["folder"]}
@@ -160,6 +164,9 @@ class InPlex:
         if now["missing"]:
             names = " and ".join(m["name"] for m in now["missing"])
             raise AppError(f"Install {names} first")
+        if now["shut_out"]:
+            raise AppError("Plex has a user of its own, who can't open the drive yet: add the "
+                           "line user_allow_other to /etc/fuse.conf")
         if not now["ready"]:
             raise AppError("Say which folder the drive is on the computer that runs Plex")
         if not self.core.virtual.coming(vid):
@@ -357,8 +364,12 @@ class InPlex:
         if WINDOWS:
             return (f"Plex can't open {root}. A drive is only there for the Windows user who "
                     "started it: run FansCut and Plex as the same user, neither as administrator")
-        return (f"Plex can't open {root}. Plex has a user of its own: add the line "
-                "user_allow_other to /etc/fuse.conf, turn the drive off here and try again")
+        if sys.platform == "darwin":
+            return (f"Plex can't open {root}. It may need Full Disk Access: turn that on for Plex "
+                    "Media Server under Privacy & Security in System Settings, and try again")
+        return (f"Plex can't open {root}. Plex has a user of its own: check that /etc/fuse.conf "
+                "has the line user_allow_other, turn the drive off here and try again. If Plex "
+                "runs in a container, that needs the folder too")
 
     def _cover(self, vid: str, item: str) -> None:
         picture = self.core.virtual.cover(vid)

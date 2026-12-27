@@ -1,7 +1,9 @@
 """Add to Plex: the library, the scan and the cover with a Plex that answers as the real one
 does, and the drive with a stand-in for rclone."""
 
+import errno
 import json
+import os
 import re
 import sys
 import time
@@ -124,6 +126,7 @@ def client(cfg, tmp_path, movies, plex, monkeypatch):
     monkeypatch.setattr(plexes, "ASK_AGAIN", 0.0)
     monkeypatch.setattr(plexes.time, "sleep", lambda s: None)
     monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: []))
+    monkeypatch.setattr(drives.Drive, "shut_out", staticmethod(lambda: False))
     with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
         core = c.app.state.core
 
@@ -507,6 +510,12 @@ def test_what_is_missing_is_said_before_anything_is_queued(client, monkeypatch):
     assert ([m["name"] for m in now["missing"]], now["ready"]) == (["rclone", "WinFsp"], False)
     r = client.post(f"/api/virtual/{vid}/plex", json={})
     assert r.json()["detail"] == "Install rclone and WinFsp first"
+    monkeypatch.setattr(drives.Drive, "missing", staticmethod(lambda: []))
+    monkeypatch.setattr(drives.Drive, "shut_out", staticmethod(lambda: True))
+    now = client.get(f"/api/virtual/{vid}/plex").json()
+    assert now["shut_out"] and not now["ready"]
+    r = client.post(f"/api/virtual/{vid}/plex", json={})
+    assert r.status_code == 400 and "user_allow_other" in r.json()["detail"]
     client.core.cfg.library.plex.token = ""
     assert not client.get("/api/virtual/plex").json()["set_up"]
     assert "Settings" in client.post(f"/api/virtual/{vid}/plex", json={}).json()["detail"]
@@ -583,6 +592,72 @@ def test_the_key_is_not_on_the_command_line(cfg, monkeypatch):
     assert d._environment()["RCLONE_HTTP_HEADERS"] == 'X-Api-Key,"look,""only"'
     d.listening = ("::1", 7001)  # from the command line, not the settings
     assert d.address() == "http://[::1]:7001/api/virtual/drive/"
+
+
+def test_rclone_is_found_where_an_app_does_not_look(monkeypatch, tmp_path):
+    monkeypatch.setattr(drives, "WINDOWS", False)
+    monkeypatch.setattr(drives, "BINS", (str(tmp_path / "none"), str(tmp_path)))
+    monkeypatch.setenv("PATH", str(tmp_path / "system"))
+    assert drives.find_rclone() is None
+    program = tmp_path / ("rclone.bat" if sys.platform == "win32" else "rclone")
+    program.write_text("")
+    program.chmod(0o755)
+    assert Path(drives.find_rclone()).samefile(program)
+
+
+def test_a_crashed_drive_is_taken_away_first(monkeypatch, tmp_path):
+    at, ran, real = tmp_path / "drive", [], os.stat
+    dead = {str(at)}
+
+    def look(path, *args, **kwargs):
+        if str(path) in dead:
+            raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
+        return real(path, *args, **kwargs)
+
+    def run(command, **_):
+        ran.append(command)
+        dead.clear()
+    monkeypatch.setattr(drives, "WINDOWS", False)
+    monkeypatch.setattr(drives.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(drives.subprocess, "run", run)
+    monkeypatch.setattr(drives.os, "stat", look)
+    drives.Drive._tidy(str(at))
+    assert ran == [["/bin/fusermount3", "-uz", str(at)]] and at.is_dir()
+    drives.Drive._tidy(str(at))  # a folder that is fine is left alone
+    assert len(ran) == 1
+
+
+def test_the_user_plex_runs_as(monkeypatch, tmp_path):
+    monkeypatch.setattr(drives, "PROC", tmp_path)
+    assert drives.plex_user() is None
+    (tmp_path / "1").mkdir()  # one that just ended
+    (tmp_path / "1" / "status").write_text("")
+    assert drives.plex_user() is None
+    for pid, name, user in (("2", "init", 0), ("20", "Plex Media Serv", 997), ("x", "Plex", 5)):
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "status").write_text(f"Name:\t{name}\nState:\tS\nUid:\t{user}\t{user}\n")
+    assert drives.plex_user() == 997
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems have one user for both")
+def test_plex_gets_a_drive_it_can_reach(monkeypatch, cfg, tmp_path):
+    home, tmp = tmp_path / "home", tmp_path / "tmp"
+    home.mkdir(mode=0o750)
+    tmp.mkdir()
+    monkeypatch.setattr(drives, "OPEN", tmp)
+    cfg.paths.data_dir = str(home / "data")
+    d, let_in = drives.Drive(LittleCore(cfg)), [False]
+    monkeypatch.setattr(drives, "_others_may_look", lambda: let_in[0])
+    monkeypatch.setattr(drives, "plex_user", lambda: os.geteuid() + 1)
+    assert d.shut_out() and d._free_place() == str(home / "data" / "drive")
+    let_in[0] = True
+    place = Path(d._free_place())
+    assert not d.shut_out() and place.parent == tmp and place.is_dir()
+    assert d._free_place() == str(place)  # always the same one, so Plex keeps its movies
+    place.rmdir()
+    place.symlink_to(home)  # someone else was first
+    with pytest.raises(AppError, match="belongs to someone else"):
+        d._free_place()
 
 
 def test_which_computer_plex_runs_on(monkeypatch):
