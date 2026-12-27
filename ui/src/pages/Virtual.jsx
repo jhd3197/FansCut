@@ -6,8 +6,9 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime, parseTime } from '../lib/time.js';
-import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, moved, placeOf, seasonName, sharedNotes, startTimes } from '../lib/virtual.js';
-import { ArtPoster, Crumbs, Poster, Section, enc, hm } from '../components/kit.jsx';
+import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, moved, placeOf, seasonName, sharedNotes, sharperLine, sharperStep, startTimes } from '../lib/virtual.js';
+import { Info } from '../components/Info.jsx';
+import { ArtPoster, Crumbs, Poster, Section, Seg, enc, hm } from '../components/kit.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
 import { downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
@@ -113,6 +114,35 @@ export function Looking({ v, onLook, busy }) {
       <Progress value={v.looking.progress} />
       <span className="muted">{v.looking.message || 'Waiting to look for starts and ends'}</span>
     </div>
+  );
+}
+
+// The better copies while they are made, or when some are missing.
+export function SharperStatus({ v, turn, busy }) {
+  const s = v.sharper;
+  const step = sharperStep(s);
+  if (!['making', 'failed', 'waiting', 'partly'].includes(step)) return null;
+  const button = (text, on) => <button type="button" className="btn btn-sm" disabled={busy} onClick={() => turn(on)}>{text}</button>;
+  return (
+    <div className="virt-status" role={step === 'making' ? 'status' : undefined}>
+      {step === 'making' && <Progress value={s.job.progress} />}
+      <span className={step === 'failed' ? 'state state-look' : 'muted'}>{sharperLine(s)}</span>
+      {step === 'making' ? button('Stop', false) : button(step === 'failed' ? 'Try again' : 'Make the rest', true)}
+      {step === 'failed' && button('Turn off', false)}
+      {step === 'making' && <Info about="making them">{s.playing ? 'The copies made before play meanwhile.' : 'The originals play until every copy is made.'} You can close FansCut: it goes on the next time it starts. Copies that are made stay when you stop.</Info>}
+    </div>
+  );
+}
+
+// Which files play, once there is a better copy of each.
+export function SharperSwitch({ v, turn, busy }) {
+  const step = sharperStep(v.sharper);
+  if (!['made', 'ready', 'playing', 'leaving'].includes(step)) return null;
+  return (
+    <span className="row wrap">
+      {['ready', 'leaving'].includes(step) && <span className="tiny muted" role="status">Changing over</span>}
+      <Seg label="Plays" options={[[false, 'Originals'], [true, 'Better copies']]} value={v.sharper.on} onChange={(on) => { if (!busy && on !== v.sharper.on) turn(on); }} />
+    </span>
   );
 }
 
@@ -364,7 +394,7 @@ function Share({ v, act, busy }) {
 
 export function useVirtual(id) {
   const q = useApi(`/virtual/${enc(id)}`);
-  const going = [q.data?.looking, q.data?.copying].some((job) => ['queued', 'running'].includes(job?.status));
+  const going = [q.data?.looking, q.data?.copying, q.data?.sharper?.job].some((job) => ['queued', 'running'].includes(job?.status));
   usePoll(q.reload, q.data?.state === 'preparing' ? 1500 : 4000, going || q.data?.state === 'preparing');
   return q;
 }
@@ -387,7 +417,9 @@ export function VirtualPage() {
   const fix = (films) => act(async () => { await api(`/virtual/${enc(id)}/copies`, { method: 'POST', body: { films } }); await q.reload(); });
   const look = () => act(async () => { await api(`/virtual/${enc(id)}/points`, { method: 'POST' }); await q.reload(); });
   const todo = v.series ? -1 : v.films.findIndex((f, i) => f.credits == null && f.on_disk && i < v.films.length - 1);
-  const converted = v.films.filter((f) => f.converted).length;
+  const sharpen = (on) => act(async () => { await api(`/virtual/${enc(id)}/sharper`, { method: 'PUT', body: { on } }); await q.reload(); });
+  const sharp = v.sharper.playing;
+  const converted = sharp ? 0 : v.films.filter((f) => f.converted).length;
   const open = v.series ? v.films.filter(isOpen).length : 0;
   return (
     <div className="page virt">
@@ -396,7 +428,7 @@ export function VirtualPage() {
         <a className="pst virt-cover" href="#v-cover" aria-label="Change the cover"><img src={coverUrl(v)} alt="" /></a>
         <div>
           <h1>{v.title}</h1>
-          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, straight from their own files. {converted > 0 && `${converted} of them from a converted copy.`}{!converted && v.state === 'ready' && 'Nothing is copied.'}</span>
+          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, {sharp ? 'from better copies.' : 'straight from their own files.'} {converted > 0 && `${converted} of them from a converted copy.`}{!sharp && !converted && v.state === 'ready' && 'Nothing is copied.'}</span>
         </div>
         <PlexButton v={v} plex={plex} />
         {todo >= 0 && v.state !== 'blocked' && <Link className={plex.state?.ready ? 'btn' : 'btn btn-primary'} to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
@@ -409,6 +441,7 @@ export function VirtualPage() {
       <Status v={v} onRetry={retry} busy={busy} save={save} fix={fix} />
       <Copying v={v} onFix={fix} busy={busy} />
       <Looking v={v} onLook={look} busy={busy} />
+      {['making', 'failed'].includes(sharperStep(v.sharper)) && <SharperStatus v={v} turn={sharpen} busy={busy} />}
       {v.warnings.length > 0 && (
         <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{v.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
@@ -418,6 +451,15 @@ export function VirtualPage() {
         <Films v={v} save={save} busy={busy} fix={fix} />
       </Section>
       <Section id="v-between" title={`Between ${nounOf(v)}s`}><Options key={v.title} v={v} save={save} drawing={drawing} /></Section>
+      {v.served && (
+        <Section id="v-sharper" title="Picture">
+          <div className="row wrap">
+            <SharperSwitch v={v} turn={sharpen} busy={busy} />
+            <Link className="btn" to={`/virtual/${enc(id)}/picture`}>{{ none: 'Make it look better', playing: 'Compare', made: 'Compare' }[sharperStep(v.sharper)] || 'Better picture'}</Link>
+            <Info about="a better picture">Your graphics card cleans up the {nounOf(v)}s, draws them sharper or gives them HDR colours. You see an example first.</Info>
+          </div>
+        </Section>
+      )}
       <Section id="v-cover" title="Cover">
         <span className="muted">Made from the {v.series ? 'show’s own poster' : 'films’ own posters'}. Plex shows a new one after Update in Plex, Jellyfin once it scans the library again.</span>
         <div className="row wrap">
@@ -428,7 +470,7 @@ export function VirtualPage() {
       </Section>
       {v.served && <Section id="v-watch" title="Watch it"><Watch v={v} plex={plex} /></Section>}
       {v.served && <Section id="v-share" title="Share it"><Share v={v} act={act} busy={busy} /></Section>}
-      <div><ConfirmButton className="btn btn-danger" confirmText={`Delete it? The ${nounOf(v)}s stay`} disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
+      <div><ConfirmButton className="btn btn-danger" confirmText={v.sharper.made ? `Delete it with its ${copies(v.sharper.made, 'better ')}? The ${nounOf(v)}s stay` : `Delete it? The ${nounOf(v)}s stay`} disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
     </div>
   );
 }
