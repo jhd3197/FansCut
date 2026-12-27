@@ -1,0 +1,218 @@
+"""Add to Plex for a cut that was built, from two small films to a Plex that reads folders."""
+
+import os
+import re
+from base64 import b64decode
+from pathlib import Path
+
+import pytest
+import responses
+from fastapi.testclient import TestClient
+
+from fanscut.config import PathMapping
+from fanscut.library.paths import map_path, remote_path
+from fanscut.server import create_app
+from fanscut.virtual import plex as plexes
+from tests.conftest import PLEX, needs_ffmpeg
+from tests.test_virtual import film
+from tests.test_virtual_plex import NEW, FakePlex
+
+
+class FolderPlex(FakePlex):
+    """A Plex that opens the folders of its libraries and lists the films in them."""
+
+    def __init__(self):
+        super().__init__("")
+        self.scanned = []
+
+    def answer(self, method, path, q, body):
+        if path == "/library/sections" and method == "POST":
+            if (q["agent"], q["scanner"]) not in self.takes or not os.path.isdir(q["location"]):
+                return None
+            self.sections.append({"key": str(len(self.sections) + 1), "type": "movie",
+                                  "title": q["name"], "agent": q["agent"], "language": "xn",
+                                  "scanner": q["scanner"], "Location": [{"path": q["location"]}]})
+            return {}
+        if path.startswith("/services/browse/"):
+            at = b64decode(path.rsplit("/", 1)[1]).decode()
+            return {"size": 1} if os.path.isdir(at) and at not in self.gone else None
+        if m := re.fullmatch(r"/library/sections/(\d+)/(refresh|all)", path):
+            folders = [at["path"] for at in self.sections[int(m[1]) - 1]["Location"]]
+            if m[2] == "refresh":
+                self.scanned.append((m[1], q.get("path", "")))
+                for f in sorted(f for at in folders for f in Path(at).rglob("*.mkv")):
+                    self.items.setdefault(str(f), str(100 + len(self.items)))
+            return {"Metadata": [{"ratingKey": k, "title": Path(f).stem,
+                                  "Media": [{"Part": [{"file": f}]}]}
+                                 for f, k in self.items.items()
+                                 if any(plexes.below(at, f) for at in folders)]}
+        return super().answer(method, path, q, body)
+
+
+@pytest.fixture(scope="module")
+def movies(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("films")
+    for i, name in enumerate(("Tide Pool (2001) {tmdb-901}", "Tide Pool Two (2003) {tmdb-902}")):
+        film(root / name / f"{name}.mkv", seconds=6, tone=300 + 200 * i)
+    return root
+
+
+@pytest.fixture
+def plex(cfg):
+    fake = FolderPlex()
+    cfg.library.plex.url, cfg.library.plex.token = PLEX, "tok"
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rs:
+        for method in ("GET", "POST", "PUT", "DELETE"):
+            rs.add_callback(method, re.compile(re.escape(PLEX) + "/.*"), fake)
+        yield fake
+
+
+@pytest.fixture
+def client(cfg, tmp_path, movies, plex, monkeypatch):
+    cfg.library.movies.path = str(movies)
+    cfg.catalogues.offline = True
+    cfg.paths.output_dir = str(tmp_path / "output")
+    monkeypatch.setattr(plexes, "ASK_AGAIN", 0.0)
+    monkeypatch.setattr(plexes.time, "sleep", lambda s: None)
+    with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
+        c.core = c.app.state.core  # type: ignore[attr-defined]
+        yield c
+
+
+def cut(client, parts=1) -> str:
+    """The first seconds of both films as one cut, matched and built."""
+    key = client.get("/api/library/movies").json()["movies"][0]["key"]
+    segs = [{"src": "M901", "start": 1, "end": 3}, {"src": "M902", "start": 2, "end": 4}]
+    doc = {"schema": 2, "kind": "timeline", "title": "Low Tide", "series": {"title": "Tide Pool"},
+           "sources": {f"M{t}": {"kind": "movie", "tmdb": t, "duration": 6} for t in (901, 902)},
+           "parts": [{"title": f"Part {n + 1}", "segments": segs} for n in range(parts)]}
+    made = client.post(f"/api/series/{key}/timelines", json=doc)
+    assert made.status_code == 201, made.text
+    tid: str = made.json()["id"]
+    job = client.post(f"/api/timelines/{tid}/sync").json()
+    client.core.worker.run_pending()
+    assert "used as they are" in client.get(f"/api/jobs/{job['id']}").json()["message"]
+    build(client, tid)
+    return tid
+
+
+def build(client, tid, **body) -> dict:
+    job = client.post(f"/api/timelines/{tid}/render", json={"refresh": True, **body}).json()
+    client.core.worker.run_pending()
+    done = client.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "done", done["message"]
+    result: dict = done["result"]
+    return result
+
+
+def add(client, tid) -> dict:
+    asked = client.post(f"/api/cuts/{tid}/plex")
+    assert asked.status_code == 202, asked.text
+    assert asked.json()["job"]["status"] == "queued"
+    client.core.worker.run_pending()
+    seen: dict = client.get(f"/api/cuts/{tid}/in-plex").json()
+    return seen
+
+
+@needs_ffmpeg
+def test_one_button_puts_a_built_cut_in_the_library_of_the_joined_movies(client, plex, tmp_path):
+    plex.library("FansCut movies")
+    plex.sections[1]["Location"] = [{"path": "X:\\"}]  # the drive, which is off right now
+    plex.gone = {"X:\\"}
+    client.core._remember_plex("virtual", "v1", "35883", "All the Tides", {"root": "X:\\"})
+    tid = cut(client)
+    before = client.get(f"/api/cuts/{tid}/in-plex").json()
+    folder = before["folder"]
+    assert Path(folder).parent == (tmp_path / "output").resolve() and before["built"] == 1
+    assert before["added"] is None and before["set_up"]
+    assert client.get(f"/api/cuts/{tid}/plex").status_code == 404
+
+    seen = add(client, tid)
+    assert seen["job"]["status"] == "done", seen["job"]["message"]
+    assert seen["added"] == {"library": "FansCut movies"} and not seen["old"]
+    # only the cut's own folder joins, and the drive stays although it is off
+    assert [at["path"] for at in plex.sections[1]["Location"]] == ["X:\\", folder]
+    assert len(plex.sections) == 2
+    item = plex.items[str(next(Path(folder).glob("*.mkv")))]
+    url = client.get(f"/api/cuts/{tid}/plex").json()["url"]
+    assert url.endswith(f"%2Flibrary%2Fmetadata%2F{item}")
+    assert plex.posters[item] == [(Path(folder) / "poster.jpg").read_bytes()]
+    # FansCut does not take its own cut for a film
+    assert len(client.get("/api/library/movies?refresh=true").json()["movies"]) == 2
+
+    # built again: Plex looks at the new file by itself, nothing is added twice
+    plex.scanned.clear()
+    again = build(client, tid)
+    assert again["plex_added"] and "FansCut movies" in again["plex"]
+    assert ("2", folder) in plex.scanned
+    assert add(client, tid)["job"]["status"] == "done"
+    assert [at["path"] for at in plex.sections[1]["Location"]] == ["X:\\", folder]
+
+
+@needs_ffmpeg
+def test_a_first_built_cut_makes_the_library(client, plex):
+    tid = cut(client)
+    seen = add(client, tid)
+    assert seen["added"] == {"library": "FansCut movies"}
+    made = plex.sections[1]
+    assert (made["agent"], made["scanner"]) == NEW
+    assert [at["path"] for at in made["Location"]] == [seen["folder"]]
+
+
+def test_cuts_and_joined_movies_share_one_library(client, plex, tmp_path):
+    low, high = (str(tmp_path / n) for n in ("Low Tide", "High Tide"))
+    for at in (low, high):
+        os.mkdir(at)
+    core = client.core
+    core.in_plex.library(low, tidy=False)
+    core._remember_plex("cut", "c1", "100", "Low Tide", {"folder": low})
+    plex.sections[1]["title"] = "Our own films"  # the user gave it another name
+    core.in_plex.library(high, tidy=False)
+    plex.gone = {low}  # that build was deleted: the drive's clean-up leaves it alone
+    core.in_plex.library("X:\\")
+    assert len(plex.sections) == 2
+    assert [at["path"] for at in plex.sections[1]["Location"]] == [low, high, "X:\\"]
+
+
+@needs_ffmpeg
+def test_a_library_that_has_the_output_folder_is_used_as_it_is(client, plex, tmp_path):
+    plex.sections[0]["Location"].append({"path": str((tmp_path / "output").resolve())})
+    seen = add(client, cut(client))
+    assert seen["added"] == {"library": "Movies"} and len(plex.sections) == 1
+    assert not [c for c in plex.calls if re.fullmatch(r"/library/sections(/\d+)?", c[1])]
+
+
+@needs_ffmpeg
+def test_what_is_in_the_way_is_said(client, plex, tmp_path):
+    tid = cut(client)
+    folder = client.get(f"/api/cuts/{tid}/in-plex").json()["folder"]
+    plex.gone = {folder}
+    seen = add(client, tid)
+    assert seen["job"]["status"] == "failed" and f"Plex can't open {folder}" in seen["job"]["message"]
+    assert seen["added"] is None and len(plex.sections) == 1
+
+    for f in Path(folder).glob("*.mkv"):
+        f.unlink()
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["built"] == 0
+    assert "Build the cut first" in client.post(f"/api/cuts/{tid}/plex").json()["detail"]
+    client.core.cfg.library.plex.token = ""
+    assert "not set up" in client.post(f"/api/cuts/{tid}/plex").json()["detail"]
+    assert client.get("/api/cuts/nope/in-plex").status_code == 404
+
+
+@needs_ffmpeg
+def test_a_cut_in_parts_needs_a_library_of_shows(client, plex, tmp_path):
+    tid = cut(client, parts=2)
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["built"] == 2
+    said = client.post(f"/api/cuts/{tid}/plex").json()["detail"]
+    assert "TV shows" in said and str((tmp_path / "output").resolve()) in said
+
+
+def test_a_folder_as_plex_has_it():
+    maps = [PathMapping(remote="/data", local="/mnt/data"),
+            PathMapping(remote="D:\\Cuts", local="/mnt/data/cuts")]
+    assert remote_path("/mnt/data/films/a", maps) == "/data/films/a"
+    assert remote_path("/mnt/data/cuts/Low Tide", maps) == "D:\\Cuts\\Low Tide"
+    assert remote_path("/mnt/database/a", maps) == "/mnt/database/a"
+    assert map_path(remote_path("/mnt/data/cuts/a", maps), maps) == "/mnt/data/cuts/a"
+    assert plexes.below("C:\\Out", "c:/out/Low Tide") and not plexes.below("/out", "/output/a")

@@ -8,6 +8,9 @@ import { ArtPoster, CutTile, Poster, Search, Seg, enc, hm } from '../components/
 import { FilterChip, ReadyState } from '../components/v2.jsx';
 import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import { discoverShelves } from '../lib/shelves.js';
+import { communityPath, lengthOf, whatOf } from '../lib/community.js';
+import { useApi } from '../lib/store.js';
+import { CommunityArt as SharedArt } from './Community.jsx';
 import { SetCard, useSets } from './Sets.jsx';
 import './Discover.css';
 
@@ -208,6 +211,20 @@ export function CommunityCard({ s }) {
   );
 }
 
+// A cut somebody shared from their FansCut (GET /community).
+export function SharedCard({ c }) {
+  const from = useFrom();
+  return (
+    <Link className="disc-comm" to={communityPath(c.id)} state={from} data-testid="community-card">
+      <SharedArt c={c} />
+      <span className="hd disc-title" style={{ marginTop: 9 }}>{c.name}</span>
+      {c.note && <span className="disc-tagline">{c.note}</span>}
+      <span className="mono disc-meta">{whatOf(c)} · {lengthOf(c.seconds)}</span>
+      <ReadyState ready={c.status === 'ready'}>{c.here ? 'You have this one' : c.needs || 'You have everything for it'}</ReadyState>
+    </Link>
+  );
+}
+
 // -- the page --------------------------------------------------------------------------------
 
 // The kind tabs: one per kind present, in this order.
@@ -336,6 +353,9 @@ export function Discover() {
   const all = data?.items || [];
   const catalogue = data?.catalogue || null;
   const communityCuts = catalogue?.cuts || [];
+  const community = useApi('/community', { quiet: true }).data;
+  const shared = [...(community?.cuts || [])].sort((a, b) => (b.status === 'ready') - (a.status === 'ready'));
+  const readyCuts = [...shared, ...communityCuts].filter((s) => s.status === 'ready').length;
   const needle = dq.trim().toLowerCase();
   const hit = (s) => !needle || [s.name, s.title, s.tagline, s.category, ...(s.genres || []), ...(s.detail?.movies || [])]
     .some((x) => x && String(x).toLowerCase().includes(needle));
@@ -384,19 +404,17 @@ export function Discover() {
         <section className="box disc-community" aria-labelledby="disc-community">
           <div className="disc-sec-head">
             <h2 id="disc-community">Community cuts</h2>
-            <span className="mono disc-meta">
-              {communityCuts.length
-                ? `${communityCuts.filter((s) => s.status === 'ready').length} ready · from fanscut-community`
-                : 'from fanscut-community'}
-            </span>
+            {shared.length + communityCuts.length > 0 && <span className="mono disc-meta">{readyCuts} ready</span>}
+            <Link to="/community" className="disc-all">See all</Link>
           </div>
-          {communityCuts.length === 0 ? (
+          {shared.length + communityCuts.length === 0 ? (
             <div className="disc-comm-empty" data-testid="community-empty">
-              <p>The community catalogue has no cuts yet. When someone publishes one, it will show up here with its kind, the films or show it needs, and the repo it comes from.</p>
+              <p>Nobody has shared a cut yet. {community?.up && <>Yours could be the first: pick one in <Link to="/my-cuts">My cuts</Link>.</>}</p>
               <p className="muted">You can still <button type="button" className="linkish" onClick={() => setAdding(true)}>add a cut by repo URL</button> or start one from a <Link to="/new">template</Link>.</p>
             </div>
           ) : (
             <div className="disc-comm-grid">
+              {shared.slice(0, 6).map((c) => <SharedCard key={c.id} c={c} />)}
               {communityCuts.map((s) => <CommunityCard key={s.id} s={s} />)}
             </div>
           )}

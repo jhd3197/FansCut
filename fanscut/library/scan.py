@@ -41,15 +41,18 @@ def _videos(root: Path) -> list[Path]:
 
 
 def list_folder_series(root: Path) -> list[Series]:
+    """One subfolder per show; '{tvdb-555}' in the name sets the id."""
     if not root.is_dir():
         return []
     out = []
     for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         eps = scan_series_dir(d)
         if eps:
-            title, year = clean_title(d.name)
+            tvdb = _TVDB_TAG.search(d.name)
+            title, year = clean_title(_TVDB_TAG.sub("", d.name).strip())
             out.append(
                 Series(key=f"folder:{d.name}", source="folder", title=title, year=year,
+                       tvdb_id=int(tvdb.group(1)) if tvdb else None,
                        episode_count=len(eps), episode_total=len(eps),
                        season_count=len({e.season for e in eps if e.season > 0}))
             )
@@ -73,6 +76,7 @@ def scan_series_dir(d: Path) -> list[Episode]:
 
 _TEMP = re.compile(r"(^muxing|\.tmp\b|\.part\b|\.partial\b)", re.IGNORECASE)
 _TMDB_TAG = re.compile(r"\{tmdb[=-](\d+)\}", re.IGNORECASE)
+_TVDB_TAG = re.compile(r"\{tvdb[=-](\d+)\}", re.IGNORECASE)
 
 
 _SAMPLE = re.compile(r"(^|[\W_])samples?$", re.IGNORECASE)

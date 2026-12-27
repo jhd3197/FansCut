@@ -82,7 +82,7 @@ In the example below, *Harbor Lights* has ten 24-minute episodes. Episodes 3 and
 
 ### Add the finished cut to Plex
 
-Set up Plex in **Settings → Sources**, then open **Settings → Add to Plex** to choose whether to rescan after each build, add cuts to a collection and write posters.
+Set up Plex in **Settings → Sources** and choose **Add to Plex** on the page of a finished film. Open **Settings → Add to Plex** to choose whether to rescan after each build, add cuts to a collection and write posters.
 
 <a href="docs/screenshots/06-settings.png"><img src="docs/screenshots/frames/plex.webp" width="100%" alt="Add to Plex settings for library scans, collection name and posters" /></a>
 
@@ -94,6 +94,8 @@ A [cut file](docs/cut-files.md) shares your edit decisions without sharing the v
 
 Open **Discover** to see which sources you have and which are missing. You can also choose **Add by repo URL** to install a [community cut](docs/discover.md). Check the sync report before rendering, especially if you own a different edition.
 
+Made something good? FansCut asks if you want to [share it with the community](docs/community.md), and anyone with the same films can add it with one button.
+
 ## More ways to edit
 
 | What you want to make | How to do it |
@@ -102,7 +104,7 @@ Open **Discover** to see which sources you have and which are missing. You can a
 | A character or theme compilation | Connect [Marcarr](https://github.com/jhd3197/Marcarr) to [find and tag scenes](docs/scene-tagging.md) across films, then build a cut from a tag. |
 | A Plex watch order | Turn a collection into a [playlist](docs/discover.md) without rendering another video. |
 | A whole series as one movie | [Join the films](docs/virtual-movies.md) with intermissions. Your player reads the original files, so nothing is rendered or copied. One button adds it to Plex. |
-| Magic night, heist night, every Pixar film | [Categories](docs/categories.md): FansCut's own film lists, kept as collections in Plex and Jellyfin with a poster. |
+| Magic night, heist night, Christmas | [Categories](docs/categories.md): FansCut's own film lists, kept as collections in Plex and Jellyfin with a poster. |
 | An edit from written notes | With an optional model configured, [turn notes into a draft](docs/ai-cuts.md) and review the proposed ranges. |
 | A cut that follows new episodes | Use the [Sonarr webhook](docs/automation.md) to queue detection and rendering when an episode arrives. |
 

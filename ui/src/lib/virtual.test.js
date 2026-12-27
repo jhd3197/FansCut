@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, needsCopies, nudged, placeOf, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, needsCopies, nudged, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -24,6 +24,9 @@ describe('ready-made cuts', () => {
   it('say how much of them is here', () => {
     expect(haveOf({ have: 61, count: 61, episodes: true })).toBe('All 61 episodes');
     expect(haveOf({ have: 2, count: 3, episodes: false })).toBe('2 of 3 films');
+    expect(plays(['Harbor Lights'])).toBe('Plays Harbor Lights from your library');
+    expect(plays(['A', 'B'])).toBe('Plays A and B from your library');
+    expect(plays(['A', 'B', 'C'])).toBe('Plays A and 2 more from your library');
     expect(leftOut(['A', 'B'])).toBe('Not in your library, so left out: A, B');
     expect(leftOut(['A', 'B', 'C', 'D', 'E'], 2)).toBe('Not in your library, so left out: A, B and 3 more');
   });

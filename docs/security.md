@@ -48,6 +48,15 @@ addresses (and the rate limits) are read from `X-Forwarded-For`.
 - The settings API masks secrets, and they are not logged or put in error
   messages. If you find a place where one leaks, that's a bug worth reporting.
 
+## What FansCut sends
+
+A cut goes to the community only when you press Share, and holds film ids, times
+and fingerprints, no file names and no video.
+[Sharing with the community](community.md#share-a-cut) lists it all. The key that
+changes a shared cut or takes it down stays in FansCut's database, and no page or
+API reply shows it. A cut from the community is checked field by field before it
+is used, like any cut file.
+
 ## Your files
 
 The library is read-only to FansCut; cuts are written to the output folder

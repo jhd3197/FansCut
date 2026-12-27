@@ -110,7 +110,7 @@ library:
     url: ""              # e.g. http://jellyfin:8096
     api_key: ""
   folder:
-    path: ""             # plain mode: one subfolder per series, no Sonarr needed
+    path: ""             # plain mode: one subfolder per series, no Sonarr needed; "{tvdb-555}" sets the id
   movies:
     path: ""             # one subfolder per movie; "{tmdb-555}" in the name sets the id
   path_mappings: []
@@ -264,6 +264,14 @@ See [Automation](automation.md#notifications).
 `community.github_token` (or `FANSCUT_GITHUB_TOKEN`) lets "New cut from
 template" push to a private GitHub repo. See
 [Discover and community cuts](discover.md).
+
+```yaml
+community:
+  share_url: https://community.fanscut.com  # where cuts are shared; "" turns it off
+  ask: true                                 # ask to share a cut when it is done
+```
+
+See [Sharing with the community](community.md).
 
 ## Secrets
 

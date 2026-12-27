@@ -10,7 +10,7 @@
 
 const len = (x) => Math.max(0, x.end - x.start);
 
-// "Harry Potter and the Sorcerer's Stone" -> "Sorcerer's Stone" inside the Harry Potter cut.
+// "Tide Pool and the Lost Bell" -> "Lost Bell" inside the Tide Pool cut.
 export function shortTitle(title, franchise) {
   const t = String(title || '');
   const f = String(franchise || '').trim();

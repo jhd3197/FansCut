@@ -7,6 +7,7 @@ same moments in their own files, whatever release they have. It holds no video."
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
@@ -79,8 +80,10 @@ def cuts(cut: dict[str, Any], seg: dict[str, Any], length: float | None = None
 
 
 def add_marks(cfg: FFmpegCfg, fp: FingerprintCfg, cut: dict[str, Any], paths: list[str],
-              cache: anchors.AnchorCache) -> dict[str, Any]:
-    """The cut file with a fingerprint at every cut. `paths`: of its segments, in order."""
+              cache: anchors.AnchorCache, tick: Callable[[float], None] | None = None
+              ) -> dict[str, Any]:
+    """The cut file with a fingerprint at every cut. `paths`: of its segments, in order.
+    `tick`: told how far it is, from 0 to 1."""
     segments = cut["parts"][0]["segments"]
     todo = [(seg, side, t, path) for seg, path in zip(segments, paths, strict=True)
             for side, t in cuts(cut, seg).items()]
@@ -91,7 +94,11 @@ def add_marks(cfg: FFmpegCfg, fp: FingerprintCfg, cut: dict[str, Any], paths: li
         except FFmpegError:  # no sound: its picture alone
             return anchors.make_anchors(cfg, path, t, fp, ("v",), cache)
     with ThreadPoolExecutor(JOBS) as ex:
-        made = list(ex.map(lambda x: make(x[2], x[3]), todo))
+        made = []
+        for marks in ex.map(lambda x: make(x[2], x[3]), todo):
+            made.append(marks)
+            if tick:
+                tick(len(made) / len(todo))
     for (seg, side, _, _), marks in zip(todo, made, strict=True):
         seg.setdefault("anchors", {})[side] = marks
     return cut

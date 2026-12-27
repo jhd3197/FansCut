@@ -62,6 +62,17 @@ def _titles() -> dict[str, list[tuple[int, int]]]:
     return out
 
 
+@functools.lru_cache(maxsize=1)
+def _by_id() -> dict[int, str]:
+    return {tmdb: title for s in known_series() for tmdb, title, _ in s.films if tmdb}
+
+
+def title_of(tmdb: int | None) -> str:
+    """What the film with this TMDB id is called, or "" for one FansCut doesn't know."""
+    fact = known.movie(tmdb)
+    return str(fact["title"]) if fact else _by_id().get(tmdb or 0, "")
+
+
 def tmdb_of(m: Movie) -> int | None:
     """A film's TMDB id: the library's, or the one its title and year point at."""
     if m.tmdb_id:

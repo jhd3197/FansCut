@@ -211,9 +211,22 @@ def test_input_clusters_seek_near_segments_and_cap_the_count():
     inputs, _at, bridge = rp.input_clusters([music])
     assert inputs[-1] == ("/m/score.mkv", 105.0) and bridge == [(1, 105.0)]
 
-    many = [Segment("A", "/m/a.mkv", k * 500, k * 500 + 5) for k in range(60)]
+    many = [Segment("A", "/m/a.mkv", k * 500, k * 500 + 5) for k in range(120, 0, -1)]
     inputs, at, _b = rp.input_clusters(many)
-    assert inputs == [("/m/a.mkv", 0.0)]  # past MAX_INPUTS: one input per file
+    assert inputs == [("/m/a.mkv", 485.0)]  # past MAX_INPUTS: one input per file
+    assert at == [(0, 485.0)] * 120
+
+
+def test_a_scene_that_plays_later_is_not_read_first():
+    """It would wait in memory, as raw pictures, for everything that plays before it."""
+    cold_open = Segment("A", "/m/a.mkv", 600, 650)
+    before = [Segment("A", "/m/a.mkv", 130, 180), Segment("A", "/m/a.mkv", 185, 580)]
+    after = [Segment("A", "/m/a.mkv", 648.5, 700), Segment("A", "/m/a.mkv", 640, 660),
+             Segment("A", "/m/a.mkv", 300, 310)]
+    inputs, at, _b = rp.input_clusters([cold_open, *before, *after])
+    assert [off for _f, off in inputs] == [585.0, 115.0, 285.0]
+    # each one is read on from: a second or two of overlap is fine, 60 s of it is not
+    assert [n for n, _off in at] == [0, 1, 1, 0, 1, 2]
 
 
 def test_encode_command_seeks_and_trims_relative_to_the_seek():
@@ -224,3 +237,51 @@ def test_encode_command_seeks_and_trims_relative_to_the_seek():
     assert cmd[i - 3:i] == ["-ss", "1185.000", "-i"]
     assert "trim=start=15.000:end=45.000" in plan.files["filter.txt"]
     assert "trim=start=5.000:end=95.000" in plan.files["filter.txt"]  # b.mkv: no seek
+
+
+def test_a_cut_that_opens_too_many_files_is_made_in_pieces():
+    """Memory goes by how many pictures are open at once, and by how large they are."""
+    uhd = lambda _f: info(video={"width": 3840, "height": 2160})  # noqa: E731
+    segs = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 160) for k in range(14)]
+    assert build(segs=segs, mode="encode").pieces == []  # 14 files in 720p are fine
+    assert [p.command.count("-i") for p in build(segs=segs * 2, mode="encode").pieces] == [14 + 10, 4]
+    assert build(segs=segs[:6], probe=uhd, mode="encode").pieces == []
+    assert build(segs=segs, probe=uhd, mode="copy").pieces == []  # reads one after another
+
+    plan = build(segs=segs, probe=uhd, mode="encode")
+    folder = OUT.with_name(".Harbor Lights - fan cut.pieces")
+    assert plan.pieces_dir == str(folder)
+    assert [p.command.count("-i") for p in plan.pieces] == [6, 6, 2]
+    assert [p.seconds for p in plan.pieces] == [360, 360, 120]
+    assert [p.command[-1] for p in plan.pieces] == [str(folder / f"000{n}.mp4") for n in (1, 2, 3)]
+    assert all("-c:a" not in p.command and "libx264" in p.command for p in plan.pieces)
+    assert plan.files["pieces.txt"].splitlines()[3:5] == [q(folder / "0002.mp4"),
+                                                          "duration 360.000000"]
+    # the last step copies the picture, makes the sound, and ends like any other plan
+    assert plan.command[plan.command.index("-c:v") + 1] == "copy"
+    assert "[v" not in plan.files["filter.txt"] and "concat=n=14:v=0:a=1[a]" in plan.files["filter.txt"]
+    assert plan.command[-1] == plan.output_tmp and plan.to_dict()["pieces"][0][0] == "ffmpeg"
+
+    vast = {"width": 9000, "height": 9000}
+    silent = build(segs=segs, probe=lambda _f: info(no_audio=True, video=vast), mode="encode")
+    assert len(silent.pieces) == 14 and "filter.txt" not in silent.files
+    assert silent.command.count("-i") == 2  # the pieces and the chapters
+
+
+def test_a_dissolve_is_never_split_between_pieces():
+    segs = [Segment("A", f"/m/{k}.mkv", 100, 160) for k in range(5)]
+    segs[2].fx = {"transition": {"type": "dissolve", "duration": 1.0}}
+    groups = [(0, 0), (1, 2), (3, 3), (4, 4)]
+    assert rp.split(segs, groups, lambda _f: rp.OPEN_PIXELS) == groups
+    assert rp.split(segs, groups, lambda _f: rp.OPEN_PIXELS // 3) == [(0, 2), (3, 4)]
+    whole = build(segs=segs, probe=lambda _f: info(video={"width": 9000, "height": 9000}))
+    assert [p.command.count("-i") for p in whole.pieces] == [1, 2, 1, 1]
+
+
+def test_hdr_is_converted_after_the_picture_is_made_smaller():
+    """The conversion is by far the slowest step, and 1080p has a quarter of the pixels."""
+    for fx in ({}, {"video": {"mirror": True}}):
+        seg = Segment("S01E01", "/m/a.mkv", 0, 40, fx=fx)
+        f = build(segs=[seg], probe=lambda _f: info(video=UHD_HDR), quality="fast").files["filter.txt"]
+        assert f.index("scale=1920:") < f.index("tonemap=hable") < f.index("pad=1920:")
+        assert "force_divisible_by=2" in f

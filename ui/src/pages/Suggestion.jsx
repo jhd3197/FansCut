@@ -69,7 +69,7 @@ export function SuggestionPage() {
   const all = sugg.data?.suggestions || [];
   const [kind, ref] = [id.split(':')[0], id.slice(id.indexOf(':') + 1)];
   const s = all.find((x) => x.id === id)
-    // old links named the collection ("merge:The Hobbit"); ids are TMDB's now ("merge:tmdb-121938")
+    // old links named the collection ("merge:Tide Pool"); ids are TMDB's now ("merge:tmdb-901")
     || all.find((x) => x.id.startsWith(`${kind}:`) && x.name === ref)
     || (cat.data?.cuts || []).map((c) => ({ ...c, from_catalogue: true })).find((x) => x.id === id);
   usePageTitle(s ? s.name || s.title : null);
@@ -94,7 +94,7 @@ export function SuggestionPage() {
   const meta = [KIND_LABEL[s.kind] || s.kind, suggestionMeta(s), s.category, collId && `TMDB collection ${collId}`].filter(Boolean).join(' · ');
 
   // everything else built from the same films or show: the other template, community
-  // cuts (Took for The Hobbit), and cuts already installed
+  // cuts (Took), and cuts already installed
   const byKey = new Map((movies.data?.movies || []).map((m) => [m.key, m]));
   const tmdb = new Set([...(s.tmdb_ids || []), ...(s.keys || []).map((k) => byKey.get(k)?.tmdb_id)].filter(Boolean));
   const keys = new Set(s.keys || []);

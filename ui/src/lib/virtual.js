@@ -40,6 +40,10 @@ export function copyLabels(copies, length) {
 // What a cut has that this library doesn't.
 export const leftOut = (titles, most = 4) => `Not in your library, so left out: ${titles.slice(0, most).join(', ')}${titles.length > most ? ` and ${titles.length - most} more` : ''}`;
 
+// "Plays The Third and 7 more from your library": a ready-made cut has a name of its own, so
+// this says what it is made of.
+export const plays = (titles) => `Plays ${titles.length > 2 ? `${titles[0]} and ${titles.length - 1} more` : titles.join(' and ')} from your library`;
+
 // "58 of 61 episodes" of a ready-made cut.
 export const haveOf = (r) => `${r.have === r.count ? `All ${r.count}` : `${r.have} of ${r.count}`} ${r.episodes ? 'episodes' : 'films'}`;
 

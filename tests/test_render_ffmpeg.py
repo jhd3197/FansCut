@@ -126,6 +126,55 @@ def test_cancelled_render_leaves_no_output(tmp_path, videos):
     assert not (tmp_path / "o" / "cut.part.mkv").exists()
 
 
+def test_cancelled_between_pieces_leaves_nothing(tmp_path, videos, monkeypatch):
+    monkeypatch.setattr(rp, "OPEN_PIXELS", 1)
+    a, b = videos
+    work, out = tmp_path / "work", tmp_path / "o"
+    work.mkdir()
+    plan = rp.build_plan(cut_of([Segment("S01E01", str(a), 0, 5), Segment("S01E02", str(b), 0, 5)]),
+                         FF, out / "cut.mkv", work, lambda f: ffmpeg.probe(FF, f), {}, "encode")
+    Path(plan.pieces_dir).mkdir(parents=True)  # as a run that was killed leaves it
+    (Path(plan.pieces_dir) / "0009.mp4").write_bytes(b"old")
+    cancel, made = threading.Event(), []
+
+    def progress(p):
+        if p >= 0.4:  # the first piece is done
+            made.extend(x.name for x in Path(plan.pieces_dir).iterdir())
+            cancel.set()
+    with pytest.raises(JobCancelled):
+        runner.execute(plan, work, progress, cancel)
+    assert "0001.mp4" in made and "0009.mp4" not in made
+    assert list(out.iterdir()) == []
+
+
+def test_files_the_card_cannot_read_are_read_without_it(tmp_path, videos, monkeypatch):
+    a, _ = videos
+    work = tmp_path / "work"
+    work.mkdir()
+    probe = lambda f: ffmpeg.probe(FF, f)  # noqa: E731
+    cut = cut_of([Segment("S01E01", str(a), 0, 5)])
+    on = rp.build_plan(cut, FF.model_copy(update={"nvenc": True}), tmp_path / "cut.mkv", work,
+                       probe, {}, "encode")
+    i = on.command.index("-hwaccel")
+    assert on.command[i:i + 3] == ["-hwaccel", "cuda", "-i"]
+    assert "-hwaccel" not in rp.build_plan(cut, FF, tmp_path / "cut.mkv", work, probe, {},
+                                           "encode").command
+    ran = []
+
+    def fake(command, _seconds, _progress, _cancel):
+        ran.append(command)
+        if "-hwaccel" in command or len(ran) > 2:
+            raise ffmpeg.FFmpegError("no such decoder on this card")
+        Path(command[-1]).write_bytes(b"film")
+    monkeypatch.setattr(ffmpeg, "run_with_progress", fake)
+    runner.execute(on, work, lambda _p: None)
+    assert ran == [on.command, on.command[:i] + on.command[i + 2:]]
+    on.command = ran[1]
+    with pytest.raises(ffmpeg.FFmpegError):  # it isn't the card: tried once, and reported
+        runner.execute(on, work, lambda _p: None)
+    assert len(ran) == 3
+
+
 def test_failed_ffmpeg_reports_stderr(tmp_path):
     work = tmp_path / "w"
     work.mkdir()

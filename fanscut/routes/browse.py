@@ -117,6 +117,19 @@ def cut_plex(core: CoreDep, tid: str) -> dict[str, str]:
     return {"url": core.cut_plex_url(tid)}
 
 
+@router.get("/cuts/{tid}/in-plex")
+def cut_in_plex(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Where a built cut stands with Plex: in it, on its way, or what is in the way."""
+    return core.built_in_plex.view(tid)
+
+
+@router.post("/cuts/{tid}/plex", status_code=202)
+def add_cut_to_plex(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Add to Plex, for a built film: into FansCut's library, whatever folder it is in."""
+    core.built_in_plex.submit(tid)
+    return core.built_in_plex.view(tid)
+
+
 @router.get("/playlists/{pid}/plex")
 def playlist_plex(core: CoreDep, pid: str) -> dict[str, str]:
     return {"url": core.playlist_plex_url(pid)}

@@ -31,14 +31,19 @@ keeps playing meanwhile.
 
 ## Ready-made
 
-Some cuts come with FansCut, already made and checked. The Virtual movies page
-shows the ones your library has films or episodes for:
+Some cuts come with FansCut, already made and checked. Each goes by a name of its
+own:
 
 | Cut | What plays |
 |---|---|
-| Avatar: The Last Airbender | All 61 episodes as one film, without the openings, recaps and credits in between |
-| Harry Potter | The eight films with an intermission before each one |
-| The Lord of the Rings | The three films straight on, without the logos and credits in between |
+| Thaw | All 61 episodes of a show as one film, without the openings, recaps and credits in between |
+| Stag | Eight films with an intermission before each one |
+| Hike | Three films straight on, without the logos and credits in between |
+
+A cut knows what it plays by id: a film by its TMDB id, a show by its TVDB id. The
+Virtual movies page shows the ones your library has films or episodes for, and says
+which of yours they play. Sonarr and Plex know the ids. For a show that is only a
+folder, put the id in the folder's name, like `{tvdb-555}`.
 
 **Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
 finds where each film or episode starts and ends in your own files, so your
@@ -54,8 +59,8 @@ which one and why; **Check again** tries it once more. A movie you put together
 yourself always asks before it makes copies.
 
 The first time takes a while, because FansCut reads where everything is in the
-films. On a network drive the eight Harry Potter films (75 GB) took 7 minutes, and
-three 4K Lord of the Rings films (180 GB) 42. After that, changes take seconds.
+films. On a network drive the eight films of Stag (75 GB) took 7 minutes, and the
+three of Hike in 4K (180 GB) 42. After that, changes take seconds.
 
 ## A whole show
 
@@ -154,6 +159,9 @@ Commentary is never taken for a film's sound, and surround sound never becomes
 stereo.
 
 ## Share it
+
+**Share with the community** puts the movie on the list other people see in their
+FansCut. See [Sharing with the community](community.md).
 
 **Save as a cut file** writes down which episodes or films play, from where to
 where and how they are joined. It has no video or sound in it, and no names of
@@ -307,8 +315,8 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/{id}/joins/{n}/preview` | The seconds around where film `n` follows the one before it, as an MP4 |
 | `POST /api/virtual/{id}/copies` | Make copies of the films that don't fit; `{"films": ["…"]}` for some of them. Each film's `fix` has the size |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
-| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "harry-potter"}` |
-| `GET /api/virtual/ready` | The ready-made cuts that your library has something for. `copies`: as for the film series, once they were `checked` |
+| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "stag"}` |
+| `GET /api/virtual/ready` | The ready-made cuts that your library has something for. `of`: what your library calls the films or the show. `copies`: as for the film series, once they were `checked` |
 | `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |

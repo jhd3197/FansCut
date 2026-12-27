@@ -321,8 +321,23 @@ def _v16() -> str:
     """
 
 
+def _v17() -> str:
+    # Sharing with the community, one row per cut of the user's. With `key`: the user shared it
+    # (or tried to), and the key changes it or takes it down. With `cut` alone: it came from
+    # the community. With neither: "Not now", so it is not asked again.
+    return """
+        CREATE TABLE shares (
+            ref        TEXT PRIMARY KEY,           -- "virtual:<id>" or "timeline:<id>"
+            cut        TEXT NOT NULL DEFAULT '',   -- its id in the community
+            key        TEXT NOT NULL DEFAULT '',
+            doc        TEXT NOT NULL DEFAULT '{}', -- name, note, by, and what was sent
+            updated_at TEXT NOT NULL
+        );
+    """
+
+
 MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11,
-                                       _v12, _v13, _v14, _v15, _v16]
+                                       _v12, _v13, _v14, _v15, _v16, _v17]
 
 
 

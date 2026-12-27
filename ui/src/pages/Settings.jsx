@@ -260,6 +260,7 @@ export function Settings() {
             <p className="msk-hint">Saved to config.yaml. Settings apply right away; the address, port and data folder need a restart.</p>
             {text('server.host', 'Listen address', 'Interface the web server binds to. 0.0.0.0 for every network.', { placeholder: '127.0.0.1' })}
             {num('server.port', 'Port', null, { min: 1, max: 65535 })}
+            {toggle('community.ask', 'Ask to share', 'When a cut is done, ask if you want to share it with the community.')}
           </SettingsSection>
         )}
 

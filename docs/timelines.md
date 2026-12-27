@@ -17,6 +17,20 @@ can be turned back into content).
    corrected.
 3. Review the sync report, with per-cut previews.
 4. Render.
+5. Choose **Add to Plex** on the cut's page.
+
+**Add to Plex** is for a cut in one part, which is a film to Plex. FansCut adds
+the film's own folder to its library in Plex ("FansCut movies", the one
+[joined movies](virtual-movies.md) are in), or makes that library. Nothing else
+in your output folder goes in. The film is a normal file, so it plays without
+FansCut running. When you build the cut again, Plex gets the new file by itself.
+
+If one of your Plex libraries already has the output folder, FansCut uses that
+one. Plex must be able to open the output folder: on another computer or in a
+container, [give both the same folder](docker.md#plex-and-the-output-folder).
+
+A cut in several parts is a show. Add the output folder to a library of TV
+shows in Plex once, and Plex finds every such cut.
 
 ## The editor
 
@@ -38,6 +52,12 @@ segment "not in your edition" and the render skips it with a warning.
 Segments accept `xfade_ms` for an audio crossfade that keeps sync by letting
 the outgoing audio run past the video cut. A single-part timeline renders as
 a Plex *movie* folder; multi-part renders as a show.
+
+A cut that jumps between many places keeps many files open, and an open 4K film takes
+about a gigabyte of memory. FansCut makes the picture of such a cut in pieces, a few
+files at a time, and joins them at the end without encoding again. The pieces sit next
+to the output in a hidden folder and are deleted afterwards, so leave room on that drive
+for twice the size of the finished file.
 
 ## Toggles and variants
 

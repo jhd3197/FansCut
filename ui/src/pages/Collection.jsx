@@ -75,7 +75,7 @@ export function FilmTile({ m, tag }) {
   );
 }
 
-// A show in a collection ("Attack on Titan · Show · 4 seasons").
+// A show in a collection ("Harbor Lights · Show · 4 seasons").
 export function ShowTile({ s }) {
   return (
     <MediaTile to={`/series/${enc(s.key)}`} art={s.art} tag="TV" title={s.title}

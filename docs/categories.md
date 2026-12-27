@@ -1,7 +1,7 @@
 # Categories
 
 A category is a list of films that belong together: Magic, Heists, Space,
-Christmas, Studio Ghibli. FansCut comes with 56 of them. Switch one on and it
+Christmas. FansCut comes with 56 of them. Switch one on and it
 becomes a collection in Plex, a box set in Jellyfin, or both, with a poster.
 FansCut then keeps it up to date with your library.
 
@@ -27,7 +27,7 @@ the films gets its own collection.
 
 The category called **FansCut** holds what FansCut made: your virtual movies, and
 the cuts you built. A virtual movie also joins every category that all its films
-are in, so a Harry Potter marathon shows up in Magic.
+are in, so eight films about wizards show up in Magic.
 
 ## What FansCut changes, and what it leaves alone
 
