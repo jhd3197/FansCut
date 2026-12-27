@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+**Scenes over a sound** in the full editor: pick a song or a speech from where to where,
+then lay other scenes over it, like a music video or a trailer. The sound stays whole
+whatever you do to the scenes, and **Play it** plays it all before you build. See
+`docs/timelines.md`.
+
 A sound that goes on over a cut no longer drops for a few thousandths of a second at the
 cut. Build a cut again to get it.
+
+In the full editor you can jump to any moment of the preview, and the length of a scene
+counts its speed and the last frame it holds.
 
 A long cut that you change is built again much sooner. Only the parts that changed are
 encoded; the others are copied out of the film from before, without losing quality. This

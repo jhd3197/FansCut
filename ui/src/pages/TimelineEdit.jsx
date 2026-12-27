@@ -3,7 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, seriesPath } from '../lib/api.js';
 import { useAct, useCrumbRoot, useLoad, usePoll } from '../lib/hooks.js';
 import { SegmentFx, GradePanel } from '../components/SegmentFx.jsx';
-import { fmtDuration, fmtTime, parseTime } from '../lib/time.js';
+import { ClipVideo } from '../components/ClipVideo.jsx';
+import { SoundPanel, SoundPlayer } from '../components/SoundPanel.jsx';
+import { TimeInput } from '../components/TimeInput.jsx';
+import { fmtDuration, fmtTime } from '../lib/time.js';
+import { heard, isCovered, keepLength, moveOverSound, segLength, setEdge, soundRun, soundRuns, takeOff } from '../lib/sound.js';
 import {
   flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts,
 } from '../lib/timeline.js';
@@ -24,23 +28,6 @@ function downloadJson(name, data) {
   URL.revokeObjectURL(url);
 }
 const recipeFileName = (title) => `${title.replace(/[^\w.-]+/g, '_') || 'timeline'}.fanscut.json`;
-
-// Editor chrome, scoped to .nle. Colours follow the design's editor screen.
-function TimeInput({ value, onCommit, label }) {
-  const [text, setText] = useState(null);
-  const shown = text ?? fmtTime(value, 1);
-  const commit = () => {
-    if (text == null) return;
-    const v = parseTime(text);
-    setText(null);
-    if (v != null) onCommit(v);
-  };
-  return (
-    <input className="sel mono" value={shown} aria-label={label}
-      onChange={(e) => setText(e.target.value)} onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-  );
-}
 
 function boundaryText(b) {
   if (!b) return '–';
@@ -132,11 +119,15 @@ export function TimelineEdit() {
   const [hiddenLanes, setHiddenLanes] = useState({}); // lane id -> hidden
   const [help, setHelp] = useState(false);
   const [undoable, setUndoable] = useState(0);
+  const [soundOpen, setSoundOpen] = useState(false); // the "Scenes over a sound" panel
+  const [playing, setPlaying] = useState(null); // {pi, run, segs, from, n}: a sound playing with its scenes
+  const [place, setPlace] = useState(null); // {key, at}: where you stopped it, for the next scene
 
   const lastEdit = useRef({ key: null, at: 0 });
   // `key` groups a burst of changes to one field (a slider drag) into one Undo step
   const edit = useCallback((fn, key = null) => {
     setDirty(true);
+    setPlaying(null); // it plays the cut as it was
     const now = Date.now();
     const burst = key && lastEdit.current.key === key && now - lastEdit.current.at < 1500;
     lastEdit.current = { key, at: now };
@@ -152,7 +143,7 @@ export function TimelineEdit() {
   const undo = useCallback(() => {
     const prev = history.current.pop();
     setUndoable(history.current.length);
-    if (prev) { setDoc(prev); setDirty(true); }
+    if (prev) { setDoc(prev); setDirty(true); setPlaying(null); }
   }, []);
   const data = tl.data;
   if (data && !doc) setDoc(data.doc);
@@ -201,14 +192,22 @@ export function TimelineEdit() {
   const ensureSource = (d, src) => {
     if (!d.sources[src]) d.sources[src] = { duration: epById[src]?.duration || 1440 };
   };
-  const look = (src, t) => { setViewer({ src, t: Math.max(0, t) }); setNow(null); setVideoErr(false); };
+  const look = (src, t) => { setPlaying(null); setViewer({ src, t: Math.max(0, t) }); setNow(null); setVideoErr(false); };
   const select = (pi, si) => {
     const s = doc.parts[pi]?.segments[si];
     setSel(s ? { pi, si } : null);
+    setPlace(null);
     if (s) look(s.src, s.start);
   };
+  // is this scene laid over a sound? Then an edit changes the picture and leaves the sound
+  const overSound = (segs, si) => (soundRun(segs, si)?.covered || 0) > 0;
   const setSeg = (field, v) => sel && edit((d) => {
-    const s = d.parts[sel.pi].segments[sel.si];
+    const part = d.parts[sel.pi];
+    const s = part.segments[sel.si];
+    if ((field === 'start' || field === 'end') && overSound(part.segments, sel.si)) {
+      part.segments = setEdge(part.segments, sel.si, field, v);
+      return;
+    }
     if (v == null || v === '') delete s[field]; else s[field] = v;
     if (field === 'src') ensureSource(d, v);
   });
@@ -221,7 +220,12 @@ export function TimelineEdit() {
     const segs = d.parts[p].segments;
     segs.splice(at ?? segs.length, 0, seg || { src, start: 0, end: 60 });
   });
-  const setSegFx = (path, v) => sel && edit((d) => { setFx(d.parts[sel.pi].segments[sel.si], path, v); }, `${sel.pi}:${sel.si}:${path}`);
+  const setSegFx = (path, v) => sel && edit((d) => {
+    const segs = d.parts[sel.pi].segments;
+    const length = segLength(segs[sel.si]);
+    setFx(segs[sel.si], path, v);
+    if ((path === 'speed' || path === 'hold') && isCovered(segs[sel.si])) segs[sel.si] = keepLength(segs[sel.si], length);
+  }, `${sel.pi}:${sel.si}:${path}`);
   const copyGrade = () => sel && selSeg?.video?.grade && edit((d) => {
     const g = d.parts[sel.pi].segments[sel.si].video.grade;
     for (const p of d.parts) {
@@ -244,12 +248,57 @@ export function TimelineEdit() {
       v.playbackRate = next; setRate(next); v.play();
     }
   };
-  const delSeg = () => { if (sel) { edit((d) => { d.parts[sel.pi].segments.splice(sel.si, 1); }); setSel(null); } };
+  // a scene over a sound is taken off it: the sound's own picture comes back there
+  const laid = Boolean(selSeg && isCovered(selSeg));
+  const delSeg = () => {
+    if (!sel) return;
+    if (laid) {
+      const all = doc.parts.flatMap((p) => p.segments);
+      const { index } = takeOff(doc.parts[sel.pi].segments, sel.si, all);
+      edit((d) => { d.parts[sel.pi].segments = takeOff(d.parts[sel.pi].segments, sel.si, all).segs; });
+      setSel({ pi: sel.pi, si: index });
+      return;
+    }
+    edit((d) => { d.parts[sel.pi].segments.splice(sel.si, 1); });
+    setSel(null);
+  };
+  const openSound = () => { setSoundOpen(true); setView('edit'); };
+  const addSound = ({ src, start, end }) => {
+    const last = doc.parts.length - 1;
+    const empty = last >= 0 && !doc.parts[last].segments.length;
+    edit((d) => {
+      ensureSource(d, src);
+      const segments = [{ src, start, end, audio: { fade_in: 1, fade_out: 2 } }];
+      if (empty) d.parts[last].segments = segments; else d.parts.push({ title: 'Song', segments });
+    });
+    setSel({ pi: empty ? last : last + 1, si: 0 });
+    setPlace(null);
+    look(src, start);
+  };
+  const changeSound = (pi, segments, nextSel, src, key) => {
+    edit((d) => { if (src) ensureSource(d, src); d.parts[pi].segments = segments; }, key ? `${pi}:sound:${key}` : null);
+    setSel(nextSel);
+    setPlace(null);
+  };
+  const playSound = (pi, run, from) => {
+    setViewer((v) => (v ? { ...v, quiet: true } : v)); // back in the viewer afterwards, but not playing
+    setPlaying({ pi, run, from, segs: doc.parts[pi].segments, n: Date.now() });
+  };
+  // stopped while it played: the scene that is there gets selected, the next one starts at that moment
+  const stopHere = (at) => {
+    const { pi, run, segs } = playing;
+    let end = 0;
+    let si = run.from;
+    for (; si < run.to; si += 1) { end += segLength(segs[si]); if (end > at) break; }
+    setPlaying(null);
+    setSel({ pi, si });
+    setPlace({ key: `${pi}:${si}`, at });
+  };
   const shift = (by) => {
     if (!sel) return;
     const n = doc.parts[sel.pi].segments.length;
     const to = Math.max(0, Math.min(n - 1, sel.si + by));
-    edit((d) => { d.parts[sel.pi].segments = moveItem(d.parts[sel.pi].segments, sel.si, to); });
+    edit((d) => { const p = d.parts[sel.pi]; p.segments = moveOverSound(p.segments, sel.si, to) || moveItem(p.segments, sel.si, to); });
     setSel({ pi: sel.pi, si: to });
   };
 
@@ -264,6 +313,8 @@ export function TimelineEdit() {
       return;
     }
     edit((d) => {
+      const over = from.pi === target.pi && moveOverSound(d.parts[from.pi].segments, from.si, target.si);
+      if (over) { d.parts[from.pi].segments = over; return; }
       const [x] = d.parts[from.pi].segments.splice(from.si, 1);
       d.parts[target.pi].segments.splice(target.si, 0, x);
     });
@@ -282,7 +333,8 @@ export function TimelineEdit() {
     const clean = { ...doc, parts: doc.parts.filter((p) => p.segments.length) };
     await api(`/timelines/${enc(id)}`, { method: 'PUT', body: clean });
     await Promise.all([tl.reload(), syncQ.reload(), varQ.reload()]);
-    setDoc(null); setDirty(false); setSel(null);
+    setDoc(null); setDirty(false);
+    if (clean.parts.length < doc.parts.length) { setSel(null); setPlaying(null); } // the numbers of the parts changed
   }, 'Saved. Sync was reset: run it again before rendering.');
   const sync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Sync queued');
   const dryRun = () => act(async () => {
@@ -299,10 +351,11 @@ export function TimelineEdit() {
       if (!parsed || !Array.isArray(parsed.parts) || typeof parsed.sources !== 'object') {
         throw new Error('That file is not a FansCut timeline cut (no parts or sources).');
       }
-      setDoc(parsed); setDirty(true); setSel(null);
+      setDoc(parsed); setDirty(true); setSel(null); setPlaying(null);
     }, `Imported ${f.name}. Review it, then Save.`);
   };
-  const markIn = () => selSeg && viewer?.src === selSeg.src && setSeg('start', Math.round(Math.min(viewerT, selSeg.end - 0.5) * 10) / 10);
+  const markIn = () => selSeg && viewer?.src === selSeg.src
+    && setSeg('start', Math.round((laid ? viewerT : Math.min(viewerT, selSeg.end - 0.5)) * 10) / 10); // laid: another moment of its film
   const markOut = () => selSeg && viewer?.src === selSeg.src && setSeg('end', Math.round(Math.max(viewerT, selSeg.start + 0.5) * 10) / 10);
   const addToCut = () => {
     const src = viewer?.src || selSeg?.src;
@@ -337,7 +390,10 @@ export function TimelineEdit() {
   const lane = (id) => !hiddenLanes[id];
   const toggleLane = (id) => setHiddenLanes((h) => ({ ...h, [id]: !h[id] }));
   const titled = flat.segs.filter((x) => x.seg.title);
-  const music = flat.segs.filter((x) => x.seg.audio?.src);
+  const under = doc.parts.flatMap((p, pi) => soundRuns(p.segments).map((run) => {
+    const [first, last] = [run.from, run.to].map((si) => flat.segs.find((x) => x.pi === pi && x.si === si));
+    return { ...run, pi, at: first.at, dur: last.at + last.dur - first.at, n: first.n, to_n: last.n };
+  }));
   const withFx = flat.segs.filter((x) => fxList(x.seg).length);
   const menus = [
     ['File', [
@@ -351,13 +407,14 @@ export function TimelineEdit() {
       ['Undo', undo, { keys: 'Ctrl+Z', disabled: !undoable }],
       ['Move earlier', () => shift(-1), { disabled: !sel || sel.si === 0 }],
       ['Move later', () => shift(1), { disabled: !sel || sel.si >= (doc.parts[sel.pi]?.segments.length || 1) - 1 }],
-      ['Delete segment', delSeg, { disabled: !sel, danger: true }],
+      [laid ? 'Take scene off the sound' : 'Delete segment', delSeg, { disabled: !sel, danger: !laid }],
     ]],
     ['Cut', [
       ['Add part', () => edit((d) => d.parts.push({ title: `Part ${d.parts.length + 1}`, segments: [] }))],
       ['Add segment', () => addSeg(sel ? sel.pi : undefined), { disabled: !srcOptions.length && !srcKeys.length }],
       ['Mark in', markIn, { keys: 'I', disabled: !selSeg || viewer?.src !== selSeg.src }],
       ['Mark out', markOut, { keys: 'O', disabled: !selSeg || viewer?.src !== selSeg.src }],
+      ['Scenes over a sound…', openSound, { disabled: !srcOptions.length }],
       ['AI outline…', () => setAiOpen(true), { disabled: !base }],
     ]],
     ['View', [
@@ -423,7 +480,6 @@ export function TimelineEdit() {
         <KeyListener onKey={onKey} />
         <nav className="menubar" aria-label="Editor menu">
           {/* menu items run on click (edit/undo touch the undo history ref then), never during render */}
-          {/* eslint-disable-next-line react-hooks/refs */}
           {menus.map(([name, items]) => <MoreMenu key={name} label={name} items={items} className="bt" align="left" />)}
         </nav>
         {help && (
@@ -481,7 +537,7 @@ export function TimelineEdit() {
 
         {view === 'edit' && (
           <>
-            <div className="panes">
+            <div className={`panes${soundOpen ? ' snd-short' : ''}`}>
               {/* Project */}
               <div style={{ flex: '1 1 260px', maxWidth: 330, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <section className="pn" aria-label="Project">
@@ -495,7 +551,7 @@ export function TimelineEdit() {
                     </li>
                     {doc.parts.map((p, pi) => {
                       const tgt = { kind: 'part', pi };
-                      const rt = p.segments.reduce((a, s) => a + Math.max(0, s.end - s.start), 0);
+                      const rt = p.segments.reduce((a, s) => a + segLength(s), 0);
                       return (
                         <li key={`p${pi}`} {...dragProps(tgt)} style={isOver(tgt) ? { boxShadow: 'inset 0 2px 0 #F2A93B' } : undefined}>
                           <button type="button" className="prow" aria-pressed={sel?.pi === pi} title="Drag to reorder parts"
@@ -536,6 +592,8 @@ export function TimelineEdit() {
                   <div style={{ padding: '8px 12px', borderTop: '1px solid var(--nl)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     <button type="button" className="bt" onClick={() => edit((d) => d.parts.push({ title: `Part ${d.parts.length + 1}`, segments: [] }))}>+ Part</button>
                     <button type="button" className="bt" onClick={() => addSeg(sel ? sel.pi : undefined)} disabled={!srcOptions.length && !srcKeys.length}>+ Segment</button>
+                    <button type="button" className="bt" onClick={openSound} disabled={!srcOptions.length} aria-expanded={soundOpen}
+                      title="A song or a speech that keeps playing while other scenes are shown">Scenes over a sound</button>
                     <button type="button" className="bt" onClick={() => setAiOpen(true)} disabled={!base}>AI outline</button>
                   </div>
                 </section>
@@ -562,8 +620,11 @@ export function TimelineEdit() {
                 </div>
                 <div className="viewer">
                   <div className={`screen${zoom === 'fit' ? '' : ' zoomed'}`}>
-                    {viewer && !videoErr ? (
-                      <video ref={video} key={`${viewer.src}@${viewer.t}`} controls autoPlay
+                    {playing ? (
+                      <SoundPlayer key={playing.n} tid={id} segs={playing.segs} run={playing.run} from={playing.from}
+                        onHere={stopHere} onClose={() => setPlaying(null)} />
+                    ) : viewer && !videoErr ? (
+                      <ClipVideo videoRef={video} key={`${viewer.src}@${viewer.t}`} controls autoPlay={!viewer.quiet}
                         style={zoom === 'fit' ? undefined : { width: `${zoom}%`, height: 'auto', maxWidth: 'none' }}
                         onRateChange={(e) => setRate(e.currentTarget.playbackRate)}
                         src={`/api/timelines/${enc(id)}/sources/${enc(viewer.src)}/preview?t=${viewer.t}`}
@@ -655,7 +716,8 @@ export function TimelineEdit() {
                         </select></dd>
                         <dt>In</dt><dd><TimeInput key={`in${sel.pi}-${sel.si}-${selSeg.start}`} value={selSeg.start} label="In" onCommit={(v) => setSeg('start', v)} /></dd>
                         <dt>Out</dt><dd><TimeInput key={`out${sel.pi}-${sel.si}-${selSeg.end}`} value={selSeg.end} label="Out" onCommit={(v) => setSeg('end', v)} /></dd>
-                        <dt>Length</dt><dd className="mono">{fmtTime(Math.max(0, selSeg.end - selSeg.start), 1)}</dd>
+                        <dt>Length</dt><dd className="mono">{fmtTime(segLength(selSeg), 1)}</dd>
+                        {selSeg.audio?.src && <><dt>Sound</dt><dd className="mono">♪ {heard(selSeg).src} {fmtTime(heard(selSeg).start, 1)}</dd></>}
                         <dt>When</dt>
                         <dd><select className="sel" aria-label="When" value={selSeg.when || ''} onChange={(e) => setSeg('when', e.target.value)} disabled={!toggles.length}>
                           <option value="">Always</option>
@@ -673,6 +735,12 @@ export function TimelineEdit() {
                           onChange={(e) => setSeg('desc', e.target.value)} /></dd>
                       </dl>
                     </div>
+                    {overSound(doc.parts[sel.pi].segments, sel.si) && (
+                      <p style={{ margin: 0, color: 'var(--nm)', fontSize: 12 }}>
+                        {laid ? 'This scene lies over a sound. In picks another moment of it, Out moves the cut to the next scene. The sound stays as it is.'
+                          : 'This is the picture that belongs to the sound. In and Out move the cuts around it.'}
+                      </p>
+                    )}
                     <SegmentFx seg={selSeg} set={setSegFx} first={sel.pi === 0 && sel.si === 0} />
                     <div className="grp">
                       <b>Part</b>
@@ -700,7 +768,7 @@ export function TimelineEdit() {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       <button type="button" className="bt" onClick={() => shift(-1)} disabled={sel.si === 0}>Earlier</button>
                       <button type="button" className="bt" onClick={() => shift(1)} disabled={sel.si >= doc.parts[sel.pi].segments.length - 1}>Later</button>
-                      <button type="button" className="bt" onClick={delSeg} style={{ color: 'var(--danger)' }}>Delete segment</button>
+                      <button type="button" className="bt" onClick={delSeg} style={laid ? undefined : { color: 'var(--danger)' }}>{laid ? 'Take it off the sound' : 'Delete segment'}</button>
                       <button type="button" className="bt" style={{ color: 'var(--danger)' }}
                         onClick={() => { edit((d) => { d.parts.splice(sel.pi, 1); }); setSel(null); }}>Delete part</button>
                     </div>
@@ -708,6 +776,12 @@ export function TimelineEdit() {
                 )}
               </section>
             </div>
+
+            {soundOpen && (
+              <SoundPanel doc={doc} sel={sel} sources={srcOptions} name={srcName} viewer={viewer} viewerT={viewerT} look={look} place={place}
+                durationOf={(src) => doc.sources?.[src]?.duration || epById[src]?.duration}
+                onAdd={addSound} onSelect={select} onChange={changeSound} onPlay={playSound} onClose={() => setSoundOpen(false)} />
+            )}
 
             {/* Timeline */}
             <section className="pn" aria-label="Timeline" style={{ margin: '0 6px' }}>
@@ -731,7 +805,7 @@ export function TimelineEdit() {
                     ['v2', 'V2', 'Titles', `${titled.length}`, '👁'],
                     ['v1', 'V1', 'Picture', `${withFx.length}/${flat.segs.length}`, '👁'],
                     ['a1', 'A1', 'Crossfades', `${flat.segs.filter((x) => x.seg.xfade_ms).length}`, '🔈'],
-                    ['a2', 'A2', 'Music bridges', `${music.length}`, '🔈'],
+                    ['a2', 'A2', 'Sound under scenes', `${under.length}`, '🔈'],
                   ].map(([lid, num, name, fx, icon]) => (
                     <div key={lid} className="tl-h" style={lid === 'v1' ? { background: '#222A36' } : undefined}>
                       {icon ? <button type="button" className="sw-btn" aria-pressed={lane(lid)} aria-label={`Show ${name}`}
@@ -755,7 +829,7 @@ export function TimelineEdit() {
                       {(() => {
                         let at = 0;
                         return doc.parts.map((p, pi) => {
-                          const len = p.segments.reduce((a, s) => a + Math.max(0, s.end - s.start), 0);
+                          const len = p.segments.reduce((a, s) => a + segLength(s), 0);
                           const left = at; at += len;
                           return (
                             <button key={pi} type="button" className="clip" aria-pressed={sel?.pi === pi}
@@ -799,10 +873,11 @@ export function TimelineEdit() {
                           style={{ position: 'absolute', top: 10, left: `${pct(x.at)}%`, width: 9, height: 9, background: '#E6E6E6', transform: 'translateX(-4px) rotate(45deg)' }} />
                       ))}
                     </div>
-                    <div className={`lane${lane('a2') ? '' : ' hidden'}`} aria-label="Music bridges">
-                      {music.map((x) => (
-                        <span key={`a${x.pi}-${x.si}`} className="mark" title={`Music from ${x.seg.audio.src} at ${fmtTime(x.seg.audio.start || 0)} under segment ${x.n}`}
-                          style={{ left: `${pct(x.at)}%`, width: `${pct(x.dur)}%`, background: '#9CC8A6' }}>♪ {x.seg.audio.src}</span>
+                    <div className={`lane${lane('a2') ? '' : ' hidden'}`} aria-label="Sound under scenes">
+                      {under.map((x) => (
+                        <button key={`a${x.pi}-${x.from}`} type="button" className="mark snd-mark" onClick={() => { select(x.pi, x.from); openSound(); }}
+                          title={`${x.src} ${fmtTime(x.start)}–${fmtTime(x.end)} plays under ${x.from === x.to ? `segment ${x.n}` : `segments ${x.n} to ${x.to_n}`}`}
+                          style={{ left: `${pct(x.at)}%`, width: `${pct(x.dur)}%` }}>♪ {x.src} {fmtTime(x.start)}</button>
                       ))}
                     </div>
                     {joins.map((j) => (
