@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { rise } from '../lib/crowd.js';
-import { askOf, communityPath, enough, fits, fromRepo, lengthOf, placeOf, sharePath, sizeOf, whatOf } from '../lib/community.js';
+import { askOf, communityPath, enough, fits, fromRepo, lengthOf, placeOf, sharePath, sizeOf, starsOf, whatOf } from '../lib/community.js';
 import { useAct, useCrumbRoot, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
@@ -91,10 +91,25 @@ function Card({ c, adding }) {
         <Link to={to(c)} state={from} className="comm-name">{c.name}</Link>
         {c.note && <p className="comm-note">{c.note}</p>}
         <div className="comm-foot">
-          <span className="comm-dim">{byline(c)}{byline(c) && c.seconds > 0 && <br />}{c.teaser && 'Teaser, '}{c.seconds > 0 && lengthOf(c.seconds)}</span>
+          <span className="comm-dim">{byline(c)}{byline(c) && c.seconds > 0 && <br />}{c.seconds > 0 && lengthOf(c.seconds)}{c.stars > 0 && <><br />{starsOf(c.stars)}</>}</span>
           <Do c={c} adding={adding} />
         </div>
       </div>
+    </li>
+  );
+}
+
+// A teaser is a poster and a minute of film, so it gets no card. One that is here needs no button.
+function Teaser({ c, adding }) {
+  const from = useFrom();
+  return (
+    <li className="comm-teaser">
+      <Link to={to(c)} state={from}>
+        <CommunityArt c={c} />
+        <span className="comm-name">{c.name}</span>
+        <span className="comm-dim">{[lengthOf(c.seconds), !c.mine && c.by].filter(Boolean).join(', ')}</span>
+      </Link>
+      {!c.here && <Do c={c} adding={adding} />}
     </li>
   );
 }
@@ -118,7 +133,9 @@ export function Community() {
   if (!q.data) return <div className="page comm">{q.error ? <ErrorBox error={q.error} onRetry={q.reload} /> : <Loading />}</div>;
   const all = [...q.data.cuts, ...(repos.data?.cuts || []).map(fromRepo)];
   const shown = all.filter((c) => fits(c, find));
-  const ready = shown.filter((c) => c.status === 'ready');
+  const ready = shown.filter((c) => c.status === 'ready').sort((a, b) => Boolean(a.here) - Boolean(b.here)); // new ones first
+  const cuts = ready.filter((c) => !c.teaser);
+  const teasers = ready.filter((c) => c.teaser);
   const lacking = shown.filter((c) => c.status !== 'ready');
   return (
     <div className="page comm">
@@ -138,10 +155,16 @@ export function Community() {
         <p className="comm-note">Nobody has shared a cut yet.</p>
       )}
       {find && !repo && !shown.length && all.length > 0 && <p className="comm-note">Nobody has shared a cut like “{find}” yet.</p>}
-      {ready.length > 0 && (
-        <section aria-labelledby="comm-ready">
-          <h2 id="comm-ready">Ready to add</h2>
-          <ul className="comm-cards">{ready.map((c) => <Card key={c.id} c={c} adding={adding} />)}</ul>
+      {cuts.length > 0 && (
+        <section aria-labelledby="comm-cuts">
+          <h2 id="comm-cuts">Cuts</h2>
+          <ul className="comm-cards">{cuts.map((c) => <Card key={c.id} c={c} adding={adding} />)}</ul>
+        </section>
+      )}
+      {teasers.length > 0 && (
+        <section aria-labelledby="comm-teasers">
+          <h2 id="comm-teasers">Teasers</h2>
+          <ul className="comm-teasers">{teasers.map((c) => <Teaser key={c.id} c={c} adding={adding} />)}</ul>
         </section>
       )}
       {lacking.length > 0 && (
