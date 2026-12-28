@@ -414,6 +414,28 @@ def test_a_change_while_copies_are_made_waits_for_them(client, library, monkeypa
     assert work.run_pending("light") == 1  # nothing to copy any more
 
 
+def test_the_lists_say_how_a_movie_is_doing(client, library, monkeypatch):
+    """One whose copies are being made was called a film that doesn't fit."""
+    film(library / NAMES[1] / "film.mkv", size="320x240")
+
+    def row() -> tuple:
+        [a] = client.get("/api/virtual").json()["virtual"]
+        [b] = [c for c in client.get("/api/cuts").json()["cuts"] if c["kind"] == "virtual"]
+        assert all(a[k] == b[k] for k in ("served", "going", "problems"))
+        return a["served"], a["going"], a["problems"]
+    v = make(client)
+    assert row() == (False, False, 1)
+    client.post(f"/api/virtual/{v['id']}/copies", json={})
+    assert row() == (False, True, 0)
+    with monkeypatch.context() as m:
+        m.setattr(client.core.virtual, "_convert", lambda *_: 1 / 0)
+        client.core.worker.run_pending()
+    assert row()[:2] == (False, False)
+    client.post(f"/api/virtual/{v['id']}/copies", json={})
+    client.core.worker.run_pending()
+    assert row() == (True, False, 0)
+
+
 def test_copies_are_made_only_when_asked_for(client, library, monkeypatch):
     film(library / NAMES[1] / "film.mkv", video=("-c:v", "libx265", "-preset", "ultrafast",
                                                  "-x265-params", "log-level=error"))

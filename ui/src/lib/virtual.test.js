@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, lookUrl, mountCommand, moved, needsCopies, nudged, pickedSteps, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, sharperLine, sharperStep, shortPath, startTimes, toCheck, wayQuery, wingetCommand, withSuggested, withWay } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, lookUrl, mountCommand, moved, needsCopies, nudged, pickedSteps, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, sharperLine, sharperStep, shortPath, startTimes, toCheck, virtualState, wayQuery, wingetCommand, withSuggested, withWay } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -263,5 +263,16 @@ describe('better copies', () => {
     expect(lookUrl('a1', { ways: ['soft', 'my model'], detail: 480, film: 2, t: 90, stage: 1 }))
       .toBe('/api/virtual/a1/sharper/look?way=soft&way=my+model&detail=480&film=2&t=90&stage=1');
     expect(wayQuery([], undefined)).toBe('way=&detail=0'); // nothing is picked, which is said too
+  });
+});
+
+describe('virtualState', () => {
+  const says = (c) => virtualState({ served: false, going: false, problems: 0, ...c })[0];
+  it('says how a movie is doing', () => {
+    expect(says({ served: true })).toBe('Ready to play');
+    expect(says({ going: true })).toBe('Getting ready');
+    expect(says({ problems: 1 })).toBe('Films don’t fit together');
+    expect(says({})).toBe('Not made yet');
+    expect(says({ served: true, going: true })).toBe('Ready to play'); // the last version plays meanwhile
   });
 });

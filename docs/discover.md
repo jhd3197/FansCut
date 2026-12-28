@@ -9,8 +9,10 @@ Discover (the home page) lists what your library is one click away from:
   and adds every one you have all films or episodes of. Those that need no converted copies
   go first, and Virtual movies shows how far they are;
 - community timeline cuts dropped into `<data_dir>/recipes`;
-- a merged film and a watch-order playlist for any Plex collection you own two
-  or more films of;
+- a merged film for any Plex collection you own two or more films of. A series
+  whose story runs in another order than its films came out also gets a playlist in
+  story order. Every collection's own page has **Play in order**, which makes the
+  playlist for the others;
 - a canon cut for every matched show with known filler.
 
 Each one is *ready*, *partly ready* or *not available*, with the missing

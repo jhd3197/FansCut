@@ -922,6 +922,9 @@ class Layout:
                 raise MkvError("its seek index misses the first frame; "
                                "remux it with mkvmerge first")
             base = first[1] if part.start and first else 0  # times count from here
+            if not n and part.start and first:
+                # its first picture can play just before its cluster, but not before 0:00
+                shift = max(0, base - part.index.keys[first[0]][0][0])
             for k, (offset, ms, blocks, end) in enumerate(part.index.clusters):
                 if ms < part.start:
                     continue

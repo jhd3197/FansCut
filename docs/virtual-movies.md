@@ -368,7 +368,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/virtual` | List them |
+| `GET /api/virtual` | List them. `served`: it can be played; `going`: it is being made |
 | `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}`, or a show with `{"series": "…", "seasons": [1, 2]}`. `"copies": true` first makes copies of the films that don't fit |
 | `GET /api/virtual/{id}` | Films, settings, state and problems |
 | `PUT /api/virtual/{id}` | Change `title`, `films`, `credits_seconds`, `intermission`, `intermission_seconds`, `style` or `cover` |
@@ -395,5 +395,6 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |
 | `POST /api/virtual/{id}/plex` | Add it to Plex, or show Plex the newest version; `{"folder": "…"}` when Plex runs elsewhere |
 | `GET /api/virtual/{id}/plex` | Whether it is in Plex, and what is still needed |
-| `GET /api/virtual/plex` | What Add to Plex needs, and whether the drive is on |
+| `GET /api/virtual/plex` | What Add to Plex needs, whether the drive is on, and how far the `movies` on their way are |
+| `POST /api/virtual/plex` | Add every ready-made movie you have all of; `{"folder": "…"}` as above. `added` and `failed` say which |
 | `DELETE /api/virtual/plex/drive` | Turn the drive off |

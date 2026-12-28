@@ -396,8 +396,8 @@ def all_cuts(core: Core) -> dict[str, Any]:
                      "keys": v["keys"], "parts": 1, "segments": len(v["films"]),
                      "minutes": round(v["duration"] / 60) if v["duration"] else None,
                      "tmdb_ids": v["tmdb_ids"], "episode_ids": [], "series_key": v["series"],
-                     "served": v["served"], "problems": v["problems"], "cover_v": v["cover_v"],
-                     "updated_at": v["updated_at"], "synced": True})
+                     "served": v["served"], "going": v["going"], "problems": v["problems"],
+                     "cover_v": v["cover_v"], "updated_at": v["updated_at"], "synced": True})
     shared = core.shares.refs()  # {"virtual:<id>": its id in the community}
     for c in cuts:
         c["shared"] = shared.get(f"{c['kind']}:{c['id']}", "")

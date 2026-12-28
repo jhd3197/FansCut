@@ -103,8 +103,9 @@ export function CollectionPage() {
   const meta = [`${data.films.length} film${data.films.length === 1 ? '' : 's'}`,
     shows.length ? `${shows.length} show${shows.length === 1 ? '' : 's'}` : null, span, data.minutes ? hm(data.minutes) : null,
     extended ? `${extended} extended` : null].filter(Boolean).join(' · ');
-  const order = data.suggestions.find((s) => s.kind === 'watch_order' && s.status !== 'missing');
-  const playInOrder = () => act(() => api(`/suggestions/${enc(order.id)}/install`, { method: 'POST' }),
+  const inStory = data.suggestions.some((s) => s.kind === 'watch_order');
+  const set = data.suggestions.find((s) => s.kind === 'collection_merge')?.id.replace('merge:', '');
+  const playInOrder = () => act(() => api(`/suggestions/${enc(`order:${set}`)}/install`, { method: 'POST' }),
     'Playlist created in Plex. Open Plex to play it.');
   const onDisk = data.films.filter((f) => f.on_disk).map((f) => f.key);
   const joined = data.cuts.find((c) => c.kind === 'virtual');
@@ -123,8 +124,9 @@ export function CollectionPage() {
           <h1 className="hero-title" style={{ fontSize: 32 }}>{data.name}</h1>
           <span className="mono muted" style={{ fontSize: 13 }}>{meta}</span>
           <div className="row wrap" style={{ marginTop: 6 }}>
-            {order && <button type="button" className="btn btn-primary" onClick={playInOrder} disabled={busy}
-              title="Creates a Plex playlist of these films in order">Play in order</button>}
+            {set && <button type="button" className="btn btn-primary" onClick={playInOrder} disabled={busy}
+              title={`Creates a Plex playlist of these films in the order ${inStory ? 'the story runs' : 'they came out'}`}>
+              {inStory ? 'Play in story order' : 'Play in order'}</button>}
             <Link className="btn" to={newCutTo({ movies: onDisk })} state={from}>New cut from this collection</Link>
             {joined ? <Link className="btn" to={cutTo(joined)} state={from}>Open as one movie</Link>
               : onDisk.length > 1 && (
@@ -156,7 +158,7 @@ export function CollectionPage() {
 
       <Section id="cuts-h" title="Cuts and playlists" count={shelfCount}>
         {shelfCount === 0
-          ? <Empty>No cuts use these films yet. Merges and watch orders appear on <Link to="/">Discover</Link> once two or more films share a collection.</Empty>
+          ? <Empty>No cuts use these films yet. Merged movies appear on <Link to="/">Discover</Link> once two or more films share a collection.</Empty>
           : (
             <div className="shelf">
               {data.cuts.map((c) => <TimelineTile key={c.id} c={c} />)}

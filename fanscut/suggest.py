@@ -4,7 +4,8 @@ Three sources of ideas:
   a. community timeline recipes (JSON files in <data_dir>/recipes), matched by
      TMDB/TVDB id and edition;
   b. Plex collection tags: own two or more films of a collection and FansCut
-     offers a merge (one render) and a watch-order playlist (no render);
+     offers a merge (one render), and a playlist in story order (no render) when
+     the story doesn't run in the order the films came out;
   c. shows with known filler episodes get a "canon cut" suggestion.
 
 Everything is a plain dict so the API and UI stay thin. `name` is what the
@@ -59,9 +60,38 @@ def from_recipe(name: str, doc: dict[str, Any], resolve: Resolver,
                        "credits": doc.get("credits", {})}}
 
 
+# Series told in another order than they came out in: the TMDB ids as the story runs.
+# Only ones without doubt; a series whose films jump back and forth has no one order.
+STORY_ORDERS: tuple[tuple[int, ...], ...] = (
+    (1893, 1894, 1895, 348350, 330459, 11, 1891, 1892, 140607, 181808, 181812),
+    (87, 85, 89, 217, 335977),
+    (9799, 584, 13804, 51497, 82992, 9615, 168259, 337339, 384018, 385128, 385687),
+    (695721, 70160, 101299, 131631, 131634),
+    (12437, 277, 834, 52520, 346672),
+    (280092, 406563, 49018, 91586, 614479),
+    (442249, 158015, 238636, 316727, 602223),
+    (396422, 250546, 521029),
+    (348, 945961, 679, 8077, 8078),
+    (762441, 447332, 520763),
+    (476669, 207703, 343668),
+    (62211, 585),
+)
+
+
+def in_story_order(movies: list[Any]) -> list[Any] | None:
+    """These films as their story runs, or None when that is the order they are in already,
+    or when FansCut doesn't know it for every one of them."""
+    for told in STORY_ORDERS:
+        if movies and all(m.tmdb_id in told for m in movies):
+            out = sorted(movies, key=lambda m: told.index(m.tmdb_id))
+            return out if out != movies else None
+    return None
+
+
 def from_collection(name: str, movies: list[Any], lang_missing: list[str],
                     gid: str = "") -> list[dict[str, Any]]:
-    """Merge + watch-order templates for a collection of 2+ owned movies.
+    """A collection of 2+ owned movies as one film. A playlist too, but only in story order:
+    in the order they came out it would be the same thing twice.
 
     `gid` is the collection's id ("tmdb-119" when TMDB's is known, else its name)."""
     gid = gid or name
@@ -78,16 +108,17 @@ def from_collection(name: str, movies: list[Any], lang_missing: list[str],
         "detail": {"movies": [m.title for m in movies], "years": years,
                    "template": "one film from every entry, in release order"},
     })
-    out.append({
-        "id": f"order:{gid}", "kind": "watch_order", "category": "Watch in story order",
-        "name": name, "art": [art_ref(m) for m in movies],
-        "keys": [m.key for m in movies], "tmdb_ids": [m.tmdb_id for m in movies],
-        "tagline": "in release order",
-        "title": f"{name} — watch order playlist",
-        "status": "ready", "missing": [],
-        "detail": {"movies": [m.title for m in movies],
-                   "template": "Plex playlist in release order; nothing is rendered"},
-    })
+    if story := in_story_order(movies):
+        out.append({
+            "id": f"order:{gid}", "kind": "watch_order", "category": "Watch in story order",
+            "name": name, "art": [art_ref(m) for m in story],
+            "keys": [m.key for m in story], "tmdb_ids": [m.tmdb_id for m in story],
+            "tagline": "in story order",
+            "title": f"{name} — watch order playlist",
+            "status": "ready", "missing": [],
+            "detail": {"movies": [m.title for m in story],
+                       "template": "Plex playlist in story order; nothing is rendered"},
+        })
     return out
 
 

@@ -215,6 +215,33 @@ def test_pictures_a_little_before_their_cluster_can_be_blended(client, tmp_path)
     assert np.abs(np.diff(times) - 1 / FPS).max() < .003  # no picture is missing or twice
 
 
+def test_a_movie_that_begins_partway_in_begins_with_its_first_picture(client, tmp_path):
+    """Also when that picture plays a little before its cluster: no time is before 0:00."""
+    c = client.start("white", "white")
+    one, two = (path_of(tmp_path / "shows", n) for n in (1, 2))
+    before = frames(one), frames(two)
+    for path in (one, two):
+        early_pictures(path)
+    c.post("/api/library/refresh")
+    v = saved(c, create(c), ("S01E01", 5, 12.0, ""), ("S01E02", 4.1, None, ""))
+    assert v["state"] == "ready" and v["films"][1]["joined"]["mode"] == "blend", v
+    out = tmp_path / "joined.mkv"
+    out.write_bytes(c.get(f"/api/virtual/drive/{v['file']}").content)
+    times = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+         "-of", "csv=p=0", str(out)], capture_output=True, check=True, text=True
+    ).stdout.replace(",", " ").split()
+    assert "N/A" not in times  # ffmpeg's word for a picture before 0:00
+    shown = sorted(float(x) for x in times)
+    assert shown[0] == 0 and np.abs(np.diff(shown) - 1 / FPS).max() < .003
+    got = frames(out)
+    assert got[:50] in [before[0][i:i + 50] for i in range(len(before[0]))]
+    assert got[-150:] == before[1][-150:]
+    at = v["films"][1]["joined"]["at"]  # the sound is still in time with the pictures
+    assert tone(heard(out, 0, at - 2, 1)) == pytest.approx(470, abs=3)
+    assert tone(heard(out, 0, at + 3, 1)) == pytest.approx(640, abs=3)
+
+
 def test_an_episode_that_opens_cold_is_joined_from_its_first_picture(client):
     """Many shows start with the story: there is no start to save."""
     c = client.start("black", "black")
