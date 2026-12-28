@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -218,6 +219,8 @@ def test_a_link_to_a_cut_that_is_newer_than_the_list(people, service):
     ana, ben = people("ana"), people("ben")
     assert ben.get("/api/community").json()["cuts"] == []
     share(ana, "virtual", join(ana))
+    url, _, *rest = ben.core.shares._seen
+    ben.core.shares._seen = (url, time.monotonic(), *rest)  # however long the sharing took
     assert ben.get("/api/community").json()["cuts"] == []  # read a moment ago
     r = ben.get("/api/community/tides")
     assert r.status_code == 404 and "isn't shared" in r.json()["detail"]
