@@ -34,6 +34,15 @@ When GitHub doesn't answer while you add a cut, FansCut says so and tries again 
 A cut that was built right after it was added could stop with "run sync first". The build now
 waits until the films are lined up.
 
+**A cut's subtitles are ready much sooner.** FansCut read every film from start to end for them.
+Most MKV files list where each subtitle line is, so it now reads only those. For a cut of three
+long films on a network drive that took 10 minutes, and takes about one and a half now.
+
+**Subtitle files next to a film count too.** A film that only has picture subtitles, as many
+Blu-ray copies do, left its scenes in a cut without any. Put a text file next to the film, such
+as `Harbor Lights.en.srt` or `Harbor Lights.en.forced.srt`, and FansCut uses it. It also no
+longer splits one language in two when your films write its code differently.
+
 ## 0.1.12
 
 **Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
