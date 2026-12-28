@@ -114,11 +114,12 @@ Segments accept `xfade_ms` for an audio crossfade that keeps sync by letting
 the outgoing audio run past the video cut. A single-part timeline renders as
 a Plex *movie* folder; multi-part renders as a show.
 
-A cut that jumps between many places keeps many files open, and an open 4K film takes
-about a gigabyte of memory. FansCut makes the picture of such a cut in pieces, a few
-files at a time, and joins them at the end without encoding again. The pieces sit next
-to the output in a hidden folder and are deleted afterwards, so leave room on that drive
-for twice the size of the finished file.
+FansCut makes the picture of a cut longer than two minutes in pieces of about that
+length, and joins them at the end without encoding again. With an NVIDIA card it makes
+three at a time, on a processor with 16 threads or more two, and the sound next to them.
+If that is too much for the PC's memory, it goes on with one at a time. The pieces sit
+next to the output in a hidden folder and are deleted afterwards, so leave room on that
+drive for twice the size of the finished file.
 
 When you change such a cut and build it again, only the pieces that changed are encoded.
 FansCut copies the others out of the film from before, without losing quality, and makes

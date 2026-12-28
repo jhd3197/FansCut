@@ -39,6 +39,12 @@ def build(segs=SEGS, probe=None, **kw):
                          probe or (lambda _f: info()), {"S01E01": "S01E01 Pilot"}, **kw)
 
 
+@pytest.fixture(autouse=True)
+def one_command(monkeypatch):
+    """Most of these look at what is in the filters, so a longer cut fits in one command too."""
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 600.0)
+
+
 def test_copy_mode_concat_list_and_chapters():
     plan = build()
     assert plan.mode == "copy"
@@ -170,6 +176,20 @@ def test_a_teaser_is_stereo():
     assert two.mode == "copy"  # stereo already
 
 
+def test_a_long_teaser_keeps_its_ceiling_when_it_is_built_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 120.0)
+    film = tmp_path / "a.mkv"
+    film.write_bytes(b"film")
+    segs = [Segment("A", str(film), 100 * k, 100 * k + 50) for k in range(6)]
+    six = {"stereo": True, "probe": lambda _f: info(audio={"channels": 6})}
+    first = build(segs=segs, **six)
+    segs[5] = Segment("A", str(film), 900, 950)
+    again = build(segs=segs, old=rp.reuse.Film(str(OUT), first.fps, first.made), **six)
+    assert [bool(p.copy) for p in again.pieces] == [True, True, False]
+    for plan in (first, again):  # the sound is always made whole
+        assert "alimiter" in plan.files["filter.txt"]
+
+
 def test_no_audio_drops_audio_with_warning():
     plan = build(probe=lambda _f: info(no_audio=True), mode="encode")
     assert plan.warnings and "[a]" not in plan.files["filter.txt"] and "-c:a" in plan.command
@@ -210,8 +230,9 @@ def test_fast_quality_is_1080p_sdr_h264_and_tone_maps_only_hdr():
     script = fast.files["filter.txt"]
     chains = [line for line in script.splitlines() if line.startswith(("[0:v", "[1:v"))]
     a_chain, b_chain = chains[0], chains[-1]  # a.mkv (HDR) first, b.mkv (SDR) last
-    assert "scale=1920:800" in a_chain and "tonemap=hable" in a_chain  # the HDR 4K file
-    assert "tonemap" not in b_chain  # the SDR one is only scaled
+    assert "scale=1920:800" in a_chain and "colours1.cube" in a_chain  # the HDR 4K file
+    assert "lut3d" not in b_chain  # the SDR one is only scaled
+    assert fast.tables == {"colours1.cube": ("/m/a.mkv", "smpte2084")} and not best.tables
     assert any("fast quality: 1920x800 H.264, HDR tone-mapped" in w for w in fast.warnings)
 
 
@@ -230,7 +251,7 @@ def test_fast_quality_tone_maps_edited_segments_too():
     seg = Segment("S01E01", "/m/a.mkv", 0, 40)
     seg.fx = {"video": {"grade": {"saturation": 0.9}}}
     fast = build(segs=[seg, Segment("S01E01", "/m/a.mkv", 50, 90)], probe=probe, quality="fast")
-    assert fast.files["filter.txt"].count("tonemap=hable") == 2
+    assert fast.files["filter.txt"].count("lut3d=") == 2
     assert "scale=1920:800" in fast.files["filter.txt"] and "libx264" in fast.command
 
 
@@ -275,36 +296,111 @@ def test_encode_command_seeks_and_trims_relative_to_the_seek():
     assert "trim=start=5.000:end=95.000" in plan.files["filter.txt"]  # b.mkv: no seek
 
 
-def test_a_cut_that_opens_too_many_files_is_made_in_pieces():
+def test_a_long_cut_is_made_in_short_pieces(monkeypatch):
+    """Some are made at a time, and a change makes a whole piece again."""
+    segs = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 160) for k in range(5)]
+    assert build(segs=segs, mode="encode").pieces == []
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 120.0)
+    assert build(segs=segs[:2], mode="encode").pieces == []  # starting ffmpeg takes time too
+    assert build(segs=segs, mode="copy").pieces == []
+    assert [p.seconds for p in build(segs=segs, mode="encode").pieces] == [120, 120, 60]
+    long = [Segment("S01E01", "/m/a.mkv", 100, 700)]  # one scene is never split
+    assert [p.seconds for p in build(segs=long, mode="encode").pieces] == [600]
+
+
+def test_a_piece_opens_few_files():
     """Memory goes by how many pictures are open at once, and by how large they are."""
     uhd = lambda _f: info(video={"width": 3840, "height": 2160})  # noqa: E731
-    segs = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 160) for k in range(14)]
-    assert build(segs=segs, mode="encode").pieces == []  # 14 files in 720p are fine
-    short = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 120) for k in range(14)]
-    assert [p.command.count("-i") for p in build(segs=short * 2, mode="encode").pieces] == [14 + 10, 4]
-    # and none is much longer than ten minutes: a change makes a whole piece again
-    assert [p.seconds for p in build(segs=segs * 2, mode="encode").pieces] == [600, 600, 480]
-    assert build(segs=segs[:6], probe=uhd, mode="encode").pieces == []
+    segs = [Segment(f"S01E{k:02d}", f"/m/{k}.mkv", 100, 120) for k in range(14)]
+    assert [p.command.count("-i") for p in build(segs=segs, mode="encode").pieces] == [8, 6]
+    assert build(segs=segs[:8], mode="encode").pieces == []
+    assert build(segs=segs[:2], probe=uhd, mode="encode").pieces == []
     assert build(segs=segs, probe=uhd, mode="copy").pieces == []  # reads one after another
 
-    plan = build(segs=segs, probe=uhd, mode="encode")
+    plan = build(segs=segs[:5], probe=uhd, mode="encode")
     folder = OUT.with_name(".Harbor Lights - fan cut.pieces")
     assert plan.pieces_dir == str(folder)
-    assert [p.command.count("-i") for p in plan.pieces] == [6, 6, 2]
-    assert [p.seconds for p in plan.pieces] == [360, 360, 120]
+    assert [p.command.count("-i") for p in plan.pieces] == [2, 2, 1]
+    assert [p.seconds for p in plan.pieces] == [40, 40, 20]
     assert [p.command[-1] for p in plan.pieces] == [str(folder / f"000{n}.mp4") for n in (1, 2, 3)]
     assert all("-c:a" not in p.command and "libx264" in p.command for p in plan.pieces)
     assert plan.files["pieces.txt"].splitlines()[3:5] == [q(folder / "0002.mp4"),
-                                                          "duration 360.000000"]
-    # the last step copies the picture, makes the sound, and ends like any other plan
-    assert plan.command[plan.command.index("-c:v") + 1] == "copy"
-    assert "[v" not in plan.files["filter.txt"] and "concat=n=14:v=0:a=1[a]" in plan.files["filter.txt"]
+                                                          "duration 40.000000"]
+    # the sound is made whole, and the last step copies both and ends like any other plan
+    assert plan.sound and plan.sound.command[-1] == str(folder / "sound.mkv")
+    assert plan.sound.command[plan.sound.command.index("-c:a") + 1] == "aac"
+    assert "[v" not in plan.files["filter.txt"] and "concat=n=5:v=0:a=1[a]" in plan.files["filter.txt"]
+    assert "-filter_complex_script" not in plan.command
+    assert [plan.command[plan.command.index(c) + 1] for c in ("-c:v", "-c:a")] == ["copy", "copy"]
     assert plan.command[-1] == plan.output_tmp and plan.to_dict()["pieces"][0][0] == "ffmpeg"
 
     vast = {"width": 9000, "height": 9000}
     silent = build(segs=segs, probe=lambda _f: info(no_audio=True, video=vast), mode="encode")
-    assert len(silent.pieces) == 14 and "filter.txt" not in silent.files
+    assert len(silent.pieces) == 14 and "filter.txt" not in silent.files and not silent.sound
     assert silent.command.count("-i") == 2  # the pieces and the chapters
+
+
+def test_a_piece_reads_no_more_of_a_film_than_it_shows():
+    """A minute of 4K that is decoded for nothing takes longer than opening the file again."""
+    segs = [Segment("A", "/m/a.mkv", 600, 610), Segment("A", "/m/a.mkv", 625, 640),
+            Segment("A", "/m/a.mkv", 700, 710)]
+    assert rp.input_clusters(segs)[0] == [("/m/a.mkv", 585.0)]
+    assert rp.input_clusters(segs, sound=False)[0] == [("/m/a.mkv", 598.0), ("/m/a.mkv", 698.0)]
+
+
+def on_card(video, quality="fast", fx=None):
+    segs = [Segment("A", f"/m/{k}.mkv", 100, 160, fx=fx or {}) for k in range(3)]
+    plan = rp.build_plan(cut_of(segs), FFmpegCfg(nvenc=True), OUT, WORK,
+                         lambda _f: info(video=video), mode="encode", quality=quality)
+    return plan, plan.pieces[0], plan.files["piece1.txt"], plan.files["plain1.txt"]
+
+
+def test_the_card_makes_4k_smaller_before_it_is_fetched(monkeypatch):
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 60.0)
+    plan, piece, graph, plain = on_card(UHD_HDR)
+    assert "scale_cuda=1920:800:interp_algo=bicubic,hwdownload,format=p010le,fps=" in graph
+    assert piece.command[piece.command.index("-hwaccel_output_format") + 1] == "cuda"
+    # what runs when the card can't read the file knows nothing of it
+    assert "cuda" not in plain and "scale=1920:800" in plain and "lut3d" in plain
+    assert "-hwaccel" not in piece.plain and piece.plain[-1] == piece.path
+    assert not any("cuda" in x for x in plan.sound.command)
+    # nothing gets smaller, or the card can't read it: as before
+    for video, quality in ((UHD_HDR, "best"), ({}, "best"), ({**UHD_HDR, "codec": "h264"}, "fast")):
+        _, piece, graph, _ = on_card(video, quality)
+        assert "cuda" not in graph and "-hwaccel_output_format" not in piece.command
+        assert "-hwaccel" in piece.command
+
+
+@pytest.mark.parametrize(("crop", "size", "expect"), [
+    (None, (3840, 1608), ("1920:804", "")),
+    # bars at the top and bottom go: all of it gets smaller, then the bars are cut off
+    ([0, 0.12778, 1, 0.74444], (3840, 2160), ("1920:1080", "crop=1920:804:0:138")),
+    # half of a 4K picture is as large as the film already
+    ([0.25, 0.25, 0.5, 0.5], (3840, 1608), (None, "crop=iw*0.50000")),
+    (None, (7680, 3216), (None, "")),  # too much smaller for the card to do well
+])
+def test_what_comes_off_the_card(crop, size, expect):
+    from fanscut.render.effects import OnCard, off_card
+
+    fetch, cropped = off_card(OnCard(*size, "p010le"), 1920, 804, crop)
+    assert fetch[-2:] == ["hwdownload", "format=p010le"]
+    small, cut = expect
+    assert fetch[0].startswith(f"scale_cuda={small}:") if small else len(fetch) == 2
+    assert cropped.startswith(cut) and bool(cropped) == bool(cut)
+    assert off_card(None, 1920, 804, None) == ([], "")
+
+
+def test_the_card_and_the_table_do_not_change_what_a_piece_shows(tmp_path, monkeypatch):
+    """So a film from before them, or made without the card, can be copied from."""
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 60.0)
+    film = tmp_path / "a.mkv"
+    film.write_bytes(b"film")
+    segs = [Segment("A", str(film), 100 * k, 100 * k + 60) for k in (1, 2)]
+    seen = []
+    monkeypatch.setattr(rp.reuse, "shown", lambda made, *_a: seen.append(made.pictures) or ["", ""])
+    rp.build_plan(cut_of(segs), FFmpegCfg(nvenc=True), OUT, WORK, lambda _f: info(video=UHD_HDR),
+                  mode="encode", quality="fast")
+    assert all("tonemap=hable" in x and "cuda" not in x and "lut3d" not in x for x in seen[0])
 
 
 def test_a_dissolve_is_never_split_between_pieces():
@@ -323,5 +419,5 @@ def test_hdr_is_converted_after_the_picture_is_made_smaller():
     for fx in ({}, {"video": {"mirror": True}}):
         seg = Segment("S01E01", "/m/a.mkv", 0, 40, fx=fx)
         f = build(segs=[seg], probe=lambda _f: info(video=UHD_HDR), quality="fast").files["filter.txt"]
-        assert f.index("scale=1920:") < f.index("tonemap=hable") < f.index("pad=1920:")
+        assert f.index("scale=1920:") < f.index("lut3d=") < f.index("pad=1920:")
         assert "force_divisible_by=2" in f

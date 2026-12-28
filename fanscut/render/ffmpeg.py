@@ -169,6 +169,46 @@ def hdr10_params(cfg: FFmpegCfg, path: str) -> str:
     return ":".join(out)
 
 
+def signal_peak(cfg: FFmpegCfg, path: str, transfer: str) -> float:
+    """The brightest an HDR film gets, in hundreds of nits, the way ffmpeg's tonemap filter
+    reads it: from the first picture, or else what its kind of HDR can go up to."""
+    raw = run_capture([cfg.probe_binary, "-v", "error", "-select_streams", "v:0",
+                       "-read_intervals", "%+#1", "-show_frames", "-show_entries",
+                       "frame=side_data_list", "-of", "json", path], timeout=120)
+    side = [d for f in json.loads(raw or b"{}").get("frames", [])
+            for d in f.get("side_data_list") or []]
+    for key in ("max_content", "max_luminance"):
+        for d in side:
+            if peak := _ratio(d.get(key)):
+                return peak / 100
+    return 100.0 if transfer == "smpte2084" else 12.0
+
+
+TABLE = 65  # points a side: with 33, dark strong colours were up to 9 levels of 255 off
+
+
+def sdr_table(cfg: FFmpegCfg, path: str, transfer: str) -> str:
+    """What the HDR-to-SDR filters (effects.TONEMAP) make of every colour of this film, as a
+    .cube file. Looking a colour up is several times faster than working it out.
+
+    The film's peak is given to `tonemap`: in ffmpeg 8 `zscale` drops it from the pictures,
+    and `tonemap` then takes every film for one of 1000 nits."""
+    side = np.linspace(0, 1, TABLE, dtype="<f4")
+    b, g, r = np.meshgrid(side, side, side, indexing="ij")  # a .cube counts red up first
+    graph = (f"setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=gbr:range=pc,"
+             "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+             f"tonemap=hable:desat=0:peak={signal_peak(cfg, path, transfer):.4f},"
+             "zscale=t=bt709:r=pc,format=gbrpf32le")
+    raw = run_piped([cfg.binary, "-v", "error", "-f", "rawvideo", "-pix_fmt", "gbrpf32le",
+                     "-s", f"{TABLE * TABLE}x{TABLE}", "-i", "-", "-vf", graph,
+                     "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gbrpf32le", "-"],
+                    b"".join(x.tobytes() for x in (g, b, r)), timeout=120)
+    g, b, r = np.clip(np.frombuffer(raw, dtype="<f4"), 0, 1).reshape(3, -1)
+    return "\n".join([f"LUT_3D_SIZE {TABLE}",
+                      *(f"{x:.6f} {y:.6f} {z:.6f}" for x, y, z in zip(r, g, b, strict=True))]
+                     ) + "\n"
+
+
 class Prober:
     """probe() with results kept in SQLite, keyed by path and invalidated by mtime/size."""
 

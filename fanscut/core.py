@@ -1468,10 +1468,10 @@ class Core:
     # -- build estimates --------------------------------------------------------------
     # Output seconds made per wall second when nothing was measured on this machine yet.
     # A fast build of 4K films still reads and converts 4K, so it is nowhere near as quick
-    # as one of HD films: 4 h 46 min of HDR took 127 min with NVENC.
+    # as one of HD films: 12 min of 31 HDR scenes took just under 3 min with NVENC.
     TYPICAL_SPEED = {"copy": 40.0, ("encode", "4k"): 0.4, ("encode", "hd"): 1.6,
                      ("encode", "sd"): 4.0, ("fast", "4k"): 0.45}
-    GPU_FACTOR = 5.0  # NVENC against libx264
+    GPU_FACTOR = {"encode": 5.0, "fast": 9.0}  # NVENC against libx264
     HEVC_FACTOR = 0.5  # x265 on the CPU against x264
 
     @staticmethod
@@ -1553,7 +1553,7 @@ class Core:
                         kind = "fast" if fast and res == "4k" else "encode"
                         speed = self.TYPICAL_SPEED[(kind, res)]
                         if gpu:
-                            speed *= self.GPU_FACTOR
+                            speed *= self.GPU_FACTOR[kind]
                         elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
                             speed *= self.HEVC_FACTOR
                 seconds += (p["runtime"] - there) / speed + there / self.TYPICAL_SPEED["copy"]
