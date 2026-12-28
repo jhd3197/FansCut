@@ -10,6 +10,7 @@ import responses
 
 from fanscut.browse import _franchise, _show_members, video_facts
 from fanscut.models import Series
+from fanscut.posters import FilmPosters
 from fanscut.render.ffmpeg import PROBE_VERSION, Prober
 from tests.test_suggestions import (  # noqa: F401  (took_library is a fixture)
     HOBBIT,
@@ -42,6 +43,30 @@ def test_movie_detail_lists_cuts_using_it(client, took_library):  # noqa: F811
     assert m["collection_films"][0]["films"]
     cuts = client.get("/api/cuts").json()
     assert cuts["cuts"][0]["tmdb_ids"] == [49051, 57158, 122917]
+
+
+def test_a_cut_without_a_poster_brings_its_films_posters(client, took_library):  # noqa: F811
+    tid = client.post("/api/series/movie:49051/timelines", json=TOOK_RECIPE).json()["id"]
+    films = client.get("/api/library/movies").json()["movies"]
+    core = client.app_ref.state.core
+    core._remember_plex("playlist", "order:tmdb-1", "77", "Watch order", {
+        "films": [films[1]["title"], films[0]["title"], "Gone"],
+        "keys": [films[1]["key"], "radarr:gone"]})
+    cuts = {c["kind"]: c for c in client.get("/api/cuts").json()["cuts"]}
+    assert cuts["timeline"]["art"] == ["plexmovie:100", "plexmovie:101", "plexmovie:102"]
+    assert not cuts["timeline"]["poster"]
+    assert cuts["playlist"]["art"] == [films[1]["art"], films[0]["art"]]
+    assert client.get(f"/api/timelines/{tid}/poster/ai").json()["art"] == cuts["timeline"]["art"]
+
+
+def test_a_cut_of_a_show_brings_the_shows_poster():
+    show = Series(key="plex:1", source="plex", title="Harbor Lights", tvdb_id=9)
+    shelf = FilmPosters(SimpleNamespace(list_series=lambda: ([show], {}),
+                                        list_movies=lambda: ([], {})))
+    doc = {"series": {"title": "Harbor Lights", "tvdb_id": 9}, "sources": {"S01E01": {}}}
+    assert shelf.of_cut(doc, "plex:1") == ["plex:1"]
+    assert shelf.of_cut(doc, "sonarr:7") == ["plex:1"]  # listed under another key since
+    assert shelf.of_cut({**doc, "series": {"title": "Tide Pool"}}, "sonarr:7") == []
 
 
 def test_last_check_cached(client):

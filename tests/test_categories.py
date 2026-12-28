@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import re
+import threading
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -334,6 +335,30 @@ def test_a_cover_that_was_made_is_sent_at_once(cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(client.core.categories, "_here", None)  # the library is not read
     assert client.get("/api/categories/magic/cover", params={"v": v}).content == first
     assert client.get("/api/categories/heists/cover", params={"v": dance}).status_code == 404
+
+
+def test_a_cover_has_the_films_whose_poster_is_on_the_web(cfg, tmp_path, monkeypatch):
+    client = app(cfg, tmp_path)
+    core, asked = client.core, []
+    monkeypatch.setattr("fanscut.categories.service.art_ref", lambda m: (
+        f"https://image.tmdb.org/t/p/original/p.jpg#k={m.key.replace(':', '%3A')}"))
+    monkeypatch.setattr(core.art, "fetch", lambda key, kind, width: asked.append(key) or picture())
+    keys = {f["key"] for f in client.get("/api/categories/magic").json()["films"]}
+    assert client.get("/api/categories/magic/cover").status_code == 200
+    assert {k.split("#k=")[-1].replace("%3A", ":") for k in keys} == set(asked)
+
+
+def test_covers_are_made_before_the_page_asks(cfg, tmp_path):
+    client = app(cfg, tmp_path)
+    service = client.core.categories
+    drawn = service.draw(threading.Event())
+    assert drawn and service.draw(threading.Event()) == 0
+    v = client.get("/api/categories/magic").json()["cover_v"]
+    assert service._kept_cover("magic", v)[1]
+    stop = threading.Event()
+    stop.set()
+    client.post("/api/categories", json={"name": "Mine", "movies": []})
+    assert service.draw(stop) == 0
 
 
 def test_your_own_poster(cfg, tmp_path):

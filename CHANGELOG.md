@@ -4,13 +4,15 @@
 
 **Building a cut is several times faster.** FansCut now makes a few parts of the film at the
 same time and the sound next to them, lets an NVIDIA card make 4K pictures smaller itself, and
-looks HDR colours up in a table where it used to work out each one. A 12-minute cut from three
-4K HDR films took 2 min 48 s to build as fast 1080p, where it took 10 min 32 s before. The
-pictures and the sound are the same. If the PC runs out of memory, it goes on with one part
-at a time.
+looks HDR colours up in a table where it used to work out each one. A 12-minute cut of three
+4K HDR films in fast 1080p took between a third and a quarter of the time. The film looks the
+same and its sound is the same. If the PC runs out of memory, it goes on with one part at a
+time.
 
 A fast 1080p build of an HDR film is no longer marked as HDR inside, which could make a TV
 show it wrong.
+
+## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
 with whether you have it. It says when a cut needs an Extended version and your file's name
@@ -21,6 +23,14 @@ own none of them.
 
 The poster a cut comes with is now shown on the cut and in My cuts too, and it is one of the
 choices under **New poster**. Before, only the built film had it.
+
+Posters are there at once. A poster that only Plex has was fetched while you looked at the
+page, a few at a time, so tiles stayed empty for seconds. FansCut now gets them ahead of time,
+starting when it starts, and makes the covers of your categories then too.
+
+A cut or a playlist without a poster of its own shows the posters of its films in My cuts and
+on its page, like on Discover, instead of a drawing. A category's cover has all of its films
+again: the ones whose poster came from Radarr were left out.
 
 **End titles.** A scene's title can now stand on black: the picture fades out and the words
 come up large in the middle, while the music goes on. In the full editor choose **End, on
