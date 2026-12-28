@@ -17,7 +17,9 @@ its own filters from these numbers. No file paths, no raw filters.
                    # or {"type": "join", "style": "best"}: how a virtual movie joins them;
                    # a build plays it as a plain cut
      "j_cut": 0.4, "l_cut": 0,                 # audio leads / lags the picture cut
-     "title": {"text": "Sixty years later", "duration": 3}}
+     "title": {"text": "Sixty years later", "duration": 3}}   # in the corner, from the start
+              # {"text": "...", "duration": 4, "place": "end"}: an end title. The picture fades
+              # out and the title stands on black for the scene's last seconds; its sound goes on
 """
 
 from __future__ import annotations
@@ -140,13 +142,17 @@ def validate(seg: dict[str, Any], what: str, sources: dict[str, Any]) -> dict[st
         if seg.get(k):
             out[k] = _num(seg[k], f"{what}.{k}", 0, 5)
     if seg.get("title") is not None:
-        t = _obj(seg["title"], f"{what}.title", ("text", "duration"))
+        t = _obj(seg["title"], f"{what}.title", ("text", "duration", "place"))
         text = t.get("text")
         if (not isinstance(text, str) or not text.strip() or len(text) > MAX_TITLE_TEXT
                 or any(ord(c) < 32 or 0x7F <= ord(c) < 0xA0 for c in text)):
             raise EffectError(f"{what}.title.text: 1–{MAX_TITLE_TEXT} characters of plain text")
         out["title"] = {"text": text.strip(),
                         "duration": _num(t.get("duration", 3), f"{what}.title.duration", 0.5, 10)}
+        if t.get("place") is not None:
+            if t["place"] != "end":
+                raise EffectError(f"{what}.title.place: only end, or leave it out")
+            out["title"]["place"] = "end"
     if out.get("j_cut") and out.get("l_cut"):
         raise EffectError(f"{what}: a cut is either a J-cut or an L-cut, not both")
     return out

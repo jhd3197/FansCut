@@ -126,7 +126,10 @@ Segments take optional edit operations, all applied to your own footage:
 - `j_cut` / `l_cut`
 - a sound from another scene (`audio.src` and `audio.start`), see
   [Scenes over a sound](#scenes-over-a-sound)
-- `title` cards (bundled Inter)
+- `title`: words on the picture (bundled Inter), small in the corner as the scene starts.
+  With `"place": "end"` it is an end title: the picture fades out and the words stand large
+  in the middle of black for the scene's last seconds, while its sound goes on. The scene
+  gets no longer, so give it a `hold` if the fade comes too early
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
 Plain parts keep the stream-copy path. HDR sources re-encode to HEVC 10-bit

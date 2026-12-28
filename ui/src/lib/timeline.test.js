@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bar, checkRange, episodeTrack, fxList, gradeFilter, groupSegments, nudge, setFx } from './timeline.js';
+import { bar, checkRange, episodeTrack, fxList, gradeFilter, groupSegments, nudge, setFx, titleAt } from './timeline.js';
 import { fmtTime, parseTime } from './time.js';
 
 describe('timeline math', () => {
@@ -80,6 +80,18 @@ describe('segment effects', () => {
     setFx(s, 'transition.type', 'cut');
     expect(s.transition).toBeUndefined();
     expect(setFx(seg(), 'title.text', 'Sixty years later').title).toEqual({ text: 'Sixty years later', duration: 3 });
+  });
+
+  it('sets an end title, says when it shows, and clears the title with its words', () => {
+    const s = setFx(setFx({ ...seg(), video: { fade_out: 2 } }, 'title.text', 'Harbor Lights'), 'title.place', 'end');
+    expect(s.title).toEqual({ text: 'Harbor Lights', duration: 3, place: 'end' });
+    expect(fxList(s)).toEqual(['fade', 'end title']);
+    expect(titleAt(s, 10)).toEqual({ at: 7, seconds: 3 });
+    expect(titleAt(s, 4)).toEqual({ at: 2, seconds: 2 }); // the picture gets half of a short scene
+    setFx(s, 'title.place', '');
+    expect(s.title).toEqual({ text: 'Harbor Lights', duration: 3 });
+    expect(titleAt(s, 2)).toEqual({ at: 0, seconds: 2 });
+    expect(setFx(s, 'title.text', '').title).toBeUndefined();
   });
 
   it('names the effects and previews a grade as a CSS filter', () => {

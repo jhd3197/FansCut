@@ -29,9 +29,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from PIL import ImageFont
+
 from ..models import Segment
 
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Inter-SemiBold.ttf"
+END_FADE = 1.0  # how long a picture takes to go before an end title
+# The white of a page (203 nits) in HDR, by transfer: full white is as bright as the TV can go
+WHITE = {"smpte2084": "0x949494", "arib-std-b67": "0xBFBFBF"}
 DECLICK = 0.01
 RATE = 48000  # output sample rate
 STEREO = "stereo"
@@ -48,7 +53,7 @@ TONEMAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
 class Out:
     """What the encoder needs to know about the graph's output."""
     pix_fmt: str
-    hdr: bool
+    white: str = "white"  # for text
     tonemap: frozenset[str] = frozenset()  # files whose HDR goes to SDR (quality "fast")
     layout: str = STEREO
 
@@ -259,6 +264,24 @@ def _grade(g: dict[str, float]) -> list[str]:
     return out
 
 
+def _title(file: Path, title: dict[str, Any], start: float, seconds: float,
+           w: int, h: int, white: str) -> str:
+    """Filter that writes a title on a scene: small in the corner, or an end title in the
+    middle, as large as fits."""
+    ramp, stop = min(0.5, seconds / 4), start + seconds
+    alpha = (f"if(lt(t\\,{start + ramp:.3f})\\,max(0\\,(t-{start:.3f})/{ramp:.3f})\\,"
+             f"if(lt(t\\,{stop - ramp:.3f})\\,1\\,max(0\\,({stop:.3f}-t)/{ramp:.3f})))")
+    if title.get("place") == "end":
+        px = h * 0.085
+        wide = ImageFont.truetype(str(FONT), 100).getlength(title["text"]) * px / 100
+        look = f"fontsize={px * min(1.0, w * 0.86 / wide):.1f}:x=(w-text_w)/2:y=(h-text_h)/2"
+    else:
+        look = "fontsize=h*0.045:x=w*0.06:y=h*0.84:shadowcolor=black@0.6:shadowx=2:shadowy=2"
+    return (f"drawtext=fontfile={_q(FONT)}:textfile={_q(file)}:expansion=none:"
+            f"fontcolor={white}:{look}:alpha='{alpha}':"
+            f"enable='gte(t\\,{start:.3f})*lt(t\\,{stop:.3f})'")
+
+
 def scenes(segs: list[Segment], at: list[tuple[int, float]],
            bridge: list[tuple[int, float] | None], first: dict[str, Any],
            audio: bool, workdir: Path,
@@ -318,19 +341,17 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
                 fout = max(fout, t_next["duration"] / 2)
         if fin:
             chain.append(f"fade=t=in:st=0:d={min(fin, dur[k]):.3f}")
-        if fout:
-            d = min(fout, dur[k])
-            chain.append(f"fade=t=out:st={dur[k] - d:.3f}:d={d:.3f}")
-        if f.get("title"):
+        title = f.get("title") or {}
+        at_end = title.get("place") == "end"
+        if fout or at_end:  # an end title needs the picture gone before it comes
+            d = min(fout or END_FADE, dur[k] / 2 if at_end else dur[k])
+            td = min(title["duration"], dur[k] - d) if at_end else 0.0
+            chain.append(f"fade=t=out:st={dur[k] - td - d:.3f}:d={d:.3f}")
+        if title:
             tf = workdir / f"title{k}.txt"
-            files[tf.name] = f["title"]["text"]
-            td = min(f["title"]["duration"], dur[k])
-            ramp = min(0.5, td / 4)
-            alpha = (f"if(lt(t\\,{ramp:.3f})\\,t/{ramp:.3f}\\,if(lt(t\\,{td - ramp:.3f})\\,1\\,"
-                     f"max(0\\,({td:.3f}-t)/{ramp:.3f})))")
-            chain.append(f"drawtext=fontfile={_q(FONT)}:textfile={_q(tf)}:fontcolor=white:"
-                         f"fontsize=h*0.045:x=w*0.06:y=h*0.84:alpha='{alpha}':"
-                         f"enable='lt(t\\,{td:.3f})':shadowcolor=black@0.6:shadowx=2:shadowy=2")
+            files[tf.name] = title["text"]
+            start, seconds = (dur[k] - td, td) if at_end else (0.0, min(title["duration"], dur[k]))
+            chain.append(_title(tf, title, start, seconds, w, h, out.white))
         chain.append("settb=AVTB")  # what concat puts out: xfade needs both sides alike
         pictures.append(f"[{n_in}:v:0]{','.join(chain)}")
     made = Scenes(fps, [*starts, ends[-1]], pictures, xd[:n], files=files)

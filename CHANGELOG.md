@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**End titles.** A scene's title can now stand on black: the picture fades out and the words
+come up large in the middle, while the music goes on. In the full editor choose **End, on
+black** under the title. The small title in the corner stays as it was, except in HDR films,
+where it was as bright as the TV can go and is now a normal white.
+
+A scene cut can be shared as a **teaser**. The community list and its page say so, and you
+find them all by searching for "teaser".
+
+Clearing a title in the full editor no longer keeps the cut from being saved.
+
 The films in a virtual movie can get a better picture. Turn on what they need: clean up,
 sharper, or HDR colours. You see an example first, then one button makes a copy of every
 film on your graphics card, and the movie plays those once all of them are made. The

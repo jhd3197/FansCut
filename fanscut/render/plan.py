@@ -464,7 +464,7 @@ def build_plan(
         pix = "yuv420p10le" if codec == "hevc" else "yuv420p"
         surround = audio and _surround(segs, infos, audio_map or {})
         layout = SURROUND if surround else STEREO
-        out = effects.Out(pix, bool(transfer), tonemap, layout)
+        out = effects.Out(pix, effects.WHITE.get(transfer, "white"), tonemap, layout)
 
         def made(at: list[At], ends: list[int] | None = None) -> Scenes:
             if edited:

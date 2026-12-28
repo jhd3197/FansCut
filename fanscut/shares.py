@@ -43,6 +43,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 LINK_RE = re.compile(r"://|\bwww\.|\b[a-z0-9-]+\."
                      r"(com|net|org|io|xyz|info|ru|cn|top|shop|site|online|link|gg|tv|app)\b", re.I)
 KEPT = ("schema", "kind", "title", "series", "sources", "parts", "toggles", "variants")
+TEASER = re.compile(r"\b(teaser|trailer)\b", re.I)  # in a cut's category
 WORDS = ("desc", "note")  # what a scene's maker wrote on it: stays here
 GONE = "The community can't be reached right now. Try again later"
 
@@ -95,6 +96,7 @@ def read_list(doc: Any) -> list[dict[str, Any]]:
             if not ID_RE.match(raw["id"]) or raw["made"] not in ("joined", "scenes"):
                 continue
             out.append({"id": raw["id"], "made": raw["made"], "name": _text(raw["name"], MAX_NAME),
+                        "teaser": raw.get("type") == "teaser",
                         "by": _text(raw.get("by", ""), MAX_BY, True),
                         "note": _text(raw.get("note", ""), MAX_NOTE, True),
                         "count": _whole(raw["count"]), "seconds": _whole(raw["seconds"]),
@@ -415,6 +417,7 @@ class Shares:
         return {"up": up, "on": bool(self._url), "kind": kind, "id": xid, "title": title,
                 "name": doc.get("name") or title[:MAX_NAME], "note": doc.get("note", ""),
                 "by": doc.get("by", json.loads(last["doc"]).get("by", "") if last else ""),
+                "teaser": bool(doc.get("teaser", self._is_teaser(kind, xid))),
                 "wrong": wrong, "rows": self._rows(plan, kind == "virtual") if plan else [],
                 "episodes": plan is not None and any(
                     s.get("kind") != "movie" for s in plan["sources"].values()),
@@ -422,8 +425,13 @@ class Shares:
                 "job": {k: job[k] for k in ("id", "status", "progress", "message")}
                 if job else None}
 
-    def submit(self, kind: str, xid: str, name: str, by: str, note: str) -> None:
-        """Queue sending it, or sending its changes."""
+    def _is_teaser(self, kind: str, xid: str) -> bool:
+        """What the cut says it is, until its maker says it on the share page."""
+        return kind == "timeline" and bool(TEASER.search(self._doc(kind, xid).get("category", "")))
+
+    def submit(self, kind: str, xid: str, name: str, by: str, note: str,
+               teaser: bool | None = None) -> None:
+        """Queue sending it, or sending its changes. `teaser`: None = as it was."""
         ref = self._ref(kind, xid)
         words = {"name": _said(name, "name", MAX_NAME), "by": _said(by, "name to share under",
                                                                    MAX_BY, True),
@@ -432,7 +440,9 @@ class Shares:
         if now["wrong"]:
             raise AppError(now["wrong"])
         row = self._row(ref)
-        self._save(ref, key=row["key"] or secrets.token_urlsafe(32), doc={**row["doc"], **words})
+        is_teaser = kind == "timeline" and (now["teaser"] if teaser is None else teaser)
+        self._save(ref, key=row["key"] or secrets.token_urlsafe(32),
+                   doc={**row["doc"], **words, "teaser": is_teaser})
         self.core.worker.submit(KIND, f"Share {words['name']}", {"ref": ref})
 
     def send(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
@@ -449,7 +459,9 @@ class Shares:
         ctx.phase(2, 2, "Sending it to the community")
         got = self._ask("POST", "/cuts", row["key"], {
             "cut": cut, "made": "joined" if kind == "virtual" else "scenes",
-            "by": doc["by"], "note": doc["note"]})
+            "by": doc["by"], "note": doc["note"],
+            # only then: a service from before teasers refuses a field it doesn't know
+            **({"type": "teaser"} if doc.get("teaser") else {})})
         try:
             entry = read_list({"schema": 1, "cuts": [got]})[0]
         except (ValueError, IndexError) as exc:
@@ -492,6 +504,8 @@ class Shares:
             kind, xid, missing = "virtual", made["id"], made["missing"]
         else:
             cut = recipe.validate(self.core._fill_movie_durations(doc))
+            if entry["teaser"]:
+                cut["category"] = "Teaser"
             tl = self.core.create_timeline(self.core._timeline_key(cut), cut)
             kind, xid = "timeline", tl["id"]
             missing = [m["note"] or m["src"] for m in tl["missing"]

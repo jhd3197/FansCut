@@ -84,11 +84,13 @@ function piece(s, a, b) {
   if (out.audio?.src) out.audio.start = round3((s.audio?.start || 0) + a);
   delete out.anchors; // they were made for the old edges
   if (!opens) { // it no longer starts the way the whole one did
-    for (const k of /** @type {const} */ (['transition', 'title', 'j_cut', 'l_cut', 'xfade_ms'])) delete out[k];
+    for (const k of /** @type {const} */ (['transition', 'j_cut', 'l_cut', 'xfade_ms'])) delete out[k];
+    if (out.title?.place !== 'end') delete out.title;
     if (out.audio) delete out.audio.fade_in;
     if (out.video) delete out.video.fade_in;
   }
   if (!closes) {
+    if (out.title?.place === 'end') delete out.title;
     if (out.audio) delete out.audio.fade_out;
     if (out.video) delete out.video.fade_out;
   }
