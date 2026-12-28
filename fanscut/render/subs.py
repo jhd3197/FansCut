@@ -22,9 +22,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from marcarr.common.errors import AppError
+
 from .. import procs
 from ..config import FFmpegCfg
 from ..models import Segment
+from ..virtual import mkv
 from .effects import sound_shifts
 
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
@@ -135,25 +138,61 @@ def sidecar_name(stem: str, key: tuple[str, bool, bool]) -> str:
     return f"{stem}.{lang}{'.sdh' if sdh else ''}{'.forced' if forced else ''}.srt"
 
 
+def _picked(ff: FFmpegCfg, path: str, indexes: list[int], small: Path) -> float | None:
+    """Put only these text tracks of a film in the file `small`, and say when the film starts
+    (some start a little after 0:00). None when its seek index doesn't list every line."""
+    try:
+        head = mkv.read_head(path)
+        # ffmpeg counts the tracks it can use
+        tracks = [t for t in head.tracks if t.kind in (mkv.VIDEO, mkv.AUDIO, mkv.SUBTITLE)]
+        wanted = [tracks[i] for i in indexes]
+        if any(t.kind != mkv.SUBTITLE or t.number > 126 for t in wanted):
+            return None
+        lines = mkv.read_lines(head, {t.number for t in wanted})
+        if lines is None:
+            return None
+        proc = procs.run([ff.probe_binary, "-v", "error", "-show_entries", "format=start_time",
+                          "-of", "csv=p=0", path], timeout=120)
+        starts = float(proc.stdout.decode().strip())
+        mkv.write(str(small), [t.raw for t in wanted], 0,
+                  sorted(((n, f) for n, own in lines.items() for f in own),
+                         key=lambda x: x[1].ms), head.duration)
+    except (AppError, OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return None
+    return starts
+
+
 def extract(ff: FFmpegCfg, path: str, indexes: list[int]) -> dict[int, list[Cue]] | None:
     """The cues of a film's text tracks; None if they can't be read.
 
-    Their lines are spread over the whole file, and reading all of a 4K film takes
-    minutes: once for all its tracks, not once for each.
+    Their lines are spread over the whole file, and reading all of a 4K film takes minutes.
+    Most films say where each line is; the others are read once for all their tracks.
     """
     with tempfile.TemporaryDirectory(prefix="fanscut-subs-") as tmp:
-        files = {i: Path(tmp) / f"{i}.srt" for i in indexes}
-        outputs = [x for i, f in files.items() for x in ("-map", f"0:{i}", "-f", "srt", str(f))]
-        try:
-            limit = max(600.0, Path(path).stat().st_size / SLOW_DISK)
-            proc = procs.run([ff.binary, "-v", "error", "-nostdin", "-i", path, *outputs],
-                             timeout=limit)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if proc.returncode != 0:
-            return None
-        return {i: parse_srt(f.read_text(encoding="utf-8", errors="replace"))
-                for i, f in files.items()}
+        small = Path(tmp) / "lines.mkv"
+        starts = _picked(ff, path, indexes, small)
+        if starts is not None:
+            found = _convert(ff, str(small), list(range(len(indexes))), Path(tmp), ["-copyts"])
+            if found is not None:
+                return {i: [Cue(c.start - starts, c.end - starts, c.text) for c in found[k]]
+                        for k, i in enumerate(indexes)}
+        return _convert(ff, path, indexes, Path(tmp), [])
+
+
+def _convert(ff: FFmpegCfg, path: str, indexes: list[int], tmp: Path, how: list[str]
+             ) -> dict[int, list[Cue]] | None:
+    files = {i: tmp / f"{i}.srt" for i in indexes}
+    outputs = [x for i, f in files.items() for x in ("-map", f"0:{i}", "-f", "srt", str(f))]
+    try:
+        limit = max(600.0, Path(path).stat().st_size / SLOW_DISK)
+        proc = procs.run([ff.binary, "-v", "error", "-nostdin", "-y", *how, "-i", path, *outputs],
+                         timeout=limit)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return {i: parse_srt(f.read_text(encoding="utf-8", errors="replace"))
+            for i, f in files.items()}
 
 
 def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
