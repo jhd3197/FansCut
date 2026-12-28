@@ -22,10 +22,7 @@ from .joins import CARD, STRAIGHT
 log = logging.getLogger("fanscut.virtual")
 
 WHOLE = 0.5  # seconds: an end this close to the file's own is no cut
-# A fingerprint finds a place to a fifth of a second. Found this close to where the cut file
-# says, that one is exact; in a file as long as theirs it is most likely the same release.
-EXACT, EXACT_SAME = 0.15, 0.3
-SAME_LENGTH, SAME_RELEASE = 1.0, 0.1
+SAME_LENGTH = 1.0
 LOOK = "FansCut is not sure where this one starts or ends in your file."
 JOBS = 4
 
@@ -147,10 +144,17 @@ def find(cfg: FFmpegCfg, fp: FingerprintCfg, cut: dict[str, Any], seg: dict[str,
     found = [look(side, t) for side, t in wanted.items()]
     theirs = cut["sources"][seg["src"]].get("duration")
     alike = theirs is None or abs(length - theirs) <= SAME_LENGTH
-    exact = EXACT_SAME if theirs and abs(length - theirs) <= SAME_RELEASE else EXACT
     sure = all(b["offset"] is not None for b in found) or (alike and not marks)
-    at = {side: t if abs(b["corrected"] - t) < exact else b["corrected"] for (side, t), b in zip(
-        wanted.items(), anchors.reconcile(found)["boundaries"], strict=True)}
+    # A match is a tenth of a second coarse: enough to begin on the end of the shot before. So
+    # each place is looked at again, for the frame. On its own, as the film can be longer or
+    # shorter in between; but one that was not found moves with the other.
+    sides = list(wanted)
+    lost = any(b["offset"] is None for b in found)
+    at: dict[str, float] = {}
+    for n in [slice(None)] if lost else [slice(i, i + 1) for i in range(len(sides))]:
+        rec, _ = anchors.settle(cfg, fp, path, anchors.reconcile(found[n]),
+                                [marks.get(side) for side in sides[n]])
+        at |= {side: b["corrected"] for side, b in zip(sides[n], rec["boundaries"], strict=True)}
     good = {side: t for side, t in at.items() if 0 < t < length}  # inside the file at all
     if good.get("start", 0) >= good.get("end", length):
         del good["end"]
