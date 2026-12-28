@@ -114,13 +114,30 @@ describe('the community page', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('puts whole cuts before teasers, what is new before what you have, and shows the stars', async () => {
+    const teaser = { made: 'scenes', teaser: true, count: 36, seconds: 122 };
+    const have = { kind: 'timeline', id: 't1' };
+    answers['/api/community'] = { up: true, on: true, asks: [], cuts: [
+      cut({ id: 'one', name: 'Low Water', ...teaser, mine: true, here: have }), cut({ id: 'two', name: 'High Water', ...teaser }),
+      cut({ here: have }),
+    ] };
+    answers['/api/catalogue'] = { cuts: [{ id: 'repo:me/shore', name: 'Shore', source: 'me/shore', tagline: '', sources: [], status: 'ready', needs: '', installed: null, stars: 3 }] };
+    await open('/community');
+    const [cuts, teasers] = box.querySelectorAll('section');
+    expect([...cuts.querySelectorAll('.comm-name')].map((x) => x.textContent)).toEqual(['Shore', 'All the Tides']);
+    expect(cuts.textContent).toContain('3 stars');
+    expect([...teasers.querySelectorAll('.comm-name')].map((x) => x.textContent)).toEqual(['High Water', 'Low Water']);
+    expect([...teasers.querySelectorAll('.btn')].map((x) => x.getAttribute('aria-label'))).toEqual(['Add: High Water']);
+  });
+
   it('says which ones are teasers', async () => {
     const teaser = { made: 'scenes', teaser: true, count: 36, seconds: 122 };
     answers['/api/community'] = { up: true, on: true, asks: [], cuts: [cut(teaser), { ...lacking, ...teaser }] };
     answers['/api/community/tides'] = cut(teaser);
     await open('/community');
     const [ready, rest] = box.querySelectorAll('section');
-    expect(ready.textContent).toContain('Teaser, 2 m');
+    expect(ready.textContent).toContain('Teasers');
+    expect(ready.textContent).toContain('2 m, Ana');
     expect(rest.textContent).toContain('ReefTeaser');
     await act(async () => root.unmount());
     await open('/community/tides');

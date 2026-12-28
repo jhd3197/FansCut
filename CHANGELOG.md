@@ -27,7 +27,9 @@ to show less motion.
 
 **Library** has **Join films into one**: press the films in the order they should play.
 
-The search on **Community** also takes the GitHub address of a cut somebody sent you.
+**Community** shows whole cuts first, with a bigger poster and their GitHub stars, and teasers
+below them as posters. What you don't have yet comes before what you have. Its search also takes
+the GitHub address of a cut somebody sent you.
 
 When GitHub doesn't answer while you add a cut, FansCut says so and tries again by itself.
 
