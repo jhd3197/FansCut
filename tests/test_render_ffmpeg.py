@@ -94,6 +94,27 @@ def test_encode_render_is_frame_accurate_and_mixes_sizes(tmp_path):
     assert len(meta["chapters"]) == 2
 
 
+def test_a_loud_surround_film_does_not_distort_in_stereo(tmp_path):
+    loud = tmp_path / "loud.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=4",
+                    "-f", "lavfi", "-i", "aevalsrc='0.9*sin(2*PI*220*t)':d=4:s=48000",
+                    "-af", "pan=5.1(side)|" + "|".join(
+                        f"{c}=c0" for c in ("FL", "FR", "FC", "LFE", "SL", "SR")),
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "pcm_s16le", str(loud)],
+                   check=True)
+    for fx in ({}, {"speed": 1.5}):  # scenes as they are, and edited ones
+        segs = [Segment("a", str(loud), 0, 1, fx=fx), Segment("a", str(loud), 2, 3, fx=fx)]
+        out, work = tmp_path / f"out{len(fx)}.mkv", tmp_path / f"work{len(fx)}"
+        work.mkdir()
+        plan = rp.build_plan(cut_of(segs), FF, out, work, lambda f: ffmpeg.probe(FF, f),
+                             stereo=True)
+        runner.execute(plan, work, lambda _x: None)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "f32le", "-"],
+                             capture_output=True, check=True).stdout
+        heard = np.abs(np.frombuffer(raw, np.float32)).max()
+        assert 0.7 < heard < 1.0, heard  # without the ceiling it goes to 2.1 and is cut off
+
+
 def test_each_speaker_of_a_surround_film_keeps_its_own_sound(tmp_path):
     """One tone per speaker. A stereo film's sound stays in front, a mono one's in the centre."""
     def film(name, tones, layout, codec):

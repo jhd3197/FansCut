@@ -44,6 +44,9 @@ A film is found by its TMDB id. Virtual movies also find it by title and year, f
 of plain folders. Your release can be another one than the sharer's; the fingerprints find
 the same places in it.
 
+A teaser you add goes [under its film in Plex](timelines.md#a-teaser-goes-under-its-film)
+once you built it, as the film's trailer.
+
 A link to a cut opens a page on fanscut.com with a button that opens the cut in your own
 FansCut. The website doesn't list the shared cuts or say what is in one. If your FansCut runs
 on another computer, tell the page its address once; only your browser keeps it.

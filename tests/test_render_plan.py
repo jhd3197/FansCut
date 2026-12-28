@@ -163,6 +163,33 @@ def test_only_the_track_that_plays_decides_between_stereo_and_surround():
     assert not build(probe=probe, mode="copy").surround  # the file keeps its own sound
 
 
+def test_a_teaser_is_stereo():
+    six = info(audio={"channels": 6})
+    for mode in ("auto", "encode"):  # a copy would keep the film's own 5.1
+        plan = rp.build_plan(cut_of(SEGS), FFmpegCfg(), Path("/out/x.mkv"), WORK, lambda _f: six,
+                             mode=mode, stereo=True)
+        assert plan.mode == "encode" and not plan.surround
+        assert "channel_layouts=stereo" in plan.files["filter.txt"]
+        assert plan.command[plan.command.index("-c:a") + 1] == "aac"
+    two = rp.build_plan(cut_of(SEGS), FFmpegCfg(), Path("/out/x.mkv"), WORK, lambda _f: info(),
+                        stereo=True)
+    assert two.mode == "copy"  # stereo already
+
+
+def test_a_long_teaser_keeps_its_ceiling_when_it_is_built_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 120.0)
+    film = tmp_path / "a.mkv"
+    film.write_bytes(b"film")
+    segs = [Segment("A", str(film), 100 * k, 100 * k + 50) for k in range(6)]
+    six = {"stereo": True, "probe": lambda _f: info(audio={"channels": 6})}
+    first = build(segs=segs, **six)
+    segs[5] = Segment("A", str(film), 900, 950)
+    again = build(segs=segs, old=rp.reuse.Film(str(OUT), first.fps, first.made), **six)
+    assert [bool(p.copy) for p in again.pieces] == [True, True, False]
+    for plan in (first, again):  # the sound is always made whole
+        assert "alimiter" in plan.files["filter.txt"]
+
+
 def test_no_audio_drops_audio_with_warning():
     plan = build(probe=lambda _f: info(no_audio=True), mode="encode")
     assert plan.warnings and "[a]" not in plan.files["filter.txt"] and "-c:a" in plan.command

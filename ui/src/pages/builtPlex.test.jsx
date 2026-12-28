@@ -58,6 +58,18 @@ it('plays it once it is in, and offers another version', async () => {
   expect(buttons()).toEqual(['Update in Plex', 'Build again']);
 });
 
+it('puts a teaser under its film, and says so before it does', async () => {
+  await open(state({ under: 'Tide Pool' }));
+  expect(box.textContent).toContain('It goes under Tide Pool in Plex. FansCut puts a copy in the folder of Tide Pool for that.');
+  expect(buttons()).toEqual(['Add to Plex', 'Build again']);
+  await act(async () => root.unmount());
+  resetStore();
+  await open(state({ under: 'Tide Pool', added: { library: 'Movies' } }));
+  expect(box.textContent).toContain('Built. It is in Plex, under Tide Pool.');
+  expect(box.textContent).not.toContain('copy');
+  expect(buttons()).toEqual(['Open in Plex', 'Build again']);
+});
+
 it('says what went wrong and lets you try again', async () => {
   await open(state({ job: { status: 'failed', message: 'Plex can’t open /out/Low Tide' } }));
   expect(box.querySelector('[role="alert"]').textContent).toBe('Plex can’t open /out/Low Tide');
@@ -81,9 +93,9 @@ it('leaves Plex out for a file that is gone, a show and a FansCut without Plex',
 
 const seg = { src: 'M1', start: 1, end: 3 };
 const report = { sources: { M1: { boundaries: [] } } };
-async function openBuild({ parts = 1, plex = true, render = null } = {}) {
-  answer = { seconds: 3600, reasons: [], best: { bytes: 5e9 } };
-  const tl = { doc: { sources: { M1: {} }, parts: Array(parts).fill({ title: 'P', segments: [seg] }) }, missing: [], updated_at: '2026-12-26T10:00:00' };
+async function openBuild({ parts = 1, plex = true, render = null, category = '' } = {}) {
+  answer = { seconds: 3600, reasons: [], best: { bytes: 5e9 }, under: 'Tide Pool' };
+  const tl = { doc: { category, sources: { M1: {} }, parts: Array(parts).fill({ title: 'P', segments: [seg] }) }, missing: [], updated_at: '2026-12-26T10:00:00' };
   root = createRoot(box);
   await act(async () => root.render(<MemoryRouter><BuildBand id="t1" tl={tl} report={report} segs={[seg]} total={2} jobs={{ render, sync: null, reload: () => {} }} plex={plex} onSynced={() => {}} /></MemoryRouter>));
   await settle();
@@ -98,6 +110,15 @@ it('builds a film into Plex in one step, or only builds it', async () => {
   await act(async () => box.querySelectorAll('button')[1].click());
   await settle();
   expect(asked()).toEqual([['/api/timelines/t1/render', true], ['/api/timelines/t1/render', false]]);
+});
+
+it('says where a teaser goes before it is built', async () => {
+  await openBuild({ category: 'Teaser' });
+  expect(box.textContent).toContain('It goes under Tide Pool in Plex');
+  await act(async () => root.unmount());
+  resetStore();
+  await openBuild();
+  expect(box.textContent).not.toContain('It goes under');
 });
 
 it('only builds a show, and any cut when Plex is not set up', async () => {
