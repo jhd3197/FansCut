@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Without the films, **Community** showed whole cuts last, below every teaser. They come first now,
+with their poster and which films they need.
+
 ## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,
