@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,
