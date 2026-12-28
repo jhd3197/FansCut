@@ -62,6 +62,14 @@ go above 1,000 nits, as it already did with ffmpeg 7.
 In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
 1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
 
+**Films from a plain folder** are listed much sooner, above all when the folder is on another
+computer: 1,360 films on a network drive took 47 seconds and take 6 now. Every time you save a
+setting, FansCut reads the folder again. The first time it opens a show it measures every
+episode, which took a minute for 66 episodes there and takes 16 seconds now. The community list
+now also knows films from a folder by their title and year; it used to say you didn't have them,
+unless the folder's name had an id in it. FansCut also reads the id where Jellyfin wants it, as
+in `Harbor Lights (2010) [tmdbid-555]`, and leaves an IMDb id out of the film's title.
+
 Sharing a long film no longer fails at the end with "The community can't be reached right now".
 Reading the places where it is cut can take many minutes, and FansCut then sent it over a
 connection that had been closed in the meantime.
@@ -71,6 +79,10 @@ own files. It now looks near the scene's time first, and reads three minutes aro
 when it isn't there. A cut with 166 scenes from three 4K films took 3 minutes, where it took 20
 to 30. The scenes are also found at the right moment now, not a tenth of a second later: that
 was put right afterwards for most copies, but not for one that runs faster or has parts cut out.
+While it looks, FansCut no longer checks in the background which film series can be joined, which
+made it take half as long again on a new install. It also no longer asks you to check a place
+that is right: a cut that ends in silence, like the end of the credits, was found a few seconds
+too early, because silence sounds the same everywhere.
 
 Sharing or exporting a cut takes about two thirds of the time, because FansCut reads the
 picture at each place once, where it did so twice. With the NVIDIA card turned on for building,

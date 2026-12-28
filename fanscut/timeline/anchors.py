@@ -417,6 +417,16 @@ def frames_moved(ff: FFmpegCfg, path: str, fps: float, about: int, reach: int,
     return agreed(best) if best else None
 
 
+def recheck(ff: FFmpegCfg, fp: FingerprintCfg, path: str, b: dict[str, Any],
+            marks: dict[str, str], moved: float) -> dict[str, Any]:
+    """A cut point that was found away from where all the others say it is. Silence is found
+    anywhere, and so is music that comes back: when the sound is there as well, that's it."""
+    if close_look(ff, fp, path, b["t"], moved, marks["a"]) is None:
+        return b
+    return {**b, "time": round(b["t"] + moved, 2), "offset": round(moved, 2), "outlier": False,
+            "low_confidence": b["confidence"] < 0.3}
+
+
 def settle(ff: FFmpegCfg, fp: FingerprintCfg, path: str, rec: dict[str, Any],
            marks: list[dict[str, str] | None]) -> tuple[dict[str, Any], Callable[[float], float]]:
     """reconcile() for a cut that takes many scenes from one file: (the report, how far any
@@ -466,6 +476,8 @@ def settle(ff: FFmpegCfg, fp: FingerprintCfg, path: str, rec: dict[str, Any],
 
         def moved(t: float) -> float:
             return shift
+    bounds = [recheck(ff, fp, path, b, m, moved(b["t"])) if b["outlier"] and m and "a" in m else b
+              for b, m in zip(bounds, marks, strict=True)]
     out = [b if b["offset"] is not None and abs(b["offset"] - moved(b["t"])) > FINE + 0.1
            and not b["outlier"] else {**b, "corrected": round(b["t"] + moved(b["t"]), 3)}
            for b in bounds]
