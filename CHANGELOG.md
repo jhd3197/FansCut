@@ -46,6 +46,13 @@ go above 1,000 nits, as it already did with ffmpeg 7.
 In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
 1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
 
+**Films from a plain folder** are listed much sooner, above all when the folder is on another
+computer: 1,360 films on a network drive took 47 seconds and take 6 now. Every time you save a
+setting, FansCut reads the folder again. The community list now also knows these films by their
+title and year; it used to say you didn't have them, unless the folder's name had an id in it.
+FansCut also reads the id where Jellyfin wants it, as in `Harbor Lights (2010) [tmdbid-555]`, and
+leaves an IMDb id out of the film's title.
+
 Sharing a long film no longer fails at the end with "The community can't be reached right now".
 Reading the places where it is cut can take many minutes, and FansCut then sent it over a
 connection that had been closed in the meantime.
