@@ -8,7 +8,9 @@ timing within ±0.1 s.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -17,11 +19,16 @@ import pytest
 from fanscut.config import FFmpegCfg
 from fanscut.models import Segment
 from fanscut.planner import CutOptions, CutPlan
+from fanscut.render import effects as graph
 from fanscut.render import ffmpeg, plan, run, subs
 from fanscut.timeline import effects
 from tests.conftest import needs_ffmpeg
 
 pytestmark = needs_ffmpeg
+needs_zscale = pytest.mark.skipif(
+    not shutil.which("ffmpeg") or b" zscale " not in subprocess.run(
+        ["ffmpeg", "-hide_banner", "-filters"], capture_output=True).stdout,
+    reason="this ffmpeg can't convert HDR")
 FF = FFmpegCfg(preset="ultrafast", crf=30)
 
 
@@ -326,21 +333,59 @@ def test_forced_tracks_stay_forced():
         ("eng", False, True)
 
 
+def hdr10_clip(hdr: Path, brightest: int = 1000, colour: float = 1.0) -> None:
+    """Its test picture goes up to 10000 nits, whatever it says. At full `colour` it has the
+    strongest there are in BT.2020, which no film uses."""
+    md = ("G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)"
+          f"L({brightest}0000,50)")
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+        "testsrc2=duration=4:size=256x144:rate=24", "-f", "lavfi", "-i",
+        "sine=frequency=440:duration=4:sample_rate=48000",
+        "-vf", f"hue=s={colour},scale=out_color_matrix=bt2020:out_range=tv",
+        "-c:v", "libx265",
+        "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
+        "-x265-params", f"colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:"
+                        f"hdr10=1:repeat-headers=1:master-display={md}:max-cll={brightest},400",
+        "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+        "-c:a", "aac", "-shortest", str(hdr)], check=True)
+
+
+@needs_zscale
+def test_the_colour_table_is_what_the_filters_make(tmp_path):
+    """HDR to SDR: looked up, a colour is the one ffmpeg would have worked out."""
+    hdr = tmp_path / "hdr.mkv"
+    hdr10_clip(hdr)
+    assert ffmpeg.signal_peak(FF, str(hdr), "smpte2084") == 10
+    hdr10_clip(hdr, brightest=10000, colour=0.4)  # as in a film: no brighter than it says
+    table = tmp_path / "it's a table.cube"
+    table.write_text(ffmpeg.sdr_table(FF, str(hdr), "smpte2084"), encoding="utf-8")
+    out = graph.Out("yuv420p", tonemap=frozenset([str(hdr)]))
+    made = []
+    for tables in ({}, {str(hdr): str(table)}):
+        chain = graph.to_sdr(str(hdr), replace(out, tables=tables))
+        script = tmp_path / "filters.txt"
+        script.write_text(f"[0:v]{chain}[v]", encoding="utf-8")
+        film = tmp_path / f"sdr{len(made)}.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(hdr), "-filter_complex_script",
+                        str(script), "-map", "[v]", "-c:v", "ffv1", str(film)], check=True)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-f", "rawvideo", "-"],
+                             capture_output=True, check=True).stdout
+        made.append(np.frombuffer(raw, np.uint8).astype(int))
+    off = np.abs(made[0] - made[1])
+    # a table with 33 points a side is three times as far off
+    assert off.mean() < 0.3 and np.percentile(off, 99) <= 3, (off.mean(), np.percentile(off, 99))
+    info = ffmpeg.probe(FF, str(film))["video"]
+    assert info["color_transfer"] == "bt709" and info["color_primaries"] == "bt709"
+    assert not ffmpeg.hdr10_params(FF, str(film))  # a TV must not take it for HDR
+
+
 @pytest.mark.parametrize("container", ["mkv", "mp4"])
 @pytest.mark.parametrize("open_pixels", [plan.OPEN_PIXELS, 1])  # in one go, and in pieces
 def test_hdr10_survives_an_edited_render(tmp_path, monkeypatch, open_pixels, container):
     monkeypatch.setattr(plan, "OPEN_PIXELS", open_pixels)
     hdr = tmp_path / "hdr.mkv"
-    md = ("G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)")
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-        "testsrc2=duration=4:size=256x144:rate=24", "-f", "lavfi", "-i",
-        "sine=frequency=440:duration=4:sample_rate=48000", "-c:v", "libx265",
-        "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
-        "-x265-params", f"colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:"
-                        f"hdr10=1:repeat-headers=1:master-display={md}:max-cll=1000,400",
-        "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
-        "-c:a", "aac", "-shortest", str(hdr)], check=True)
+    hdr10_clip(hdr)
     cut = CutPlan([seg(str(hdr), 0.5, 2, video={"grade": {"saturation": 0.9}}),
                    seg(str(hdr), 2.5, 4, title={"text": "Harbor Lights", "duration": 0.6,
                                                 "place": "end"})], [], [], 0, 3, CutOptions())

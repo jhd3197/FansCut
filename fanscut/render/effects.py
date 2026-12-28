@@ -47,6 +47,17 @@ SURROUND = "5.1(side)"  # the way ffmpeg reads AC-3, so those sources pass unmix
 # BT.709 primaries, Hable curve. The same chain the frame grabs use.
 TONEMAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
            "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+# How much smaller the graphics card makes a picture at most: it looks at a few pixels
+# around each new one, so a picture that shrinks more would lose fine lines.
+CARD_SHRINKS = 0.45
+
+
+@dataclass
+class OnCard:
+    """A file whose pictures the graphics card reads and keeps, until a filter fetches them."""
+    width: int
+    height: int
+    pix_fmt: str  # what they are when they come off it
 
 
 @dataclass
@@ -56,11 +67,14 @@ class Out:
     white: str = "white"  # for text
     tonemap: frozenset[str] = frozenset()  # files whose HDR goes to SDR (quality "fast")
     layout: str = STEREO
+    tables: dict[str, str] = field(default_factory=dict)  # of those: the file's colour table
+    card: dict[str, OnCard] = field(default_factory=dict)
 
 
 def _q(path: str | Path) -> str:
-    """A path as a filter option value: forward slashes, ':' escaped, quoted."""
-    p = str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    """A path as a filter option value: forward slashes, ':' and "'" escaped, quoted. A "'"
+    can't be inside quotes, so they stop for it (a user folder can be called O'Brien)."""
+    p = str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'\\''")
     return f"'{p}'"
 
 
@@ -251,6 +265,45 @@ def fit(w: int, h: int, even: bool = False) -> str:
             + (":force_divisible_by=2" if even else ""))
 
 
+def crop_filter(crop: list[float]) -> str:
+    x, y, cw, ch = crop
+    return f"crop=iw*{cw:.5f}:ih*{ch:.5f}:iw*{x:.5f}:ih*{y:.5f}"
+
+
+def off_card(card: OnCard | None, w: int, h: int, crop: list[float] | None = None
+             ) -> tuple[list[str], str]:
+    """(filters that fetch a picture from the graphics card, the filter that crops it).
+
+    A picture that gets smaller does so on the card: a 4K one takes four times as long to
+    fetch as what is left of it in 1080p. It comes off as large as `fit` would make it."""
+    cropped = crop_filter(crop) if crop else ""
+    if not card:
+        return [], cropped
+    fetch = ["hwdownload", f"format={card.pix_fmt}"]
+    x, y, cw, ch = crop or (0.0, 0.0, 1.0, 1.0)
+    f = min(w / (card.width * cw), h / (card.height * ch))
+    if not CARD_SHRINKS <= f < 1:
+        return fetch, cropped
+    all_w, all_h = int(card.width * f + 0.001) // 2 * 2, int(card.height * f + 0.001) // 2 * 2
+    if crop:  # the card can't crop, so all of it gets smaller and the rest is cut off here
+        to_w, to_h = min(w, round(all_w * cw / 2) * 2), min(h, round(all_h * ch / 2) * 2)
+        left = min(round(all_w * x / 2) * 2, all_w - to_w)
+        top = min(round(all_h * y / 2) * 2, all_h - to_h)
+        cropped = f"crop={to_w}:{to_h}:{left}:{top}"
+    return [f"scale_cuda={all_w}:{all_h}:interp_algo=bicubic", *fetch], cropped
+
+
+def to_sdr(file: str, out: Out) -> str:
+    """Filters that make an HDR picture SDR, by the file's colour table if there is one."""
+    if file not in out.tables:
+        return TONEMAP
+    return (f"zscale=m=gbr:r=pc,format=gbrpf32le,lut3d=file={_q(out.tables[file])},"
+            "setparams=color_primaries=bt709:color_trc=bt709,"
+            "sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,"
+            "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,"
+            "zscale=m=bt709:r=tv,format=yuv420p")
+
+
 def _grade(g: dict[str, float]) -> list[str]:
     out = []
     if "exposure" in g or "contrast" in g or "saturation" in g:
@@ -313,20 +366,20 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         # a dissolve shows the source past the cut, unless the last frame is already held
         src_end = s.end + (0.0 if f.get("hold") else xd[k + 1] / fps * sp)
         n_in, off = at[k]  # the segment's (seeked) input: its times are file time - off
+        fetch, cropped = off_card(out.card.get(s.file), w, h, v.get("crop"))
         chain = [f"trim=start={s.start - off:.3f}:end={src_end - off:.3f}",
-                 "setpts=PTS-STARTPTS"]
+                 "setpts=PTS-STARTPTS", *fetch]
         if sp != 1.0:
             chain.append(f"setpts=PTS/{sp:.6f}")
         # hold, a dissolve past the end of the file and edges between frames all land here
         chain += [f"fps={fps}", exact_frames(frames[k] + xd[k + 1])]
-        if v.get("crop"):
-            x, y, cw, ch = v["crop"]
-            chain.append(f"crop=iw*{cw:.5f}:ih*{ch:.5f}:iw*{x:.5f}:ih*{y:.5f}")
+        if cropped:
+            chain.append(cropped)
         if v.get("mirror"):
             chain.append("hflip")
         sdr = s.file in out.tonemap
         # smaller first: converting the colours is the slowest step by far
-        chain += [fit(w, h, even=sdr), *([TONEMAP] if sdr else []),
+        chain += [fit(w, h, even=sdr), *([to_sdr(s.file, out)] if sdr else []),
                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
         chain += _grade(v.get("grade") or {})
         chain.append(f"format={out.pix_fmt}")

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Building a cut is several times faster.** FansCut now makes a few parts of the film at the
+same time and the sound next to them, lets an NVIDIA card make 4K pictures smaller itself, and
+looks HDR colours up in a table where it used to work out each one. A 12-minute cut from three
+4K HDR films took 2 min 48 s to build as fast 1080p, where it took 10 min 32 s before. The
+pictures and the sound are the same. If the PC runs out of memory, it goes on with one part
+at a time.
+
+A fast 1080p build of an HDR film is no longer marked as HDR inside, which could make a TV
+show it wrong.
+
 The page of a community cut shows the cut's own poster and the films it is made from, each
 with whether you have it. It says when a cut needs an Extended version and your file's name
 doesn't tell which one it is. **Add this cut** puts it in My cuts, where you see it before you

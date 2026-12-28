@@ -84,12 +84,25 @@ def measured_joins(out: Path) -> tuple[np.ndarray, np.ndarray]:
     return times[1:][bright[1:] != bright[:-1]], (np.flatnonzero(loud[1:] != loud[:-1]) + 1) / 1000
 
 
+def sound_start(path: str) -> str:
+    """The time of the first bit of sound. It is below zero: an encoder starts early."""
+    return subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                           "stream=start_time", "-of", "csv=p=0", path],
+                          capture_output=True, check=True, text=True).stdout.strip()
+
+
+def lossless(rp: plan.RenderPlan) -> None:
+    command = rp.sound.command if rp.sound else rp.command
+    if "aac" in command:
+        command[command.index("aac")] = "flac"
+
+
 def check(tmp_path: Path, segs: list[Segment], kinds: list[str]) -> None:
     total = sum(s.duration for s in segs)
     out = tmp_path / "out.mkv"
     rp = plan.build_plan(CutPlan(segs, [], [], 0, total, CutOptions()), FF, out, tmp_path,
                          lambda f: ffmpeg.probe(FF, f), mode="encode")
-    rp.command[rp.command.index("aac")] = "flac"
+    lossless(rp)
     run.execute(rp, tmp_path, lambda _p: None)
     picture, sound = measured_joins(out)
     planned = np.cumsum([s.duration for s in segs])[:-1]
@@ -157,11 +170,11 @@ def test_a_cut_made_in_pieces_is_the_same_cut(tmp_path, clips, monkeypatch, kind
                               capture_output=True, check=True).stdout
         made.append((np.array(sorted(float(x.strip(",")) for x in times.split())),
                      np.frombuffer(grey, np.uint8).astype(int),
-                     ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000)))
-    (t0, v0, a0), (t1, v1, a1) = made
+                     ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000), sound_start(rp.output)))
+    (t0, v0, a0, s0), (t1, v1, a1, s1) = made
     assert len(t0) == len(t1) and np.abs(t0 - t1).max() < 0.002
     assert np.abs(v0 - v1).max() <= 3
-    assert np.array_equal(a0, a1)
+    assert np.array_equal(a0, a1) and s0 == s1
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(  # no piece is left behind
         ["whole", "pieces", f"whole.{container}", f"pieces.{container}"])
 
@@ -215,8 +228,7 @@ def built(tmp_path: Path, segs: list[Segment], out: Path, old: reuse.Film | None
     cut = CutPlan(segs, [], [], 0, sum(s.duration for s in segs), CutOptions())
     rp = plan.build_plan(cut, ff, out, tmp_path, lambda f: ffmpeg.probe(ff, f), mode="encode",
                          old=old)
-    if "aac" in rp.command:
-        rp.command[rp.command.index("aac")] = "flac"
+    lossless(rp)
     run.execute(rp, tmp_path, lambda _p: None)
     return rp
 
@@ -332,7 +344,7 @@ def heard(tmp_path: Path, segs: list[Segment]) -> np.ndarray:
     cut = CutPlan(segs, [], [], 0, sum(s.duration for s in segs), CutOptions())
     rp = plan.build_plan(cut, FF, tmp_path / "out.mkv", tmp_path,
                          lambda f: ffmpeg.probe(FF, f), mode="encode")
-    rp.command[rp.command.index("aac")] = "flac"
+    lossless(rp)
     run.execute(rp, tmp_path, lambda _p: None)
     return ffmpeg.decode_audio(FF, rp.output, 0, 600, 48000)
 
