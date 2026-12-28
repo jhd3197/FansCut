@@ -50,6 +50,16 @@ Sharing a long film no longer fails at the end with "The community can't be reac
 Reading the places where it is cut can take many minutes, and FansCut then sent it over a
 connection that had been closed in the meantime.
 
+**Someone else's cut fits your films much sooner.** FansCut looks for every scene again in your
+own files. It now looks near the scene's time first, and reads three minutes around it only
+when it isn't there. A cut with 166 scenes from three 4K films took 3 minutes, where it took 20
+to 30. The scenes are also found at the right moment now, not a tenth of a second later: that
+was put right afterwards for most copies, but not for one that runs faster or has parts cut out.
+
+Sharing or exporting a cut takes about two thirds of the time, because FansCut reads the
+picture at each place once, where it did so twice. With the NVIDIA card turned on for building,
+it takes about a fifth.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
