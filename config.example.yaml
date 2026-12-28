@@ -77,6 +77,10 @@ ffmpeg:
   audio_bitrate: 192k    # stereo; surround sound is always 5.1 in AC-3 at 640k
   container: mkv         # mkv | mp4
 
+sharpen:                 # better copies in virtual movies (docs/virtual-movies.md)
+  binary: ""             # realesrgan-ncnn-vulkan; "" = looked for in <data_dir>/sharpen
+  folder: ""             # keeps the copies on another drive; "" = in data_dir
+
 render:                  # output cache: an unchanged cut replays the existing file
   keep: true             # default keep flag for new renders
   ephemeral_days: 7      # auto-delete non-kept renders older than this; 0 = never

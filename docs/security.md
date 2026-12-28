@@ -27,8 +27,12 @@ How to report a problem is in
   library check, previews, Plex sign-in and the connection tests on the
   Settings page.
 - **Fixed programs.** The settings API never changes which programs FansCut
-  runs (`ffmpeg.binary`, `ffmpeg.probe_binary`, `render.effectcraft_cli`).
-  Those are set in `config.yaml` only.
+  runs (`ffmpeg.binary`, `ffmpeg.probe_binary`, `sharpen.binary`,
+  `render.effectcraft_cli`). Those are set in `config.yaml` only.
+- **Checked downloads.** The tools for a [better
+  picture](virtual-movies.md#a-better-picture) are downloaded only when you press their
+  button. FansCut has the address, size and checksum of each file built in, and uses
+  nothing that differs.
 
 Behind a reverse proxy, list the proxy in `server.trusted_proxies` so client
 addresses (and the rate limits) are read from `X-Forwarded-For`.

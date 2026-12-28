@@ -347,11 +347,12 @@ MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _
 
 
 
-# Three lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
-# (detection, syncs, lookups) and "look" (going over the whole library), one job at a time
-# in each.
+# Four lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
+# (detection, syncs, lookups), "look" (going over the whole library) and "sharpen" (better
+# copies, which can take days), one job at a time in each.
 HEAVY = frozenset({"render", "timeline_render", "virtual_copies"})
-LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look"}
+LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look",
+                         "virtual_sharpen": "sharpen"}
 
 
 class Database(_db.Database):
@@ -385,8 +386,8 @@ def job_store(db: _db.Database) -> JobStore:
 def worker(store: JobStore, handlers: Mapping[str, Handler],
            on_finish: Finished | None = None) -> Worker:
     """One thread per lane; nothing pauses."""
-    return Worker(store, handlers, on_finish, threads={"heavy": 1, "light": 1, "look": 1},
-                  pausable=(), name="fanscut-worker")
+    return Worker(store, handlers, on_finish, pausable=(),
+                  threads={"heavy": 1, "light": 1, "look": 1, "sharpen": 1}, name="fanscut-worker")
 
 
 __all__ = ["HEAVY", "LANES", "MIGRATIONS", "Database", "dumps", "job_store", "worker"]

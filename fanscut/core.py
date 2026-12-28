@@ -135,6 +135,8 @@ class Core:
                     "virtual_prepare": self._job_virtual_prepare,
                     "virtual_points": self.virtual.find_points,
                     "virtual_copies": self.virtual.make_copies,
+                    "virtual_sharpen": self.virtual.sharper.run,
+                    "picture_tool": self.virtual.sharper.fetch,
                     "virtual_plex": self.in_plex.add,
                     "cut_plex": self.built_in_plex.add,
                     "virtual_find": self.virtual_sets.look,

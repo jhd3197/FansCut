@@ -158,13 +158,16 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
         log.info("FansCut %s started (data in %s)", __version__, core.cfg.data_dir)
         if start_worker:
             core.worker.start()
+            core.virtual.sharper.resume()
             core.scheduler.start()
             core.in_plex.drive.revive()
             core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
         yield
         core.scheduler.stop()
+        core.virtual.sharper.closing = True
         core.worker.stop()
+        core.virtual.sharper.rest()
         core.in_plex.drive.close()
         core.scenes.close()
         core.db.close()

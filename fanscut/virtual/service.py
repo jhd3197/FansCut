@@ -58,6 +58,8 @@ from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
 from .fit import Fit, alike, fitted, lit_area, picture_area
 from .fit import part as fit_part
+from .sharper import KIND as SHARPER
+from .sharper import Sharper
 
 if TYPE_CHECKING:
     from ..core import Core
@@ -103,8 +105,10 @@ def _stats(paths: list[str]) -> list[tuple[int, float] | OSError]:
 
 
 def _choices(title: str, doc: dict[str, Any]) -> str:
-    """Changes with everything that means preparing again: all but the cover."""
-    return _hash([title, {k: v for k, v in doc.items() if k not in ("cover", "own_cover")}])
+    """Changes with everything that means preparing again: all but the cover, and whether
+    better copies are wanted, which plays once they are made."""
+    return _hash([title, {k: v for k, v in doc.items()
+                          if k not in ("cover", "own_cover", "sharper")}])
 
 
 def _name(path: str) -> str:
@@ -186,6 +190,7 @@ class VirtualService:
         self.drawings = drawings.Drawings(core)
         self.converted = converting.Copies(core)
         self.soundtracks = soundtracks.Soundtracks(core)
+        self.sharper = Sharper(core)
 
     # -- saved choices ----------------------------------------------------------------
     def _row(self, vid: str) -> dict[str, Any]:
@@ -338,7 +343,8 @@ class VirtualService:
         row = self._row(vid)
         self.core.db.execute("DELETE FROM virtuals WHERE id = ?", (vid,))
         for j in self.core.jobs.list(limit=200):
-            if j["kind"] in (KIND, POINTS, COPIES) and j["status"] in ("queued", "running") \
+            if j["kind"] in (KIND, POINTS, COPIES, SHARPER) \
+                    and j["status"] in ("queued", "running") \
                     and j["payload"].get("virtual_id") == vid:
                 self.core.worker.cancel(j["id"])
         with self._lock:
@@ -362,7 +368,7 @@ class VirtualService:
             for p in json.loads(r["built"]).get("parts", []):
                 playing |= {p["path"], *(m["path"] for m in p.get("made", []))}
         self.soundtracks.sweep(films, playing)
-        for path in self.converted.sweep(films, playing):
+        for path in [*self.converted.sweep(films, playing), *self.sharper.sweep(films, playing)]:
             self.core.db.execute("DELETE FROM mkv_facts WHERE path = ?", (path,))
 
     @contextlib.contextmanager
@@ -451,7 +457,9 @@ class VirtualService:
         using = {u["key"]: u for u in built.get("films", [])}
         current = not active and (
             bool(offline and built.get("parts")) or built.get("signature") ==
-            self._signature(row, found, [u["path"] for u in using.values()]))
+            self._signature(row, found, [
+                *(u["path"] for u in using.values()),
+                *(u["sharp"] for u in using.values() if u.get("sharp"))]))
         if active:
             state = "preparing"
         elif current:
@@ -484,6 +492,7 @@ class VirtualService:
         for fix in built.get("fixes", []) if current else []:
             out["films"][fix["film"]]["fix"] = {k: fix[k] for k in ("size", "why")}
         out["copying"] = self._going(vid, COPIES)
+        out["sharper"] = self.sharper.brief(row)
         if built.get("parts"):
             out |= {k: built[k] for k in ("size", "duration", "extra")}
         joined = {j["film"]: j for j in built.get("joins", [])}
@@ -598,6 +607,8 @@ class VirtualService:
             # `copies`, and what fails there is not tried again by itself
             if done.get("problems") and not copies and self.mend(vid):
                 done["message"] = "What doesn't fit gets a copy first"
+            if not done.get("problems"):
+                self.sharper.carry_on(vid)
             return done
 
     def _prepared(self, vid: str, ctx: JobContext, copies: bool = False) -> dict[str, Any]:
@@ -648,16 +659,20 @@ class VirtualService:
                 if m is not None and p and not os.path.isfile(p)]
         if away and row["built"].get("parts"):  # its drive sleeps: what was made still counts
             raise AppError(f"{away[0]} can't be opened. Is its drive on?")
+        using: list[dict[str, Any]] = [
+            {"key": ident(f), "path": path, "name": _name(path), "duration": self.length(path),
+             "copies": [{"name": _name(c), "duration": self.length(c)}
+                        for c in copies] if len(copies) > 1 else []}
+            for f, path, copies in zip(doc["films"], picked.paths, picked.copies, strict=True)]
+        if not report.problems:
+            for u, fit in zip(using, report.fits, strict=True):
+                u["trim"] = fit.trim
+            films, report = self._sharpest(doc, films, report, using)
         out: dict[str, Any] = {
-            "signature": self._signature(row, found, picked.paths),
+            "signature": self._signature(row, found, [
+                *picked.paths, *(u["sharp"] for u in using if u.get("sharp"))]),
             "choices": _choices(row["title"], doc), "problems": report.problems,
-            "warnings": report.warnings, "notes": report.notes,
-            "films": [{"key": ident(f), "path": path, "name": _name(path),
-                       "duration": self.length(path),
-                       "copies": [{"name": _name(c), "duration": self.length(c)}
-                                  for c in copies] if len(copies) > 1 else []}
-                      for f, path, copies in zip(doc["films"], picked.paths, picked.copies,
-                                                 strict=True)]}
+            "warnings": report.warnings, "notes": report.notes, "films": using}
         if report.problems:
             _, left, why = self.sift([(f["title"], m, f.get("file", "")) for f, m in zip(
                 doc["films"], found, strict=True)], bool(_carded(doc)), picked, ctx.check)
@@ -725,11 +740,27 @@ class VirtualService:
             self.cover(row["id"], kind=kind)
         return {**out, "parts": parts, "joins": made, "size": layout.size,
                 "duration": layout.duration / 1000,
-                # what it takes on disk: the intermissions, join clips, converted copies and
-                # sound tracks
+                # what it takes on disk: the intermissions, join clips, converted and better
+                # copies and sound tracks
                 "extra": sum(p["size"] for p in parts if p["kind"] != "film"
-                             or self.converted.is_one(p["path"]))
+                             or self.converted.is_one(p["path"]) or self.sharper.is_one(p["path"]))
                 + sum(m["size"] for p in parts for m in p.get("made", []))}
+
+    def _sharpest(self, doc: dict[str, Any], films: list[Film], report: Report,
+                  using: list[dict[str, Any]]) -> tuple[list[Film], Report]:
+        """The better copies of these films once there is one of each, or the films."""
+        copies, why = self.sharper.instead(doc, films, report.fits)
+        if copies:
+            found = check(copies, bool(_carded(doc)), self._area)
+            if not found.problems:
+                for u, film in zip(using, copies, strict=True):
+                    u["sharp"] = film.head.path
+                found.notes = [*(n for n in report.notes if n not in found.notes), *found.notes]
+                return copies, found
+            why = found.problems[0]["text"]
+        if why:
+            report.warnings.append(f"Its better copies can't play, so the originals do: {why}")
+        return films, report
 
     @staticmethod
     def _as_shown(film: Film, fit: Fit) -> Film:
@@ -1519,6 +1550,11 @@ class VirtualService:
             "INSERT OR REPLACE INTO mkv_facts (path, kind, mtime, size, data) VALUES (?,?,?,?,?)",
             (head.path, kind, head.mtime, head.size, data))
         return data
+
+    def _known(self, path: str, kind: str, find: Callable[[], bytes]) -> bytes:
+        """The same for a file whose head nobody has read."""
+        st = os.stat(path)
+        return self._fact(Stamp(path, st.st_size, st.st_mtime), kind, find)
 
     def _index(self, head: mkv.Head, tick: Any = None) -> mkv.Index:
         found: list[mkv.Index] = []
