@@ -22,6 +22,7 @@ from .. import procs
 from . import store as st
 from . import vocab
 from .link import Link, quoted, title_id
+from .own import OwnIndex
 from .registry import Registry
 from .text import match_person, speech
 
@@ -55,6 +56,7 @@ class SceneService:
         self.core = core
         self.store = st.SceneStore(core.db)  # cut tags made before Marcarr kept them
         self.link = Link(lambda: self.core.cfg)
+        self.own = OwnIndex(core)  # what FansCut reads itself when there is no Marcarr
         self.registry = Registry(lambda: self.core.cfg)  # FansCut's entry in Marcarr's app list
         vocab.use(
             self.link.vocabulary, lambda: self.core.cfg.data_dir / "tags.json"
@@ -78,7 +80,7 @@ class SceneService:
             raise NotFoundError(f"movie {key} not found")
         return m
 
-    def _file(self, key: str) -> tuple[Any, str]:
+    def file_of(self, key: str) -> tuple[Any, str]:
         m = self.film(key)
         if not m.file or not Path(m.file).is_file():
             raise NotFoundError(f"{m.title} has no file on disk")
@@ -93,7 +95,9 @@ class SceneService:
 
     def _doc(self, key: str) -> dict[str, Any] | None:
         """The film's index (shots, subtitle lines, automatic scenes) once Marcarr has
-        found the scenes; None before."""
+        found the scenes; None before. FansCut's own when there is no Marcarr."""
+        if self.link.absent:
+            return self.own.read(self.film(key))
         vid = self._video(key)
         if vid is None:
             return None
@@ -132,6 +136,7 @@ class SceneService:
         if collection:
             collection = resolve_collection(movies, collection)
         titles = self.link.titles()
+        own = self.own.made() if self.link.absent else set()
         out = []
         for m in movies:
             cols = _collections_of(m)
@@ -139,7 +144,7 @@ class SceneService:
                 continue
             t = titles.get(title_id(m)) or {}
             steps = t.get("steps") or {}
-            indexed = steps.get("scenes") == "done"
+            indexed = steps.get("scenes") == "done" or self.own.has(m, own)
             out.append(
                 {
                     "key": m.key,
@@ -189,7 +194,7 @@ class SceneService:
             "cast": self._cast_rows(title_id(m)),
         }
 
-    # -- analysis jobs (run by Marcarr) -------------------------------------------------
+    # -- analysis jobs (run by Marcarr, or the index alone here without one) -------------
     def _run(self, key: str, steps: list[str] | None) -> dict[str, Any]:
         """Ask Marcarr to run *steps* (None: every step it has left) on the film."""
         film = self.film(key)
@@ -222,6 +227,9 @@ class SceneService:
     def submit_index(self, key: str, transcribe: bool = False) -> dict[str, Any]:
         """Shots, subtitle lines and automatic scenes (Marcarr follows on with the rest
         its settings ask for). *transcribe* is Marcarr's setting now."""
+        if self.link.absent:
+            film, _ = self.file_of(key)
+            return self.own.submit(film)
         steps = [*INDEX_STEPS, "cast"]
         if self.core.cfg.scenes.signals:
             steps.append("signals")
@@ -343,7 +351,7 @@ class SceneService:
     ) -> tuple[Path, list[float]]:
         from prompture.media.understand import contact_sheet, sample_times
 
-        _, path = self._file(key)
+        _, path = self.file_of(key)
         a, b = st.clean_range(start, end)
         cols, rows = max(1, min(int(cols), 6)), max(1, min(int(rows), 6))
         if cols * rows > MAX_SHEET_TILES:
@@ -359,7 +367,7 @@ class SceneService:
     def frame(self, key: str, t: float, height: int = 240) -> Path:
         from prompture.media.understand import extract_frame
 
-        _, path = self._file(key)
+        _, path = self.file_of(key)
         height = max(90, min(int(height), 1080))
         out = self._cache("frames", path, round(float(t), 2), height, ext="jpg")
         if not out.is_file():
@@ -368,7 +376,7 @@ class SceneService:
 
     def clip(self, key: str, start: float, end: float) -> Path:
         """A browser-playable 480p MP4 of a range (5 minutes at most), cached."""
-        _, path = self._file(key)
+        _, path = self.file_of(key)
         a, b = st.clean_range(start, end)
         b = min(b, a + MAX_CLIP)
         out = self._cache("clips", path, a, b, ext="mp4")
@@ -437,7 +445,9 @@ class SceneService:
 
     def _cast_rows(self, tid: str) -> list[dict[str, Any]]:
         """Marcarr's cast of a title in FansCut's shape: {name (the actor), character,
-        photo, id}."""
+        photo, id}. Empty without a Marcarr."""
+        if self.link.absent:
+            return []
         try:
             t = self.link.get(f"/titles/{quoted(tid)}")
         except NotFoundError:

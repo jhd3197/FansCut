@@ -14,6 +14,7 @@ SHA1 = "a" * 40
 SHA2 = "b" * 40
 API = "https://api.github.com/repos/jhd3197/took"
 INDEX = "https://raw.githubusercontent.com/jhd3197/fanscut-community/main/index.json"
+STARS = "https://raw.githubusercontent.com/jhd3197/fanscut-community/stars/stars.json"
 
 TOOK = {"schema": 2, "kind": "timeline", "id": "jhd3197/took", "version": "0.1.0",
         "title": "Took", "category": "Fantasy", "tagline": "The Hobbit, as one film",
@@ -129,6 +130,23 @@ def test_catalogue_rates_entries(client, sonarr_mock):
     cuts = client.get("/api/catalogue").json()["cuts"]
     assert cuts[0]["id"] == "repo:jhd3197/took" and cuts[0]["status"] == "missing"
     assert cuts[0]["missing"][0]["src"] == "Tide Pool"
+
+
+def test_stars_are_the_votes(client, sonarr_mock):
+    other = {**ENTRY, "name": "Low Water", "repo": "https://github.com/jhd3197/Low-Water"}
+    sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY, other]})
+    sonarr_mock.add(responses.GET, STARS, json={"schema": 1, "stars": {
+        "jhd3197/low-water": 12, "jhd3197/took": "many", "x/y": True}})
+    cuts = client.get("/api/catalogue").json()["cuts"]
+    assert [(c["name"], c["stars"]) for c in cuts] == [("Low Water", 12), ("Took", 0)]
+
+
+def test_the_list_works_without_stars(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY]})
+    sonarr_mock.add(responses.GET, STARS, status=404)
+    assert client.get("/api/catalogue").json()["cuts"][0]["stars"] == 0
+    assert community.stars_url(INDEX) == STARS
+    assert community.stars_url("https://example.org/index.json") is None
 
 
 def test_github_token_is_masked(client):

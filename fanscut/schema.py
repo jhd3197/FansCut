@@ -348,10 +348,11 @@ MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _
 
 
 # Four lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
-# (detection, syncs, lookups), "look" (going over the whole library) and "sharpen" (better
-# copies, which can take days), one job at a time in each.
+# (detection, syncs, lookups), "look" (going over the whole library, or all of a film) and
+# "sharpen" (better copies, which can take days), one job at a time in each.
 HEAVY = frozenset({"render", "timeline_render", "virtual_copies"})
 LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look",
+                         "scene_index": "look",
                          "virtual_sharpen": "sharpen"}
 
 

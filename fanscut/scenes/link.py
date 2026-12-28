@@ -23,6 +23,7 @@ from marcarr.client import APIError, MarcarrClient
 from marcarr.common.errors import AppError, ClientError, NotFoundError
 
 from .. import __version__
+from ..config import MarcarrCfg
 from . import vocab
 
 TITLES_FOR = 20.0  # seconds a listing of Marcarr's titles is reused
@@ -50,6 +51,7 @@ class Link:
         self._client: MarcarrClient | None = None
         self._client_for: tuple[str, str, float, int] | None = None
         self._titles: tuple[float, dict[str, dict[str, Any]]] | None = None
+        self._silent = False  # nothing answered the last listing
         self._lock = threading.Lock()
 
     def use(self, http: Any) -> None:
@@ -73,6 +75,20 @@ class Link:
     @property
     def base(self) -> str:
         return str(self._get_cfg().marcarr.url or "").rstrip("/")
+
+    @property
+    def absent(self) -> bool:
+        """No Marcarr: nobody set one up, and none answers at the address FansCut tries by
+        itself. One that was set up and is down is not absent: its errors say so."""
+        cfg = self._get_cfg().marcarr
+        if self._http is not None or cfg.api_key:
+            return False
+        if not self.base:
+            return True
+        if self.base != MarcarrCfg().url:
+            return False
+        self.titles()
+        return self._silent
 
     def client(self) -> MarcarrClient:
         """The Marcarr client for the current settings (made again when they change)."""
@@ -162,6 +178,7 @@ class Link:
                 return self._titles[1]
         if self._http is None and not self.base:
             return {}  # no Marcarr set up
+        silent = False
         try:
             out = self._list_titles()
         # ValueError: a reply that does not fit marcarr.client's shapes. Remembered too,
@@ -169,8 +186,9 @@ class Link:
         except (ClientError, ValueError) as exc:
             log.warning("scene data from Marcarr is not available: %s", exc)
             out = {}
+            silent = isinstance(exc, ClientError) and exc.status is None
         with self._lock:
-            self._titles = (time.monotonic(), out)
+            self._titles, self._silent = (time.monotonic(), out), silent
         return out
 
     def _list_titles(self) -> dict[str, dict[str, Any]]:

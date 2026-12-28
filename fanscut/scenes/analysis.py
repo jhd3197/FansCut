@@ -69,8 +69,39 @@ def _hold(step: dict[str, Any], modules: dict[str, dict[str, Any]]) -> dict[str,
     return step
 
 
+def _alone(core: Core, film: Any) -> dict[str, Any]:
+    """The same steps without a Marcarr: FansCut finds the scenes and the lines itself."""
+    own = core.scenes.own
+    doc, job = own.read(film), own.job(film.key)
+    shots = _step("shots", "todo", "Not indexed")
+    speech = _step("speech", "todo", "Read with the shots")
+    if doc:
+        n, lines = len(doc["scenes"]), len(doc["lines"])
+        shots = _step("shots", "done", f"{n} scene{'s' if n != 1 else ''}")
+        speech = (_step("speech", "done", f"{lines} line{'s' if lines != 1 else ''}") if lines
+                  else _step("speech", "off", "No text subtitles"))
+    elif job and job["status"] in ("queued", "running", "failed"):
+        detail = job["error"] if job["status"] == "failed" else job["message"]
+        shots = {**_step("shots", job["status"], detail or ""), "job": job}
+    return {
+        "key": film.key,
+        "title": film.title,
+        "on_disk": bool(film.file),
+        "analysed": False,
+        "alone": True,
+        "ai": False,
+        "video": None,
+        "title_id": title_id(film),
+        "steps": [shots, _step("faces", "off", "Needs Marcarr"), speech,
+                  _step("tags", "off", "Needs Marcarr")],
+        "marcarr": core.scenes.registry.status(),
+    }
+
+
 def status(core: Core, key: str) -> dict[str, Any]:
     film = core.scenes.film(key)
+    if core.scenes.link.absent:
+        return _alone(core, film)
     vid = core.scenes.link.video(film)
     info: dict[str, Any] = core.scenes._info(vid) if vid else {}
     steps = info.get("step_info") or {}
@@ -101,6 +132,7 @@ def status(core: Core, key: str) -> dict[str, Any]:
         "title": film.title,
         "on_disk": bool(film.file),
         "analysed": shots["state"] == "done" and tags["state"] == "done",
+        "alone": False,
         "ai": ai,
         "video": vid,
         "title_id": title_id(film),
@@ -112,6 +144,11 @@ def status(core: Core, key: str) -> dict[str, Any]:
 
 
 def start(core: Core, key: str) -> dict[str, Any]:
-    """Queue every step Marcarr has left to do for this film."""
+    """Queue every step Marcarr has left to do for this film; without one, FansCut's own."""
+    if core.scenes.link.absent:
+        now = status(core, key)
+        if now["steps"][0]["state"] in ("done", "queued", "running"):
+            return {"queued": [], **now}
+        return {"queued": [core.scenes.submit_index(key)], **status(core, key)}
     job = core.scenes._run(key, None)  # nothing left: no job
     return {"queued": [job] if job["id"] else [], **status(core, key)}

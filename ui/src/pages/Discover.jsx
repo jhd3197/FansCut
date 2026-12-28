@@ -8,7 +8,8 @@ import { ArtPoster, CutTile, Poster, Search, Seg, enc, hm } from '../components/
 import { FilterChip, ReadyState } from '../components/v2.jsx';
 import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import { discoverShelves } from '../lib/shelves.js';
-import { communityPath, lengthOf, whatOf } from '../lib/community.js';
+import { askTo } from '../lib/agent.js';
+import { communityPath, lengthOf, starsOf, whatOf } from '../lib/community.js';
 import { useApi } from '../lib/store.js';
 import { sourceSummary } from '../lib/labels.js';
 import { CommunityArt as SharedArt } from './Community.jsx';
@@ -227,7 +228,7 @@ export function CommunityCard({ s }) {
       {s.tagline ? <span className="disc-tagline">{s.tagline}</span> : null}
       {sources ? <span className="mono disc-meta disc-sources">{sources}</span> : null}
       {rules ? <span className="mono disc-meta">{rules}</span> : null}
-      {repo ? <span className="mono disc-meta disc-source">From {repo}</span> : null}
+      {repo ? <span className="mono disc-meta disc-source">From {repo}{s.stars > 0 && ` · ${starsOf(s.stars)}`}</span> : null}
       <ReadyState ready={s.status === 'ready'}>{cardStatus(s)}</ReadyState>
     </Link>
   );
@@ -345,6 +346,7 @@ async function loadAll() {
 const PAGE = 60;
 
 export function Discover() {
+  const from = useFrom();
   const { data, error, loading, reload } = useLoad(loadAll);
   const [status, setStatus] = useUrlState('show', 'all');
   const [kind, setKind] = useUrlState('kind', 'all');
@@ -354,8 +356,8 @@ export function Discover() {
   const [adding, setAdding] = useState(false);
   const [more, setMore] = useState(1);
   const { sets } = useSets();
-  const from = sourceSummary(useApi('/settings', { quiet: true }).data);
-  const empty = Boolean(from && !from.on); // a new FansCut: nothing to read films from
+  const sources = sourceSummary(useApi('/settings', { quiet: true }).data);
+  const empty = Boolean(sources && !sources.on); // a new FansCut: nothing to read films from
 
   const all = data?.items || [];
   const catalogue = data?.catalogue || null;
@@ -414,6 +416,7 @@ export function Discover() {
           <div className="disc-sec-head">
             <h2 id="disc-community">Community cuts</h2>
             {shared.length + communityCuts.length > 0 && <span className="mono disc-meta">{readyCuts} ready</span>}
+            <Link to={askTo()} state={from} className="disc-all">Make your own with AI</Link>
             <Link to="/community" className="disc-all">See all</Link>
           </div>
           {shared.length + communityCuts.length === 0 ? (
