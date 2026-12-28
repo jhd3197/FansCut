@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**A movie you have already isn't made again.** **Make this movie** now looks for a finished one
+first: in the output folder, and next to what FansCut put in Plex. It finds it when the cut was
+added a second time, when FansCut was set up anew, and when the file has another name. The page
+then says so, and offers to put it in Plex. To make it again anyway, for example in better
+quality, choose **Change the cut** and build it there.
+
 ## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,

@@ -127,6 +127,19 @@ function Done({ tid, plex, view, job }) {
   );
 }
 
+// The movie is there, but its cut isn't in My cuts: made on another FansCut, or before a reset.
+function Have({ view, plex, making, make }) {
+  return (
+    <>
+      <p className="make-big">You have this movie already.</p>
+      <p className="make-p make-path">It’s in {view.made}</p>
+      <div className="make-acts">
+        <button type="button" className="cta grow" disabled={making} onClick={() => make({ toPlex: plex && view.parts === 1, card: false })}>{making ? 'Adding' : 'Add it to My cuts'}</button>
+      </div>
+    </>
+  );
+}
+
 function Missing({ view }) {
   const { act, busy } = useAct();
   const need = view.films.filter((f) => !f.optional);
@@ -205,7 +218,7 @@ export function Make({ url, tid: given }) {
       setAdded(r.id);
       await reloadJobs();
       setState({ busy: false, away: false, error: '' });
-      rise({ mood: 'sit' });
+      if (!r.made) rise({ mood: 'sit' });
     } catch (e) {
       setState({ busy: false, away: e.status === 502, error: e.status === 502 ? '' : e.message });
     }
@@ -255,7 +268,7 @@ export function Make({ url, tid: given }) {
               {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
               {step === 'ready' && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
               {step === 'making' && <Making view={view} jobs={jobs} others={others} stop={stop} />}
-              {step === 'done' && <Done tid={tid} plex={plex} view={view} job={jobs.render.id} />}
+              {step === 'done' && (tid ? <Done tid={tid} plex={plex} view={view} job={jobs.render?.id} /> : <Have view={view} plex={plex} making={state.busy} make={make} />)}
               {step === 'missing' && <Missing view={view} />}
               {step === 'failed' && (
                 <>

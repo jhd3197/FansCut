@@ -19,11 +19,11 @@ export function jobsOf(jobs, tid) {
 }
 
 // 'making' | 'done' | 'failed' | 'missing' | 'ready'. `updated`: when the cut last changed; a
-// movie from before that is an old one.
+// movie from before that is an old one. `made`: where a finished one is, whoever made it.
 export function stepOf(view, { sync, render, now }) {
   if (now) return 'making';
   const fresh = (j) => j && stamp(j.updated_at) >= stamp(view.updated);
-  if (fresh(render) && render.status === 'done') return 'done';
+  if (view.made || (fresh(render) && render.status === 'done')) return 'done';
   if (view.films.some((f) => !f.have && !f.optional)) return 'missing';
   const last = [render, sync].filter(fresh).sort((a, b) => stamp(b.updated_at).localeCompare(stamp(a.updated_at)))[0];
   return last?.status === 'failed' ? 'failed' : 'ready';

@@ -122,6 +122,9 @@ class Core:
         from .timeline.plex import BuiltInPlex
 
         self.built_in_plex = BuiltInPlex(self)
+        from .timeline.made import Made
+
+        self.made = Made(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -1141,8 +1144,8 @@ class Core:
     def _job_timeline_render(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .render import subs
         from .render.cache import render_hash
+        from .timeline import made, teaser
         from .timeline import render as tl_render
-        from .timeline import teaser
 
         tid = payload["timeline_id"]
         self._wait_for_sync(tid, ctx)
@@ -1170,6 +1173,8 @@ class Core:
         show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
+        # a film that lacks scenes is not the whole cut, so it doesn't say it is
+        sign = made.mark(doc, off) if movie_mode and not skip else ""
         show_dir = self.cfg.output_dir / show
         show_dir.mkdir(parents=True, exist_ok=True)
         trailer = teaser.goes_under(doc) is not None
@@ -1203,7 +1208,8 @@ class Core:
                 old = None if payload.get("refresh") else self._film_there(out)
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
-                                     quality=quality, old=old, stereo=teaser.is_teaser(doc))
+                                     quality=quality, old=old, stereo=teaser.is_teaser(doc),
+                                     comment=sign)
                 # a fast build never stands in for a best one, nor the other way round
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
@@ -1223,7 +1229,8 @@ class Core:
                         rp = plan.build_plan(graded, self.cfg.ffmpeg, out, workdir,
                                              self.prober, mode=mode, audio_map=amap,
                                              hdr_params=self._hdr_params, quality=quality,
-                                             old=old, stereo=teaser.is_teaser(doc))
+                                             old=old, stereo=teaser.is_teaser(doc),
+                                             comment=sign)
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
                               f" · {self._how(rp)}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)

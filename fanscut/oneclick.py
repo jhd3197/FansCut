@@ -98,7 +98,9 @@ class OneClick:
                 "bands": [[round(a / whole * 1000, 1), round(min(b / whole, 1) * 1000, 1),
                            round(at / runtime * 1000, 1)] for a, b, at in segs]})
         credits = doc.get("credits") or {}
+        made = self.core.made.find(doc, key)
         return {"title": doc["title"], "tagline": doc.get("tagline") or "",
+                "made": str(made.parent) if made else "",  # where a finished one is
                 "by": credits.get("author") or "", "parts": len(doc["parts"]),
                 "runtime": round(runtime) if kept else 0, "films": films}
 
@@ -134,7 +136,8 @@ class OneClick:
     # -- making it ------------------------------------------------------------------------
     def make(self, url: str | None, tid: str | None, to_plex: bool) -> dict[str, Any]:
         """Add the cut when it isn't there yet, line its films up and build it. Both are jobs,
-        so it goes on when the page is closed. One that is being made already is left alone."""
+        so it goes on when the page is closed. One that is being made already is left alone,
+        and one that is finished only goes into Plex."""
         core = self.core
         if url:
             tid = core.install_cut(url)["id"]
@@ -146,11 +149,19 @@ class OneClick:
         jobs = self.going(tid)
         if not jobs:
             into_plex = to_plex and self._fits_plex(tid)
+            if self._is_made(tid):
+                if into_plex and not core.built_in_plex.view(tid)["added"]:
+                    core.built_in_plex.submit(tid)
+                return {"id": tid, "title": row["title"], "jobs": [], "made": True}
             if not core.timeline_sync_report(tid):
                 jobs.append(core.submit_timeline_sync(tid)["id"])
             jobs.append(core.submit_timeline_render(tid, require_sync=False,
                                                     to_plex=into_plex)["id"])
-        return {"id": tid, "title": row["title"], "jobs": jobs}
+        return {"id": tid, "title": row["title"], "jobs": jobs, "made": False}
+
+    def _is_made(self, tid: str) -> bool:
+        doc, key, _report = self.core._timeline_ctx(tid)
+        return self.core.made.find(doc, key) is not None
 
     def _fits_plex(self, tid: str) -> bool:
         doc, _key, _report = self.core._timeline_ctx(tid)

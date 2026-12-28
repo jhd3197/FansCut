@@ -50,6 +50,20 @@ it('makes the movie with one press, and the crowd comes up', async () => {
   expect(risen).toEqual([{ mood: 'sit' }]);
 });
 
+it('adds a movie that is there already instead of making it again', async () => {
+  answers['/api/cuts/look'] = [200, { ...look, made: 'C:\\out\\Tide' }];
+  answers['/api/cuts/make'] = [202, { id: 't1', title: look.title, jobs: [], made: true }];
+  answers['/api/cuts/t1/films'] = [200, { ...look, installed: 't1', made: 'C:\\out\\Tide' }];
+  answers['/api/cuts/t1/in-plex'] = [200, { built: 1, folder: 'C:\\out\\Tide', added: null, job: null }];
+  await open();
+  expect(box.textContent).toContain('You have this movie already.');
+  expect(button('Make this movie')).toBeUndefined();
+  await act(async () => button('Add it to My cuts').click());
+  await settle();
+  expect(box.textContent).toContain('It’s made.');
+  expect(risen).toEqual([]);
+});
+
 it('stops the build first, and says it is stopping', async () => {
   const job = (kind, status) => ({ id: kind, kind, status, title: 'Render Tide', progress: 0, payload: { timeline_id: 't1' }, updated_at: '2026-12-28T11:00:00' });
   answers['/api/cuts/look'] = [200, { ...look, installed: 't1' }];

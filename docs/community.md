@@ -43,7 +43,8 @@ say what is missing. **Make it with what I have** leaves those films out.
 If someone sent you the GitHub address of a cut, paste it into the search at the top of
 that page. The cut opens with what it takes from each film, and **Make this
 movie** does the rest: it adds the cut, lines up your files, builds the movie and puts it in
-Plex if Plex is set up.
+Plex if Plex is set up. If FansCut finds the finished movie in the output folder
+already, it doesn't build it again.
 
 A film is found by its TMDB id. Virtual movies also find it by title and year, for a library
 of plain folders. Your release can be another one than the sharer's; the fingerprints find
