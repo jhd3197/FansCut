@@ -33,8 +33,6 @@ export const KIND_LABEL = {
   character: 'Character cut',
 };
 
-export const POSTER_KIND = { recipe: 'supercut', community: 'supercut', collection_merge: 'merge', watch_order: 'order', canon_cut: 'canon' };
-
 function films(s) {
   return s.detail?.movies?.length || 0;
 }
@@ -112,7 +110,7 @@ export function SuggestionArt({ s }) {
   const [failed, setFailed] = useState(false);
   const [layout] = SUGGESTION_ART[s.kind] || ['single'];
   if (s.poster && !failed) return <div className="pst"><img src={s.poster} alt="" loading="lazy" onError={() => setFailed(true)} /></div>;
-  const drawn = <Poster title={s.name || s.title} sub={s.tagline} kind={POSTER_KIND[s.kind] || 'supercut'} bare />;
+  const drawn = <Poster title={s.name || s.title} genres={s.genres} />;
   return s.art?.length ? <ArtPoster keys={s.art} layout={layout} fallback={drawn} /> : drawn;
 }
 
@@ -137,8 +135,8 @@ export function useInstall() {
 export function SuggestionTile({ s }) {
   const [layout, badge, label] = SUGGESTION_ART[s.kind] || ['single', 'cut', () => suggestionTag(s)];
   return (
-    <CutTile title={s.name || s.title} sub={s.tagline} tag={s.art?.length ? label(s) : suggestionTag(s)}
-      kind={POSTER_KIND[s.kind] || 'supercut'} art={s.art} layout={layout} badge={badge} picture={<SuggestionArt s={s} />}
+    <CutTile title={s.name || s.title} tag={s.art?.length ? label(s) : suggestionTag(s)}
+      art={s.art} layout={layout} badge={badge} picture={<SuggestionArt s={s} />}
       meta={suggestionMeta(s) || KIND_LABEL[s.kind]}
       status={s.status} note={suggestionStatus(s)} to={suggestionTo(s)} />
   );
@@ -151,13 +149,13 @@ export function TimelineTile({ c }) {
   const tag = (c.tmdb_ids?.length || 0) > 1 ? 'MERGE' : 'CUT';
   if (c.kind === 'virtual') {
     return (
-      <CutTile to={cutTo(c)} title={c.title} tag="VIRTUAL" kind="merge" cover={coverUrl(c)}
+      <CutTile to={cutTo(c)} title={c.title} tag="VIRTUAL" cover={coverUrl(c)}
         meta={[`${c.films.length} films`, c.minutes != null && hm(c.minutes)].filter(Boolean).join(' · ')}
         status={c.served && !c.problems ? 'ready' : 'partly'} note={virtualState(c)[0]} />
     );
   }
   return (
-    <CutTile to={cutTo(c)} title={c.title} tag={tag} kind={tag === 'MERGE' ? 'merge' : 'supercut'}
+    <CutTile to={cutTo(c)} title={c.title} tag={tag}
       cover={c.poster ? `/api/timelines/${enc(c.id)}/poster?w=500&v=${c.poster}` : undefined} art={c.art} layout="split"
       meta={meta} status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced · ready to build' : 'Not synced yet'} />
   );

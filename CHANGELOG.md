@@ -18,6 +18,13 @@ of a line, which Arrange already showed.
 Community cuts show their **GitHub stars**, which are the votes for them, and the cuts with
 the most stars come first.
 
+A cut without a poster, whose films have none here either, gets a **drawn poster** made from
+one of the intermission scenes, with the cut's title on it. The scene fits the genre, and a cut
+always keeps the same one. It used to be a few plain shapes.
+
+The page of a show and the page of a film series show the real posters. They had a coloured
+tile with the name on it, even when the posters were there.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each

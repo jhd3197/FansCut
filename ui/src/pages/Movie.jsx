@@ -124,7 +124,7 @@ function FilmHead({ m, badge, buttons, full }) {
       <Crumbs items={[['Library', '/library'], ['Movies', '/library#movies-h'], [m.title]]} />
       <div className="film-hero">
         <div className="film-poster-art" title={movieTag(m)}>
-          <ArtPoster keys={m.art ? [m.art] : []} fallback={<PlainPoster title={m.title} bare />} />
+          <ArtPoster keys={m.art ? [m.art] : []} fallback={<PlainPoster title={m.title} />} />
         </div>
         <div className="film-hero-body">
           <h1 className="film-title">{m.title}</h1>
@@ -425,7 +425,7 @@ function FilmAnalysed({ m, sugg }) {
           <div className="film-section-head"><h2 id="made-h">Made with this film</h2><span className="mono dim">{made}</span></div>
           <div className="film-grid">
             {m.cuts.map((c) => (c.kind === 'virtual' ? <TimelineTile key={c.id} c={c} /> : (
-              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="CUT" kind="supercut"
+              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="CUT"
                 meta={[c.parts && plural(c.parts, 'part'), c.minutes != null && hm(c.minutes)].filter(Boolean).join(' · ')}
                 status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced' : 'Not synced yet'} />
             )))}

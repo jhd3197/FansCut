@@ -19,7 +19,7 @@ const put = (id, body) => api(`/categories/${enc(id)}`, { method: 'PUT', body })
 function Cover({ c }) {
   const [failed, setFailed] = useState(null);
   const src = categoryCover(c);
-  if (failed === src || (!c.films?.length && !c.films && !c.made)) return <Poster title={c.name} bare />;
+  if (failed === src || (!c.films?.length && !c.films && !c.made)) return <Poster title={c.name} />;
   return <span className="pst"><img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} /></span>;
 }
 
@@ -141,7 +141,7 @@ function Film({ f, label, onClick, busy }) {
   return (
     <div className="vset">
       <Link className="tile" to={`/movies/${enc(f.key)}`}>
-        <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} bare />} />
+        <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} />} />
         <span className="cap"><span><b>{f.title}</b>{f.year ? <span className="muted"> {f.year}</span> : null}</span></span>
       </Link>
       <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${label}: ${f.title}`} onClick={onClick}>{label}</button>

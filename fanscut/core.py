@@ -443,8 +443,8 @@ class Core:
                 "override": overrides.get(e.id), "include": keep, "include_reason": why,
                 "trims": trims.get(e.id, {}), "segments": segments.get(e.id),
             })
-        return {"series": asdict(series), "settings": settings, "filler_sources": sources,
-                "matches": self.matches(key), "episodes": rows}
+        return {"series": {**asdict(series), "art": art_ref(series)}, "settings": settings,
+                "filler_sources": sources, "matches": self.matches(key), "episodes": rows}
 
     def _plan_episodes(self, episodes: list[Episode], labels: dict[str, labelling.LabelResult],
                        overrides: dict[str, dict[str, Any]],

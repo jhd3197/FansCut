@@ -237,7 +237,7 @@ export function EpisodePage() {
         {i.cuts.length === 0 ? <p className="muted" style={{ margin: 0 }}>No timeline uses this episode yet.</p> : (
           <div className="shelf">
             {i.cuts.map((c) => (
-              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} sub={series.title} tag="Timeline" kind="order"
+              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="Timeline"
                 meta={`${c.parts} part(s) · ${c.minutes} min`} status={c.synced ? 'ready' : undefined}
                 note={c.synced ? 'Synced' : 'Not synced yet'} />
             ))}

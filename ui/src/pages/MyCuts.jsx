@@ -46,10 +46,9 @@ function CutCover({ cut }) {
   if (cut.kind === 'virtual') {
     return <img className="mycuts-poster" src={coverUrl(cut)} alt="" loading="lazy" />;
   }
-  const [kind, layout] = cut.kind === 'playlist' ? ['order', 'stack'] : ['supercut', 'split'];
   return (
     <span className="mycuts-poster">
-      <ArtPoster keys={cut.art} layout={layout} fallback={<Poster title={cut.title} kind={kind} bare />} />
+      <ArtPoster keys={cut.art} layout={cut.kind === 'playlist' ? 'stack' : 'split'} fallback={<Poster title={cut.title} />} />
     </span>
   );
 }

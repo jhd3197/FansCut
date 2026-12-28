@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, seriesPath } from '../lib/api.js';
 import { useAct, useLoad, usePageTitle } from '../lib/hooks.js';
-import { CutTile, Crumbs, KV, PlainPoster, Section, enc } from '../components/kit.jsx';
+import { ArtPoster, CutTile, Crumbs, KV, PlainPoster, Section, enc } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { RecipeDialog, downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { audioSummary, showFolder, subtitleSummary } from './Episode.jsx';
@@ -147,7 +147,7 @@ export function ShowPage() {
 
       <div className="hero" style={{ gap: 28 }}>
         <div style={{ width: 200, flex: 'none' }}>
-          <PlainPoster tag={`TV · ${plural(regular.length, 'season')}`} title={series.title} />
+          <ArtPoster keys={series.art ? [series.art] : []} fallback={<PlainPoster title={series.title} />} />
         </div>
         <div className="hero-body">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -207,7 +207,7 @@ export function ShowPage() {
           <div className="shelf">
             {timelines.map((t) => (
               <div key={t.id} style={{ flex: '0 0 164px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <CutTile to={`/cuts/${enc(t.id)}`} title={t.title} sub={series.title} tag={cutKind(t)} kind="order"
+                <CutTile to={`/cuts/${enc(t.id)}`} title={t.title} tag={cutKind(t)}
                   meta={`${cutKind(t)} · ${plural(t.parts, 'part')} · ${plural(t.sources, 'source')}`}
                   status={t.synced ? 'ready' : undefined} note={t.synced ? 'Synced' : 'Not synced yet'} />
                 <span className="row" style={{ gap: 4 }}>
