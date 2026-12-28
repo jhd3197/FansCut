@@ -133,3 +133,16 @@ def test_bad_xfade_rejected(xfade):
         {"src": "S01E01", "start": 0, "end": 5, "xfade_ms": xfade}]}]
     with pytest.raises(tl.TimelineError):
         tl.validate(doc)
+
+
+def test_a_film_known_by_its_name_has_its_id_on_the_cut_page(client, cfg, tmp_path, monkeypatch):
+    """The cut page looks up "Owned" by TMDB id, and a plain folder has none in its name."""
+    from fanscut.library import service
+
+    (tmp_path / "films" / "Low Water (2012)").mkdir(parents=True)
+    (tmp_path / "films" / "Low Water (2012)" / "Low Water (2012) {edition-Extended}.mkv").write_bytes(b"x")
+    monkeypatch.setattr(service, "_tmdb_by_title",
+                        lambda title, year: 901 if (title, year) == ("Low Water", 2012) else None)
+    client.app_ref.state.core.cfg.library.movies.path = str(tmp_path / "films")
+    films = client.get("/api/scenes/films").json()["films"]
+    assert [f["tmdb_id"] for f in films if f["title"] == "Low Water"] == [901]

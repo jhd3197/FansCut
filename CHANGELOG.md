@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.12
 
 **Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
 Codex or another agent on your computer. Choose what you want, such as a teaser, and which film
@@ -93,6 +93,12 @@ for a better file, FansCut now prepares the movie again by itself, as it did for
 every ten minutes, so it is usually done before anyone presses play, and Plex gets the new
 version. A film whose start or end you picked by hand, and whose new file has another length, is
 left for you: it would be cut in the wrong place.
+
+A cut's page no longer says "Not in your library" about films FansCut has found in a plain
+films folder. It knew them for the build, but not on that page, so the preview didn't play.
+
+The GitHub page says what FansCut makes and what you need for it. `AGENTS.md` tells an AI agent
+how to help you with it, so you can give it the link and ask.
 
 ## 0.1.11
 
