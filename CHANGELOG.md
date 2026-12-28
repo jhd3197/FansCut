@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,
 Community, Library, Activity (it was Jobs) and Settings. A new FansCut asks one thing first:
