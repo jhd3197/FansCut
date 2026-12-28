@@ -129,7 +129,7 @@ export function statusText(status) {
   return (STATUS[status] || ['muted', status])[1];
 }
 
-export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status, note, onClick, art, layout, cover, badge }) {
+export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status, note, onClick, art, layout, cover, badge, picture }) {
   const from = useFrom();
   const [cls, label] = STATUS[status] || ['muted', status || ''];
   const drawn = <Poster title={title} sub={sub} tag={tag} kind={kind} face={face} genres={genres} bare />;
@@ -137,8 +137,8 @@ export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status,
   // something needs a look; the full tag and status are in the tooltip.
   const inner = (
     <>
-      {cover ? <div className="pst"><img src={cover} alt="" loading="lazy" decoding="async" /></div>
-        : art?.length ? <ArtPoster keys={art} layout={layout} fallback={drawn} /> : drawn}
+      {picture || (cover ? <div className="pst"><img src={cover} alt="" loading="lazy" decoding="async" /></div>
+        : art?.length ? <ArtPoster keys={art} layout={layout} fallback={drawn} /> : drawn)}
       <div className="cap" title={[tag, note || label].filter(Boolean).join(' · ')}>
         <b className="cap-title">{title}</b>
         {meta && <span className="meta"><i className={`dot ${cls}`} aria-label={label} />{meta}</span>}

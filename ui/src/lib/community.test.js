@@ -48,7 +48,7 @@ describe('words for shared cuts', () => {
   });
 
   it('shows a cut from a GitHub repo in the same list', () => {
-    const row = fromRepo({ id: 'repo:me/took', name: 'Took', source: 'me/took', tagline: 'One film', sources: [], status: 'partly', missing: [{ src: 'Tide Pool' }], installed: null, poster: '' });
+    const row = fromRepo({ id: 'repo:me/took', name: 'Took', source: 'me/took', tagline: 'One film', sources: [], status: 'partly', needs: 'You don’t have Tide Pool', installed: null, poster: '' });
     expect([row.by, row.needs, row.to, row.here]).toEqual(['me', 'You don’t have Tide Pool', '/discover/repo%3Ame%2Ftook', null]);
   });
 });

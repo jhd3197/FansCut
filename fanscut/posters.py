@@ -127,13 +127,26 @@ class Posters:
         p = self.folder(tid) / "chosen.png"
         return p if p.is_file() else None
 
+    def own(self, tid: str) -> Path | None:
+        """The poster its maker gave a cut that came from a repo."""
+        row = self.core.db.one("SELECT poster FROM installs WHERE timeline_id = ?", (tid,))
+        p = Path(row["poster"]) if row and row["poster"] else None
+        return p if p and p.is_file() else None
+
+    def current(self, tid: str) -> Path | None:
+        """The poster to show: the one picked here, else the cut's own."""
+        return self.chosen(tid) or self.own(tid)
+
     def state(self, tid: str) -> dict[str, Any]:
         with self._lock:  # first: a take is "done" only after its poster is chosen
             task = dict(self._tasks.get(tid) or {})
         meta = self._meta(tid)
+        own = self.own(tid)
         return {
             "takes": [{"name": n, **(meta.get(n) or {})} for n in self.takes(tid)],
-            "chosen": meta.get("chosen") if self.chosen(tid) else None,
+            "chosen": meta.get("chosen") if self.chosen(tid)
+            else f"own-{own.stat().st_mtime_ns}" if own else None,
+            "own": bool(own),
             "task": task or None,
             "model": self.core.cfg.posters.ai_model,
         }

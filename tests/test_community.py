@@ -220,3 +220,60 @@ def test_a_cut_that_only_says_film_1_is_named():
                            "parts": [{"title": "Took", "segments": [
                                {"src": "FILM1", "start": 1.0, "end": 2.0}]}]})
     assert recipe.missing_sources(doc, set())[0]["note"] == k["title"]
+
+
+def _with_films(core, monkeypatch, **files):
+    from fanscut.models import Movie
+
+    films = [Movie(key=f"plex:{n}", title=title, year=2001, tmdb_id=n, source="plex",
+                   file=f"/movies/{name}.mkv")
+             for n, (title, name) in ((int(k[1:]), v) for k, v in files.items())]
+    monkeypatch.setattr(core.library, "list_movies", lambda *a, **k: (films, []))
+
+
+def test_catalogue_says_which_of_the_films_are_here(client, sonarr_mock, monkeypatch):
+    """The page of a cut lists your films by the names they have here, and their artwork."""
+    core = _core(client)
+    entry = {**ENTRY, "sources": [
+        {"tmdb": 555, "title": "Film 1", "edition": "Extended"},
+        {"tmdb": 556, "title": "Film 2", "edition": "Extended"}, {"tmdb": 557, "title": "Film 3"}]}
+    sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [entry]})
+    _with_films(core, monkeypatch, m555=("Tide Pool", "Tide Pool {edition-Extended}"),
+                m556=("Tide Pool Two", "Tide Pool Two (2003)"))
+    cut = client.get("/api/catalogue").json()["cuts"][0]
+    assert cut["status"] == "partly" and cut["needs"] == "You don't have Film 3"
+    assert [(s["title"], s["have"], s["unsure"]) for s in cut["sources"]] == [
+        ("Tide Pool", 1, False), ("Tide Pool Two", 1, True), ("Film 3", 0, False)]
+    assert [s["key"] for s in cut["sources"]] == ["plex:555", "plex:556", None]
+    assert len(cut["art"]) == 2
+
+
+def test_a_cut_shows_the_poster_it_came_with(client, sonarr_mock):
+    """Until another one is picked, and again once that one is dropped."""
+    _mock_repo(sonarr_mock)
+    tid = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"}
+                      ).json()["id"]
+    r = client.get(f"/api/timelines/{tid}/poster")
+    assert r.content == b"\xff\xd8jpeg" and r.headers["content-type"] == "image/jpeg"
+    state = client.get(f"/api/timelines/{tid}/poster/ai").json()
+    assert state["own"] and state["chosen"].startswith("own-")
+    assert next(c for c in client.get("/api/cuts").json()["cuts"] if c["id"] == tid)["poster"]
+
+    picked = _pick(client, tid)
+    assert picked["chosen"].startswith("frame-") and picked["own"]
+    assert client.get(f"/api/timelines/{tid}/poster").headers["content-type"] == "image/png"
+    assert client.get(f"/api/timelines/{tid}/poster?own=1").content == b"\xff\xd8jpeg"
+    dropped = client.delete(f"/api/timelines/{tid}/poster").json()
+    assert dropped["chosen"].startswith("own-")
+
+
+def _pick(client, tid):
+    import base64
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (20, 30)).save(out, "PNG")
+    return client.put(f"/api/timelines/{tid}/poster", json={
+        "kind": "frame", "image": base64.b64encode(out.getvalue()).decode()}).json()
