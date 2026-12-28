@@ -42,6 +42,7 @@ class Film:
     title: str
     head: Head
     info: dict[str, Any]  # ffprobe's facts (render/ffmpeg.py probe)
+    made: bool = False  # FansCut drew its picture (sharpen.py)
 
 
 @dataclass
@@ -508,8 +509,8 @@ def unmade(films: list[Film], fits: list[Fit], extras: bool = True) -> str:
     between two films (an intermission, a join clip) is encoded to look like theirs.
     `extras`: audio tracks after the first count too, if every film has them."""
     video = films[0].info.get("video") or {}
-    if (video.get("hdr") or "SDR") != "SDR":
-        return "HDR"
+    if (video.get("hdr") or "SDR") != "SDR" and not all(f.made for f in films):
+        return "HDR"  # it can say more about its light than FansCut can write
     if video.get("pix_fmt") not in ("yuv420p", "yuv420p10le"):
         return f"{video.get('pix_fmt')} colour"
     heads = [fitted(f.head, fit) for f, fit in zip(films, fits, strict=True)]

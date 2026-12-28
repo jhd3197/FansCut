@@ -12,6 +12,13 @@ find them all by searching for "teaser".
 
 Clearing a title in the full editor no longer keeps the cut from being saved.
 
+The films in a virtual movie can get a better picture. Turn on what they need: clean up,
+sharper, or HDR colours. You see an example first, then one button makes a copy of every
+film on your graphics card, and the movie plays those once all of them are made. The
+films' own files stay as they are. The steps are done by Real-ESRGAN or by NVIDIA's own
+effects for RTX cards; FansCut downloads them when you press the button.
+See `docs/virtual-movies.md`.
+
 Ready-made and shared movies now join at the exact frame in other releases of the films
 too. A film's start or end could be up to five frames off there, so a bit of the wrong shot
 showed at a join; a film could even start a few seconds early for it.

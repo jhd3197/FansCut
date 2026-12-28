@@ -42,6 +42,7 @@ const VirtualPoints = lazy(() => import('./pages/VirtualShow.jsx').then((m) => (
 const JoinShow = lazy(() => import('./pages/VirtualShow.jsx').then((m) => ({ default: m.JoinShow })));
 const VirtualJoins = lazy(() => import('./pages/VirtualJoins.jsx').then((m) => ({ default: m.VirtualJoins })));
 const VirtualIntermission = lazy(() => import('./pages/VirtualIntermission.jsx').then((m) => ({ default: m.VirtualIntermission })));
+const VirtualPicture = lazy(() => import('./pages/VirtualPicture.jsx').then((m) => ({ default: m.VirtualPicture })));
 const VirtualPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.VirtualPoster })));
 const CollectionPosterPage = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.CollectionPosterPage })));
 const CategoryPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => ({ default: m.CategoryPoster })));
@@ -232,6 +233,7 @@ export function App() {
           <Route path="/virtual/:id/points" element={<VirtualPoints />} />
           <Route path="/virtual/:id/joins" element={<VirtualJoins />} />
           <Route path="/virtual/:id/intermission" element={<VirtualIntermission />} />
+          <Route path="/virtual/:id/picture" element={<VirtualPicture />} />
           <Route path="/virtual/:id/cover" element={<VirtualPoster />} />
           <Route path="/virtual/:id/share" element={<SharePage key="virtual" kind="virtual" />} />
           <Route path="/collections/:id/poster" element={<CollectionPosterPage />} />
