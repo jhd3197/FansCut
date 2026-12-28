@@ -8,9 +8,9 @@ plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
 
 ## Make one
 
-1. Open **Virtual movies** in the menu. FansCut looks for film series in your
+1. Under **My cuts**, open **Join a series**. FansCut looks for film series in your
    library and shows which ones can be joined. Choose **Join**. A collection's
-   page has the same thing as **Join into one movie**, and a merge on Discover
+   page has the same thing as **Join into one movie**, and a merge under **Ideas**
    as **Join without a new file**. A series with films that don't fit the others
    says so: tick **With a copy that fits**, or find it under **With a copy**, and
    FansCut [converts those first](#a-copy-that-fits).
@@ -40,8 +40,8 @@ own:
 | Stag | Eight films with an intermission before each one |
 | Hike | Three films straight on, without the logos and credits in between |
 
-A cut knows what it plays by id: a film by its TMDB id, a show by its TVDB id. Discover
-and the Virtual movies page show the ones your library has films or episodes for, and say
+A cut knows what it plays by id: a film by its TMDB id, a show by its TVDB id. **Ideas**
+and **Join a series** show the ones your library has films or episodes for, and say
 which of yours they play. Sonarr and Plex know the ids. In a plain folder FansCut goes by
 the title and year; if it doesn't find a show there, put the id in the folder's name, like
 `{tvdb-555}`.
@@ -129,7 +129,7 @@ too, once you picked where the credits start. HDR films can't.
 
 One episode in another size, frame rate or format would stop the whole show.
 **Make a copy that fits** converts just that one to what the others have, and
-says first how much room it takes at most. The Virtual movies page does the same
+says first how much room it takes at most. **Join a series** does the same
 for a film series, in one go with joining it and adding it to Plex, and a
 [ready-made](#ready-made) movie gets its copies without asking. What already
 matches is copied as it is: a file with the right picture and sound is only packed another way. An
@@ -230,7 +230,7 @@ FansCut. See [Sharing with the community](community.md).
 
 **Save as a cut file** writes down which episodes or films play, from where to
 where and how they are joined. It has no video or sound in it, and no names of
-your files. Someone else chooses **Open a cut file** on the Virtual movies page
+your files. Someone else opens **Join a series** and chooses **More**, then **Open a cut file**,
 and gets the same movie from their own files. Their release can be another one:
 each place has a [fingerprint](timelines.md) that FansCut looks for in the file.
 Places it isn't sure of are marked under **Starts and ends**.

@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+**FansCut looks different, and there is less of it.** The menu has five places: My cuts,
+Community, Library, Activity (it was Jobs) and Settings. A new FansCut asks one thing first:
+where your films are. It finds Plex, Radarr and Sonarr on your network by itself. After that it
+shows what your films can make. Settings has the few things most people change, and **All
+settings** has the rest.
+
+**Every page starts the same way.** A page no longer repeats its name and explains itself when
+the menu already says where you are. Pages that belong together are tabs at the top: **Cuts**,
+**Join a series** (it was Virtual movies) and **Ideas** (it was Discover); **All**,
+**Categories**, **Sets** and **Tags** in the library; **Jobs**, **Health** and **Logs** under
+Activity. Buttons and lists look the same everywhere, there is much less to read, and what you
+seldom need is under **More**.
+
+**Make this movie.** The page of a community cut has one button. It adds the cut, lines it up
+with your files, builds it and puts it in Plex. The page shows which parts of each film the cut
+takes, how long it will need, and how much is left while it works. If a film is missing, it
+says which one and which edition.
+
+**The crowd.** People with popcorn come up when a movie starts being made, and cheer when one is
+done. A movie that finished while FansCut was closed, or that your AI made, gets its cheer the
+next time you open FansCut. They go away by themselves, and don't move if your computer is set
+to show less motion.
+
+**Library** has **Join films into one**: press the films in the order they should play.
+
+The search on **Community** also takes the GitHub address of a cut somebody sent you.
+
+**Add this cut** works without a GitHub token again. GitHub refused the question FansCut asked
+it, with error 429. When GitHub doesn't answer, FansCut says so and tries again by itself.
+
+A cut that was built right after it was added could stop with "run sync first". The build now
+waits until the films are lined up.
+
 **Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
 Codex or another agent on your computer. Choose what you want, such as a teaser, and which film
 (from My cuts, a film's page or one of your cuts), and paste it. The agent looks through the
