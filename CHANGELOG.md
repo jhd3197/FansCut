@@ -32,6 +32,11 @@ While FansCut makes the copies a virtual movie needs, its tile says **Getting re
 said the films don't fit together, in red, as if **Add to Plex** had failed. One that could
 not be made says so, instead of getting ready forever.
 
+Discover offers a film series once, as a merged movie. It had a second card, **Story
+order**, that played the same films in the same order. That card is now only there for
+series whose story runs in another order than the films came out, and it follows the story.
+A playlist of any other series is one press away on the series' own page: **Play in order**.
+
 ## 0.1.10
 
 The first page now gets a new FansCut going. The ready-made movies you have the films for
