@@ -426,6 +426,7 @@ def build_plan(
     hdr_params: Callable[[str], str] | None = None,
     quality: Quality = "best",
     old: reuse.Film | None = None,
+    stereo: bool = False,
 ) -> RenderPlan:
     segs = _join_adjacent(cut.segments)
     if not segs:
@@ -461,6 +462,8 @@ def build_plan(
         why = why or ("audio track selection needs re-encoding" if track_pick else None)
         why = why or ("audio crossfades need re-encoding" if xfade else None)
         why = why or ("edit operations need re-encoding" if edited else None)
+        why = why or ("the sound becomes stereo" if stereo and audio and _surround(
+            segs, infos, audio_map or {}) else None)
         mode = "encode" if why else "copy"
     elif mode == "encode" and not fast:
         why = "re-encode requested"
@@ -498,7 +501,8 @@ def build_plan(
             codec, transfer = "h264", ""
             tonemap = frozenset(f for f, i in infos.items() if is_hdr(i))
         pix = "yuv420p10le" if codec == "hevc" else "yuv420p"
-        surround = audio and _surround(segs, infos, audio_map or {})
+        six = audio and _surround(segs, infos, audio_map or {})
+        surround = six and not stereo
         layout = SURROUND if surround else STEREO
         by_filters = Out(pix, effects.WHITE.get(transfer, "white"), tonemap, layout)
         for i, f in enumerate(sorted(tonemap), 1):
@@ -508,10 +512,10 @@ def build_plan(
         on_card = replace(plain, card=_stays_on_card(infos, first) if ff.nvenc else {})
 
         def made(at: list[At], ends: list[int] | None = None, out: Out = plain) -> Scenes:
-            if edited:
-                return effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map,
-                                      ends)
-            return _scenes(segs, at, first, audio, fade, out, audio_map, ends)
+            got = (effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map, ends)
+                   if edited else _scenes(segs, at, first, audio, fade, out, audio_map, ends))
+            got.ceiling = six and stereo
+            return got
 
         whole = made(at)
         files.update(whole.files)
