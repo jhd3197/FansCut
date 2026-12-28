@@ -21,7 +21,7 @@ from marcarr.common.errors import JobCancelled
 
 from ... import procs
 from ...config import SharpenCfg
-from ..copies import CopyError
+from ..errors import CopyError
 from .base import IN_LINE, Kind, Offer, Program, Way
 
 WORKER = Path(__file__).with_name("nvidia_worker.py")

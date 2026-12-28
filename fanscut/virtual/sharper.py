@@ -28,8 +28,9 @@ from marcarr.common.jobs import JobCancelled, JobContext
 from ..schema import dumps
 from . import mkv, sharpen
 from .check import Film
-from .copies import Copies, CopyError, Source
+from .copies import Copies, Source
 from .episodes import ident
+from .errors import CopyError
 from .fit import Fit, Trim
 from .tools import STEPS, Way, fetch, offers
 from .tools import ways as ways_of

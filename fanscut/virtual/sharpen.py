@@ -38,11 +38,11 @@ from .copies import (
     KEPT_SUBS,
     SAME_LENGTH,
     TEXT_SUBS,
-    CopyError,
     Source,
     _aspect,
     _picture,
 )
+from .errors import CopyError
 from .fit import Trim
 from .tools import STEPS, Pen, Program, Way
 from .tools.base import IN_LINE, LAST_IN_LINE
@@ -448,10 +448,10 @@ def _ahead(items: Generator[T, None, None], stop: threading.Event,
            cancel: threading.Event | None = None) -> Generator[T, None, None]:
     """The same items, each made ready in a thread while the one before it is in use. `stop`
     also ends the one that is being made; it is set when `cancel` is."""
-    ready: queue.Queue[tuple[T | None, BaseException | None]] = queue.Queue(1)
+    ready: queue.Queue[tuple[T | None, Exception | None]] = queue.Queue(1)
     over = threading.Event()  # nobody takes them any more
 
-    def put(x: tuple[T | None, BaseException | None]) -> bool:
+    def put(x: tuple[T | None, Exception | None]) -> bool:
         while not (stop.is_set() or over.is_set()):
             with contextlib.suppress(queue.Full):
                 ready.put(x, timeout=0.2)
@@ -465,7 +465,7 @@ def _ahead(items: Generator[T, None, None], stop: threading.Event,
                     break
             else:
                 put((None, None))
-        except BaseException as exc:  # noqa: BLE001 - raised where the items are used
+        except Exception as exc:  # noqa: BLE001 - raised where the items are used
             put((None, exc))
         finally:
             items.close()  # the programs it reads from end here, not when it is collected
@@ -479,6 +479,8 @@ def _ahead(items: Generator[T, None, None], stop: threading.Event,
                 if stop.is_set() or cancel is not None and cancel.is_set():
                     stop.set()
                     raise JobCancelled("cancelled") from None
+                if not thread.is_alive() and ready.empty():
+                    raise CopyError("reading ahead ended without a word") from None
                 continue
             if wrong is not None:
                 raise wrong
@@ -733,9 +735,10 @@ def sample(cfg: FFmpegCfg, tools: Open, film: Source, how: Plan, at: float, out:
                      f"{size[0]}x{size[1]}", "-i", "pipe:0", "-vf", _light(how), "-f", "rawvideo",
                      "-"], picture, timeout=90)
                 light = tools.light(how.hdr, how.size, light)
-                finish(["-pix_fmt", "x2bgr10le", "-s", f"{w}x{h}", "-i", "pipe:0", "-vf",
-                        "setparams=range=pc:color_primaries=bt2020:color_trc=smpte2084"
-                        ":colorspace=gbr,format=rgb48be"], light, "hdr.png")
+                said = ("setparams=range=pc:color_primaries=bt2020:color_trc=smpte2084"
+                        ":colorspace=gbr,format=rgb48be")
+                finish(["-pix_fmt", "x2bgr10le", "-s", f"{w}x{h}", "-i", "pipe:0", "-vf", said],
+                       light, "hdr.png")
         except FFmpegError as exc:
             raise CopyError(str(exc)) from exc
         for made, path in zip(done, out, strict=True):

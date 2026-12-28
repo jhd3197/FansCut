@@ -33,7 +33,7 @@ from tests.conftest import needs_ffmpeg
 from tests.test_virtual import CFG, X264, X265, film, frames, packets
 from tests.test_virtual_show import SHOW, client, episodes, make, path_of, play, shows, view
 
-__all__ = ["client", "episodes", "shows"]  # fixtures
+__all__ = ["client", "episodes", "pytestmark", "shows"]  # pytest looks for them by name
 pytestmark = needs_ffmpeg
 
 STAND_IN = '''
@@ -743,6 +743,19 @@ def test_the_tools_stay_ready_while_somebody_looks(ready, other):
     # one that fails leaves none of them open
     assert ready.get(url(v, "/look?way=soft&way=breaks&film=1&t=7&stage=1")).status_code == 400
     assert other.open == 0 and sharper._open is None
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_reading_ahead_never_waits_for_ever():
+    def items(end):
+        yield 1
+        raise end
+
+    for end, seen in ((ValueError("said"), ValueError), (SystemExit(), CopyError)):
+        got = sharpen._ahead(items(end), threading.Event())
+        assert next(got) == 1
+        with pytest.raises(seen):
+            next(got)
 
 
 def test_the_folder_can_be_on_another_drive(ready, tmp_path):

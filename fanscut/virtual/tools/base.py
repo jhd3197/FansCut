@@ -26,7 +26,7 @@ from typing import IO, Any, Literal, Protocol
 from marcarr.common.errors import JobCancelled
 
 from ... import procs
-from ..copies import CopyError
+from ..errors import CopyError
 
 StepId = Literal["clean", "sharper", "hdr"]
 Kind = Literal["png", "jpg"]
@@ -75,20 +75,21 @@ class Pen(Protocol):
     def draw(self, before: Path, after: Path, kind: Kind, stop: threading.Event | None) -> str:
         """Draw each picture of one folder (PNG) into the other, under the same name. What the
         program had to say, for when some did not come out."""
-        ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """End what it runs."""
 
 
 class Tool(Protocol):
     @property
-    def ways(self) -> Sequence[Way]: ...
+    def ways(self) -> Sequence[Way]:
+        """What it can do here."""
 
-    def pen(self, way: Way, scale: int, work: Path) -> Pen: ...
+    def pen(self, way: Way, scale: int, work: Path) -> Pen:
+        """Get ready to draw in one way, so many times larger. `work` is for its own files."""
 
     def passing(self, way: Way, size: tuple[int, int]) -> list[str]:
         """A program that reads the pictures as `gbrp` and writes them as `x2bgr10le`."""
-        ...
 
 
 @dataclass(frozen=True)
