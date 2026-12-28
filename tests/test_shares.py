@@ -239,7 +239,7 @@ def test_a_link_to_a_cut_that_is_newer_than_the_list(people, service):
 
 @needs_ffmpeg
 def test_films_known_by_title_and_year(people, service, movies, tmp_path, monkeypatch):
-    """A library of plain folders has no TMDB ids. Joining finds the film by its title."""
+    """A library of plain folders has no TMDB ids: a film is found by its title and year."""
     monkeypatch.setattr(finder, "_titles", lambda: {
         "tide pool": [(2001, 901)], "tide pool two": [(2003, 902)]})
     ana = people("ana")
@@ -250,9 +250,10 @@ def test_films_known_by_title_and_year(people, service, movies, tmp_path, monkey
         shutil.copytree(folder, plain / folder.name.partition(" {")[0])
     ben = people("ben", root=plain)
     status = {c["id"]: c["status"] for c in ben.get("/api/community").json()["cuts"]}
-    assert status == {"tides": "ready", "tide-scenes": "missing"}
-    r = ben.post("/api/community/tides/add")
-    assert r.status_code == 201 and r.json()["missing"] == []
+    assert status == {"tides": "ready", "tide-scenes": "ready"}
+    for cut in status:
+        r = ben.post(f"/api/community/{cut}/add")
+        assert r.status_code == 201 and r.json()["missing"] == []
 
 
 @needs_ffmpeg
