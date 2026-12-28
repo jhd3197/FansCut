@@ -13,6 +13,7 @@ export const SECTIONS = [
   { id: 'sources', label: 'Sources' },
   { id: 'ai', label: 'AI' },
   { id: 'tags', label: 'Tags' },
+  { id: 'programs', label: 'Programs' },
   { id: 'output', label: 'Output' },
   { id: 'plex-out', label: 'Add to Plex' },
   { id: 'render', label: 'Rendering' },

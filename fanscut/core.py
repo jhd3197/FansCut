@@ -128,6 +128,10 @@ class Core:
         from .shares import Shares
 
         self.shares = Shares(self)
+        from . import programs
+
+        programs.use(cfg.data_dir)
+        self.programs = programs.Programs(self)
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
@@ -137,6 +141,7 @@ class Core:
                     "virtual_copies": self.virtual.make_copies,
                     "virtual_sharpen": self.virtual.sharper.run,
                     "picture_tool": self.virtual.sharper.fetch,
+                    programs.KIND: self.programs.run,
                     "virtual_plex": self.in_plex.add,
                     "cut_plex": self.built_in_plex.add,
                     "virtual_find": self.virtual_sets.look,

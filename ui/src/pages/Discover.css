@@ -62,7 +62,7 @@
 
 /* A new FansCut: where the films come from, and what it can make of them at once. */
 .disc-start { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-.disc-start > h2, .disc-start > p { margin: 0; }
+.disc-start.box > h2:first-child, .disc-start > p { margin: 0; }
 .disc-start .row { gap: 10px; }
 .disc-ready { display: flex; flex-direction: column; gap: 14px; }
 .disc-ready > .disc-sec-head { padding-bottom: 0; }

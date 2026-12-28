@@ -14,6 +14,8 @@ const tides = (over = {}) => ({ id: 'tides', title: 'Tides', about: 'Both films.
   episodes: false, art: [], duration: 9000, missing: [], checked: true, copies: null, joined: null, ...over });
 const ready = { set_up: true, here: true, windows: true, missing: [], ready: true, drive: { on: false, at: '' }, folder: '' };
 const RCLONE = { id: 'rclone', name: 'rclone', url: 'https://rclone.org/downloads/', winget: 'Rclone.Rclone' };
+const program = (id, over = {}) => ({ id, name: id, about: '', home: 'https://example.org', terms: 'Free and open', size: 32e6, auto: true, why: '',
+  asks: false, command: `install ${id}`, found: true, at: null, ours: false, restart: false, job: null, ...over });
 
 let answers; let sent; let box; let root;
 
@@ -23,7 +25,7 @@ beforeEach(() => {
   answers = {
     '/api/settings': { library: {} }, '/api/suggestions': { suggestions: [] }, '/api/catalogue': { cuts: [] },
     '/api/community': { up: true, cuts: [] }, '/api/scenes/tag-counts': { tags: [] }, '/api/scenes/tags': { tags: [] },
-    '/api/virtual/ready': { ready: [] }, '/api/virtual/sets': { sets: [], known: 9, job: null }, '/api/virtual/plex': { ...ready, set_up: false, ready: false },
+    '/api/programs': { programs: [program('ffmpeg'), program('rclone')] }, '/api/virtual/ready': { ready: [] }, '/api/virtual/sets': { sets: [], known: 9, job: null }, '/api/virtual/plex': { ...ready, set_up: false, ready: false },
   };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const path = String(url).split('?')[0];
@@ -149,9 +151,18 @@ it('says what Plex still needs in place of a missing button', async () => {
   resetStore();
   answers['/api/virtual/plex'] = { ...ready, ready: false, missing: [RCLONE] };
   await open();
-  await shows(() => box.textContent.includes('winget install --exact --id Rclone.Rclone'));
-  answers['/api/virtual/plex'] = ready;
-  await press('I installed it');
+  await shows(() => box.textContent.includes('this computer still needs'));
+  answers['/api/programs'] = { programs: [program('rclone', { found: false })] };
+  await act(async () => root.unmount());
+  resetStore();
+  answers['POST /api/programs/rclone'] = () => { // it is there by the time the page looks again
+    answers['/api/programs'] = { programs: [program('rclone')] };
+    answers['/api/virtual/plex'] = ready;
+    return { id: 'j' };
+  };
+  await open();
+  await shows(() => button('Get it, 32 MB'));
+  await press('Get it, 32 MB');
   await shows(() => button('Add to Plex'));
   await act(async () => root.unmount());
   resetStore();

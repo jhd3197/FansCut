@@ -14,7 +14,7 @@ import { useApi } from '../lib/store.js';
 import { sourceSummary } from '../lib/labels.js';
 import { CommunityArt as SharedArt } from './Community.jsx';
 import { SetCard, useSets } from './Sets.jsx';
-import { Connect, ReadyMade } from './Start.jsx';
+import { Connect, NeedsFFmpeg, ReadyMade } from './Start.jsx';
 import './Discover.css';
 
 // -- shared with the Collection and Movie pages --------------------------------------------
@@ -388,6 +388,7 @@ export function Discover() {
       </header>
 
       <ErrorBox error={error} onRetry={reload} />
+      <NeedsFFmpeg />
       {loading && !data && <SkeletonTiles n={12} />}
 
       {empty ? <Connect onDone={reload} /> : !needle && <ReadyMade />}

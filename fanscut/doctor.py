@@ -13,6 +13,7 @@ from typing import Any
 from marcarr.common.clients import PlexClient
 from marcarr.common.errors import ClientError
 
+from . import programs
 from .config import Config
 from .render import ffmpeg
 
@@ -95,6 +96,7 @@ def _marcarr(reg: dict[str, Any]) -> dict[str, Any]:
 
 
 def run(cfg: Config, marcarr: dict[str, Any] | None = None) -> dict[str, Any]:
+    programs.use(cfg.data_dir)
     ff = ffmpeg.version(cfg.ffmpeg)
     checks = [
         {"name": "ffmpeg", "ok": ff is not None, "detail": ff or f"{cfg.ffmpeg.binary} not found"},

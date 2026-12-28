@@ -40,7 +40,7 @@ import {
   SECTIONS, connectionTestBody, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf,
 } from './settings/model.js';
 import {
-  CachePanel, NotifyTargets, PlexSignIn, Schedules, TagsBody, WebhookUrl, useCheckUpdates,
+  CachePanel, NotifyTargets, PlexSignIn, ProgramRows, Schedules, TagsBody, WebhookUrl, useCheckUpdates,
 } from './settings/parts.jsx';
 
 export { setPath, tagName, toggleIn } from './settings/model.js';
@@ -359,6 +359,13 @@ export function Settings() {
         {active === 'tags' && (
           <SettingsSection id="tags" title="Tags">
             <TagsBody get={get} put={put} />
+          </SettingsSection>
+        )}
+
+        {active === 'programs' && (
+          <SettingsSection id="programs" title="Programs">
+            <p className="msk-hint">Free programs that FansCut uses. One you installed yourself comes first.</p>
+            <ProgramRows />
           </SettingsSection>
         )}
 

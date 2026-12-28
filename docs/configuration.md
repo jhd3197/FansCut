@@ -189,6 +189,22 @@ through the settings API (see [Security](security.md)). With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead of ffmpeg.
 
+### Programs
+
+FansCut runs a few programs of others. **Settings, Programs** shows where each one is, and
+has a button for one that is missing.
+
+| Program | What it's for | Windows | macOS and Linux |
+| --- | --- | --- | --- |
+| [FFmpeg](https://ffmpeg.org) | Reads and makes every video | The button gets it | Install it with the command on the page |
+| [rclone](https://rclone.org/downloads/) | The drive that [Plex](virtual-movies.md#watch-it-in-plex) sees | The button gets it | The button gets it |
+| [WinFsp](https://winfsp.dev/rel/) or FUSE | Lets rclone add that drive | The button gets it, and Windows asks for your permission | Install it yourself |
+
+FansCut downloads them into `programs` in its data folder. One you installed yourself comes
+first, and so does a path of your own in `ffmpeg.binary`. Nothing is downloaded before you
+press a button. The FansCut downloads for Windows, macOS and Linux and the Docker image have FFmpeg
+inside, and in Docker the drive is made [on the computer that runs Plex](virtual-movies.md#watch-it-in-plex).
+
 ## automation
 
 ```yaml
