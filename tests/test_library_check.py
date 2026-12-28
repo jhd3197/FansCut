@@ -95,6 +95,26 @@ def test_known_lookup_by_title_and_year():
     assert known.movie(None, "The Hobbit - The Desolation of Smaug", 1999) is None
 
 
+def test_known_lookup_takes_the_id_first_and_every_name_a_film_has():
+    for k in known.KNOWN_MOVIES:
+        assert known.movie(k["tmdb"], "Harbor Lights", 1950) is k
+        for name in (k["title"], *k.get("aka", [])):
+            assert known.movie(None, name.upper(), k["year"]) is known.movie(None, name) is k
+    assert known.movie(901, "Harbor Lights", 2001) is None
+    assert known.movie(None) is None
+
+
+def test_known_titles_are_made_comparable_once(monkeypatch):
+    """Discover, My cuts and Virtual movies ask for every film of the library."""
+    known.movie(None, "Harbor Lights")
+    asked = []
+    norm = known.norm
+    monkeypatch.setattr(known, "norm", lambda title: asked.append(title) or norm(title))
+    for n in range(50):
+        known.movie(None, f"Tide Pool {n}", 2001)
+    assert len(asked) == 50
+
+
 def test_plex_name():
     assert check.plex_name("The Lord of the Rings: The Two Towers", 2002, "Extended", ".mkv") \
         == "The Lord of the Rings - The Two Towers (2002) {edition-Extended}.mkv"

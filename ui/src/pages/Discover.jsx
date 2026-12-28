@@ -11,7 +11,7 @@ import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import { discoverShelves } from '../lib/shelves.js';
 import { useApi } from '../lib/store.js';
 import { sourceSummary } from '../lib/labels.js';
-import { Connect } from './Start.jsx';
+import { Connect, NeedsFFmpeg } from './Start.jsx';
 import './Discover.css';
 
 // -- shared with the Collection and Movie pages --------------------------------------------
@@ -262,6 +262,7 @@ export function Discover() {
         {all.length > 0 && <Search value={q} onChange={setQ} label="Search ideas" />}
       </Top>
       <ErrorBox error={error} onRetry={reload} />
+      <NeedsFFmpeg />
       {loading && !data && <SkeletonTiles n={12} />}
       {empty && <Connect onDone={reload} />}
       {data && !all.length && !empty && <Empty>No ideas yet. They come from films in your library that belong together.</Empty>}

@@ -728,7 +728,8 @@ def test_a_look_at_one_picture_after_each_step(ready, other):
     assert ready.get(url(v, "/look?way=breaks&stage=1")).status_code == 400
     with Image.open(io.BytesIO(ready.get(url(v, "/look?way=&film=1&t=4&stage=0")).content)) as im:
         plain = np.asarray(im.convert("RGB").resize((40, 30)), np.int16)
-    assert np.abs(seen[0] - plain).mean() < 2  # nothing is picked: just the film
+    # nothing is picked: just the film. FFmpeg 9 enlarges its colours a quarter of a pixel off
+    assert np.abs(seen[0] - plain).mean() < 3
 
 
 def test_the_tools_stay_ready_while_somebody_looks(ready, other):

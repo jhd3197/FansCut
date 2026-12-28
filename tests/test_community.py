@@ -239,6 +239,23 @@ def test_stars_are_the_votes(client, sonarr_mock):
     assert [(c["name"], c["stars"]) for c in cuts] == [("Low Water", 12), ("Took", 0)]
 
 
+def test_only_a_tag_needs_the_throttled_question(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, f"{API}/branches/v1", status=404)
+    sonarr_mock.add(responses.GET, f"{API}/commits/v1", json={"sha": SHA2})
+    sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
+                    body=json.dumps({k: v for k, v in TOOK.items() if k != "poster"}))
+    r = client.post("/api/cuts/install",
+                    json={"url": "https://github.com/jhd3197/took", "ref": "v1"})
+    assert r.status_code == 200 and r.json()["sha"] == SHA2
+
+
+def test_adding_a_cut_while_github_is_busy_says_to_wait(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, API, status=429)
+    r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
+    assert r.status_code == 502 and "try again" in r.json()["detail"]
+    assert client.get("/api/cuts").json()["cuts"] == []
+
+
 def test_the_list_works_without_stars(client, sonarr_mock):
     sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY]})
     sonarr_mock.add(responses.GET, STARS, status=404)

@@ -12,6 +12,7 @@ from fanscut.virtual.check import check
 from fanscut.virtual.fit import Fit
 from tests.conftest import needs_ffmpeg
 from tests.test_virtual import (
+    HASH,
     X264,
     X265,
     area,
@@ -48,7 +49,7 @@ def timed(path: Path, stream: str) -> list[tuple[int, str]]:
     lines = r.stdout.splitlines()
     num, den = map(int, next(x for x in lines if x.startswith("#tb")).split(":")[1].split("/"))
     rows = [x.split(",") for x in lines if x and x[0] != "#"]
-    return [(round(int(x[2]) * num / den * 1000), x[-1].strip()) for x in rows]
+    return [(round(int(x[2]) * num / den * 1000), x[HASH].strip()) for x in rows]
 
 
 def edit(path: Path, name: bytes, change) -> None:

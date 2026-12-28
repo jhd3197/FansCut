@@ -6,7 +6,8 @@ import { Field, SettingsCard, ToggleSwitch } from '@marcarr/settings-kit';
 import { api } from '../../lib/api.js';
 import { useAct } from '../../lib/hooks.js';
 import { useApi } from '../../lib/store.js';
-import { Loading } from '../../components/ui.jsx';
+import { GetProgram, usePrograms } from '../../components/Tools.jsx';
+import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { EditTag } from '../../components/v2.jsx';
 import { tagName, toggleIn } from './model.js';
 
@@ -35,6 +36,22 @@ export function CachePanel() {
       <span className="msk-hint" style={{ flex: '1 1 260px' }}>{detail}</span>
       <button className="msk-btn msk-sm" type="button" disabled={busy} onClick={() => clear(name)}
         aria-label={`Clear ${label.toLowerCase()}`}>Clear</button>
+    </Field>
+  ));
+}
+
+// The programs FansCut runs: where each one is, or a button that gets it.
+export function ProgramRows() {
+  const { programs, get, busy, error, reload } = usePrograms();
+  if (!programs) return error ? <ErrorBox error={error} onRetry={reload} /> : <Loading what="Looking for them" />;
+  return programs.map((p) => (
+    <Field key={p.id} label={p.name} top>
+      <div className="fcs-program">
+        <span>{p.about}</span>
+        {p.found && <span className={p.restart ? 'state state-look' : 'state state-ready'}>{p.restart ? 'Restart this computer to use it' : p.ours ? 'Ready, downloaded by FansCut' : 'Ready'}</span>}
+        {p.found && p.at && <span className="tool-at">{p.at}</span>}
+        {!p.found && <GetProgram p={p} get={get} busy={busy} />}
+      </div>
     </Field>
   ));
 }

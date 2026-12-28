@@ -9,6 +9,7 @@ import { ErrorBox, Loading } from '../components/ui.jsx';
 import { suggestionTo } from './Discover.jsx';
 import { JoinShelf } from './JoinShelf.jsx';
 import { MyCuts } from './MyCuts.jsx';
+import { NeedsFFmpeg } from './Start.jsx';
 import './Home.css';
 
 // The cut on top of the start page: one this library has every film for, else the first one.
@@ -40,6 +41,7 @@ function StartPage() {
   if (cat.loading) return <div className="page"><Loading /></div>;
   return (
     <div className="bleed start">
+      <NeedsFFmpeg className="start-needs" />
       {cut && <Hero cut={cut} />}
       <div className="start-in">
         <JoinShelf title="Watch a whole series as one movie" first={!cut} />

@@ -94,7 +94,8 @@ def sound_start(path: str) -> str:
 def lossless(rp: plan.RenderPlan) -> None:
     command = rp.sound.command if rp.sound else rp.command
     if "aac" in command:
-        command[command.index("aac")] = "flac"
+        # not FLAC: FFmpeg 9 can't start that with a very short first piece of sound
+        command[command.index("aac")] = "pcm_s16le"
 
 
 def check(tmp_path: Path, segs: list[Segment], kinds: list[str]) -> None:

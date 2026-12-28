@@ -4,7 +4,7 @@ import { test, expect } from './fixtures.js';
 // then Notifications and Backup and About.
 const SECTIONS = [
   ['general', 'General'], ['access', 'Access'], ['marcarr', 'Marcarr'], ['sources', 'Sources'], ['ai', 'AI'],
-  ['tags', 'Tags'], ['output', 'Output'], ['plex-out', 'Add to Plex'], ['render', 'Rendering'], ['cut', 'Cut defaults'],
+  ['tags', 'Tags'], ['programs', 'Programs'], ['output', 'Output'], ['plex-out', 'Add to Plex'], ['render', 'Rendering'], ['cut', 'Cut defaults'],
   ['markers', 'Markers'], ['posters', 'Posters'], ['auto', 'Automation'], ['data', 'Filler data'],
   ['system', 'Caches & network'], ['notify', 'Notifications'], ['backup', 'Backup'],
   ['about', 'About'],

@@ -101,6 +101,19 @@ def get_doctor(core: CoreDep) -> dict[str, Any]:
     return doctor.run(core.cfg, core.scenes.registry.status())
 
 
+@router.get("/api/programs", tags=["system"])
+def get_programs(core: CoreDep) -> dict[str, Any]:
+    """FFmpeg, and what the drive for Plex takes: which are there, and how far a download is."""
+    return {"programs": core.programs.all()}
+
+
+@router.post("/api/programs/{name}", tags=["system"])
+def get_program(core: CoreDep, name: str) -> dict[str, Any]:
+    """Download a missing one from where its makers keep it. Only the very file FansCut knows is
+    used. Windows asks before it installs WinFsp, on the computer that runs FansCut."""
+    return core.programs.get(name)
+
+
 @router.get("/api/settings", tags=["settings"])
 def get_settings(core: CoreDep) -> dict[str, Any]:
     return config.shown(core.cfg)

@@ -3,24 +3,13 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, usePoll } from '../lib/hooks.js';
-import { LET_PLEX_IN, mountCommand, plexStep, wingetCommand } from '../lib/virtual.js';
+import { LET_PLEX_IN, mountCommand, plexStep } from '../lib/virtual.js';
+import { Copy } from '../components/Copy.jsx';
+import { MissingPrograms } from '../components/Tools.jsx';
 import { Seg, enc } from '../components/kit.jsx';
 import { Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { AddAll } from './VirtualAddAll.jsx';
-
-export function Copy({ text, label }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* not allowed on http: the text can be selected */ }
-  };
-  return (
-    <div className="virt-copy">
-      <code>{text}</code>
-      <button type="button" className="btn btn-sm" onClick={copy} aria-label={`Copy ${label}`}>{done ? 'Copied' : 'Copy'}</button>
-    </div>
-  );
-}
 
 // Where the movie stands with Plex; shared by the button on top and the part below.
 export function usePlex(id, v) {
@@ -55,16 +44,8 @@ function Tools({ plex }) {
   }
   return (
     <div className="virt-plex">
-      <span>Plex plays files, so FansCut shows it your joined movies as a drive. That needs {state.missing.length === 1 ? 'a free program' : 'two free programs'} on this computer, installed once:</span>
-      <ul className="virt-steps">
-        {state.missing.map((m) => (
-          <li key={m.id}>
-            <a href={m.url} target="_blank" rel="noreferrer">{m.name}</a>
-            {state.windows && m.winget && <Copy label={`the command that installs ${m.name}`} text={wingetCommand(m.winget)} />}
-          </li>
-        ))}
-      </ul>
-      <div><button type="button" className="btn btn-sm" disabled={busy} onClick={reload}>I installed {state.missing.length === 1 ? 'it' : 'them'}</button></div>
+      <span>Plex plays files, so FansCut shows it your joined movies as a drive. For that, this computer still needs:</span>
+      <MissingPrograms ids={state.missing.map((m) => m.id)} onDone={reload} />
     </div>
   );
 }

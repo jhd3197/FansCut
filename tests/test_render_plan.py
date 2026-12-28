@@ -3,10 +3,12 @@ import re
 from pathlib import Path
 
 import pytest
+from marcarr.common.errors import FFmpegError
 
 from fanscut.config import FFmpegCfg
 from fanscut.models import Segment
 from fanscut.planner import CutOptions, CutPlan
+from fanscut.render import ffmpeg
 from fanscut.render import plan as rp
 
 
@@ -35,7 +37,7 @@ WORK = Path("/work")
 
 
 def build(segs=SEGS, probe=None, **kw):
-    return rp.build_plan(cut_of(segs, **kw.pop("opts", {})), FFmpegCfg(), OUT, WORK,
+    return rp.build_plan(cut_of(segs, **kw.pop("opts", {})), kw.pop("ff", FFmpegCfg()), OUT, WORK,
                          probe or (lambda _f: info()), {"S01E01": "S01E01 Pilot"}, **kw)
 
 
@@ -88,7 +90,43 @@ def test_mismatched_files_fall_back_to_encode(other, word):
     plan = build(probe=lambda f: other if f.endswith("b.mkv") else info())
     assert plan.mode == "encode" and word in plan.reason
     assert plan.command[plan.command.index("-c:v") + 1] == "libx264"
-    assert "-filter_complex_script" in plan.command
+    assert ffmpeg.graph_option(FFmpegCfg()) in plan.command
+
+
+OLD, NEW = "-filter_complex_script", "-/filter_complex"
+
+
+@pytest.mark.parametrize(("says", "option"), [
+    ("ffmpeg version 6.1.1-3ubuntu5\nlibavutil      58. 29.100 / 58. 29.100\n", OLD),
+    ("ffmpeg version 7.1.1\nlibavutil      59. 39.100 / 59. 39.100\n", NEW),
+    ("ffmpeg version 9.1\nlibavutil      61. 19.100 / 61. 19.100\n", NEW),
+    ("ffmpeg version 2026-12-20-git-1a2b3c\nlibavutil      61. 25.100 / 61. 25.100\n", NEW),
+    ("ffmpeg version made at home\n", NEW),
+    (None, NEW),  # it could not say
+])
+def test_the_filters_are_read_with_an_option_that_this_ffmpeg_has(monkeypatch, says, option):
+    """FFmpeg 9 no longer has the old one, FFmpeg 6 doesn't have the new one yet."""
+    asked = []
+
+    def run(cmd, timeout=300):
+        asked.append(cmd)
+        if says is None:
+            raise FFmpegError("busy")
+        return says.encode()
+
+    monkeypatch.setattr(ffmpeg, "run_capture", run)
+    ffmpeg.forget()
+    try:
+        for cfg in (FFmpegCfg(), FFmpegCfg(nvenc=True)):
+            plan = build(mode="encode", ff=cfg)
+            assert plan.command[plan.command.index(option) + 1].endswith("filter.txt")
+        long = build(segs=[Segment("S01E01", "/m/a.mkv", 0, 1000 * n) for n in (1, 2)],
+                     mode="encode", ff=FFmpegCfg(nvenc=True))
+        made = [c for p in [*long.pieces, long.sound] for c in (p.command, p.plain) if c]
+        assert len(made) > 3 and all(option in c for c in made)
+        assert len(asked) == 1 or says is None  # once is enough
+    finally:
+        ffmpeg.forget()
 
 
 def test_encode_filter_script_trims_each_segment_and_concats():
@@ -330,7 +368,7 @@ def test_a_piece_opens_few_files():
     assert plan.sound and plan.sound.command[-1] == str(folder / "sound.mkv")
     assert plan.sound.command[plan.sound.command.index("-c:a") + 1] == "aac"
     assert "[v" not in plan.files["filter.txt"] and "concat=n=5:v=0:a=1[a]" in plan.files["filter.txt"]
-    assert "-filter_complex_script" not in plan.command
+    assert ffmpeg.graph_option(FFmpegCfg()) not in plan.command
     assert [plan.command[plan.command.index(c) + 1] for c in ("-c:v", "-c:a")] == ["copy", "copy"]
     assert plan.command[-1] == plan.output_tmp and plan.to_dict()["pieces"][0][0] == "ffmpeg"
 

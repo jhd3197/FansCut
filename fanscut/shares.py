@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 from marcarr.common.clients import read_capped
 from marcarr.common.errors import AppError, NotFoundError
+from marcarr.common.net import apply_proxy
 
 from .community import lacking
 from .library.service import same_show
@@ -141,12 +142,15 @@ class Shares:
             headers["Content-Type"] = "application/json"
             data = dumps(body).encode()
         try:
-            with (self.core.session or requests).request(
-                    method, f"{self._url}{path}", data=data, headers=headers, stream=True,
-                    timeout=(8, 30), allow_redirects=False) as r:
-                sent = read_capped(r, most)
-                doc = json.loads(sent) if sent else None
-                status = r.status_code
+            # Not core.session: that keeps its connection, which is dead by the time the
+            # places of a long film are read
+            with requests.Session() as session:
+                apply_proxy(session, self.core.cfg.network)
+                with session.request(method, f"{self._url}{path}", data=data, headers=headers,
+                                     stream=True, timeout=(8, 30), allow_redirects=False) as r:
+                    sent = read_capped(r, most)
+                    doc = json.loads(sent) if sent else None
+                    status = r.status_code
         except (requests.RequestException, ValueError) as exc:
             raise AppError(GONE) from exc
         if status == 404:

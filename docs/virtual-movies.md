@@ -286,10 +286,11 @@ the button says **Open in Plex**. Connect Plex in Settings first.
 
 The drive is there because Plex plays files, not web addresses. It takes two free
 programs on Windows, [rclone](https://rclone.org/downloads/) and
-[WinFsp](https://winfsp.dev/rel/), installed once; the page has the commands. On
-Linux and macOS it takes rclone and FUSE. On a Mac, take rclone from its own
-site, since the one from Homebrew can't make drives. FansCut turns the drive on when it
-starts and off when it stops, so the movie plays while FansCut is running.
+[WinFsp](https://winfsp.dev/rel/). The page has a button for each that is missing, and so has
+[Settings, under Programs](configuration.md#programs). On
+Linux and macOS it takes rclone and FUSE. The button gets rclone; FUSE you install yourself. On a
+Mac, don't use the rclone from Homebrew, since that one can't make drives. FansCut turns the
+drive on when it starts and off when it stops, so the movie plays while FansCut is running.
 **Turn the drive off** is on the movie's page.
 
 - The new library has video previews, credits detection and loudness analysis turned
@@ -387,6 +388,8 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/{id}/sharper/look?way=&stage=` | One picture after so many steps; `stage=0` is the film's own. `&film=` counts from 0 and `&t=` is in seconds |
 | `DELETE /api/virtual/{id}/sharper` | Delete the better copies that no virtual movie uses |
 | `POST /api/picture-tools/{id}` | Download one of the tools for a better picture |
+| `GET /api/programs` | FFmpeg, rclone and WinFsp or FUSE: which are there, and how far a download is |
+| `POST /api/programs/{id}` | Get one of them. For WinFsp, Windows asks on the computer that runs FansCut |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
 | `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "stag"}` |
 | `GET /api/virtual/ready` | The ready-made cuts that your library has something for. `of`: what your library calls the films or the show. `copies`: as for the film series, once they were `checked` |

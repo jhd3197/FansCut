@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 from marcarr.common.errors import AppError
 
+from .renew import Renewer
+
 if TYPE_CHECKING:
     from ..core import Core
 
@@ -106,6 +108,7 @@ def open_to_all(folder: Path) -> bool:
 class Drive:
     def __init__(self, core: Core):
         self.core = core
+        self.renewer = Renewer(core)  # what is on it stays playable
         self.listening: tuple[str, int] | None = None  # when it is not what the settings say
         self._lock = threading.RLock()
         self._proc: subprocess.Popen[bytes] | None = None
@@ -241,6 +244,7 @@ class Drive:
 
     def revive(self) -> None:
         """With FansCut: turn it on again if it was on. Never waits, never fails."""
+        self.renewer.start()  # also for a drive that someone else runs, and for links
         saved = self.saved()
         if saved["on"] and saved["at"] and self.core.virtual.folders() and not self.missing():
             threading.Thread(target=self._again, args=(saved["at"],), daemon=True,
@@ -259,6 +263,7 @@ class Drive:
 
     def close(self) -> None:
         """With FansCut: stop it, and start it again next time."""
+        self.renewer.stop()
         self._end()
 
     # -- the program ------------------------------------------------------------------

@@ -15,6 +15,7 @@ import { useUpdates } from '../lib/updates.js';
 import { coverUrl, cutTo, isTeaser, virtualState } from '../lib/virtual.js';
 import { ShareAsk } from './Community.jsx';
 import { JoinShelf } from './JoinShelf.jsx';
+import { NeedsFFmpeg } from './Start.jsx';
 import './MyCuts.css';
 
 const ACTIVE = ['queued', 'running'];
@@ -238,6 +239,7 @@ export function MyCuts() {
           ['Use a template', { to: '/new' }],
         ]} />
       </Top>
+      <NeedsFFmpeg />
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={jobsQ.error} onRetry={jobsQ.reload} />
       <ShareAsk />

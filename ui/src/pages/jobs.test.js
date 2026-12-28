@@ -51,6 +51,9 @@ describe('build phases', () => {
     const { gb } = await import('./CutDetail.jsx');
     expect(gb(30.4e9)).toBe('about 30 GB');
     expect(gb(812e6)).toBe('about 800 MB');
+    expect(gb(970e6)).toBe('about 1 GB');
+    expect([gb(96e6), gb(24.2e6), gb(9.7e6), gb(3.2e6), gb(2e5)])
+      .toEqual(['about 100 MB', 'about 20 MB', 'about 10 MB', 'about 3 MB', 'about 1 MB']);
     expect(gb(0)).toBe('');
   });
 });

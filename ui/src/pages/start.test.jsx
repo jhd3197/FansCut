@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { resetStore } from '../lib/store.js';
+import { Home } from './Home.jsx';
 import { forAll } from './VirtualAddAll.jsx';
 import { VirtualLibrary } from './VirtualLibrary.jsx';
 
@@ -13,6 +14,8 @@ const tides = (over = {}) => ({ id: 'tides', title: 'Tides', about: 'Both films.
   episodes: false, art: [], duration: 9000, missing: [], checked: true, copies: null, joined: null, ...over });
 const ready = { set_up: true, here: true, windows: true, missing: [], ready: true, drive: { on: false, at: '' }, folder: '' };
 const RCLONE = { id: 'rclone', name: 'rclone', url: 'https://rclone.org/downloads/', winget: 'Rclone.Rclone' };
+const program = (id, over = {}) => ({ id, name: id, about: '', home: 'https://example.org', terms: 'Free and open', size: 32e6, auto: true, why: '',
+  asks: false, command: `install ${id}`, found: true, at: null, ours: false, restart: false, job: null, ...over });
 
 let answers; let sent; let box; let root;
 
@@ -20,7 +23,7 @@ beforeEach(() => {
   resetStore();
   sent = [];
   answers = {
-    '/api/settings': { library: {} },
+    '/api/settings': { library: {} }, '/api/programs': { programs: [program('ffmpeg'), program('rclone')] },
     '/api/virtual/ready': { ready: [] }, '/api/virtual/sets': { sets: [], known: 9, job: null }, '/api/virtual/plex': { ...ready, set_up: false, ready: false },
   };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
@@ -41,9 +44,9 @@ afterEach(async () => {
 });
 
 const settle = () => act(async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setTimeout(r, 0); }); });
-async function open() {
+async function open(Page = VirtualLibrary) {
   root = createRoot(box);
-  await act(async () => root.render(<MemoryRouter><VirtualLibrary /></MemoryRouter>));
+  await act(async () => root.render(<MemoryRouter><Page /></MemoryRouter>));
   await settle();
 }
 const button = (text) => [...box.querySelectorAll('button')].find((b) => b.textContent === text);
@@ -145,9 +148,18 @@ it('says what Plex still needs in place of a missing button', async () => {
   resetStore();
   answers['/api/virtual/plex'] = { ...ready, ready: false, missing: [RCLONE] };
   await open();
-  await shows(() => box.textContent.includes('winget install --exact --id Rclone.Rclone'));
-  answers['/api/virtual/plex'] = ready;
-  await press('I installed it');
+  await shows(() => box.textContent.includes('this computer still needs'));
+  answers['/api/programs'] = { programs: [program('rclone', { found: false })] };
+  await act(async () => root.unmount());
+  resetStore();
+  answers['POST /api/programs/rclone'] = () => { // it is there by the time the page looks again
+    answers['/api/programs'] = { programs: [program('rclone')] };
+    answers['/api/virtual/plex'] = ready;
+    return { id: 'j' };
+  };
+  await open();
+  await shows(() => button('Get it, 32 MB'));
+  await press('Get it, 32 MB');
   await shows(() => button('Add to Plex'));
   await act(async () => root.unmount());
   resetStore();
@@ -158,6 +170,20 @@ it('says what Plex still needs in place of a missing button', async () => {
   answers['/api/virtual/plex'] = ready;
   await press('I ran it');
   await shows(() => button('Add to Plex'));
+});
+
+it('asks for FFmpeg on the first page, before anything that needs it', async () => {
+  answers['/api/settings'] = FOLDER;
+  answers['/api/cuts'] = { cuts: [] };
+  answers['/api/catalogue'] = { cuts: [] };
+  answers['/api/programs'] = { programs: [program('ffmpeg', { found: false })] };
+  await open(Home);
+  await shows(() => button('Get it, 32 MB'));
+  expect(box.querySelector('h2').textContent).toBe('FansCut needs FFmpeg');
+  answers['/api/programs'] = { programs: [program('ffmpeg')] };
+  answers['POST /api/programs/ffmpeg'] = { id: 'j' };
+  await press('Get it, 32 MB');
+  await shows(() => !box.textContent.includes('FansCut needs FFmpeg'));
 });
 
 it('says so when there is nothing to join', async () => {

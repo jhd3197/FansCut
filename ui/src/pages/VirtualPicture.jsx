@@ -6,34 +6,24 @@ import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { MOMENTS, copies, fmtBytes, lookUrl, pickedSteps, sharperStep, shortPath, wayQuery, withWay } from '../lib/virtual.js';
+import { Copy } from '../components/Copy.jsx';
 import { Info } from '../components/Info.jsx';
+import { Get, going } from '../components/Tools.jsx';
 import { Seg, enc, hm } from '../components/kit.jsx';
 import { Top } from '../components/Top.jsx';
 import { ConfirmButton, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { Switch } from '../components/v2.jsx';
 import { useApi } from '../lib/store.js';
-import { Copy } from './VirtualPlex.jsx';
 import { HOME, SharperStatus, SharperSwitch, nounOf, useVirtual } from './Virtual.jsx';
 import './Virtual.css';
-
-const going = (tool) => ['queued', 'running'].includes(tool.job?.status);
 
 // A tool that isn't there yet: one button, or the way by hand where FansCut has no button for it.
 // `more`: others are there already.
 function Tool({ tool, folder, get, reload, busy, more }) {
-  const link = <a href={tool.home} target="_blank" rel="noreferrer">{tool.name}</a>;
   return (
     <div className={more ? 'tool step' : 'tool'}>
       <span className="tool-name"><b>{tool.name}</b><span className="muted">{tool.about}</span></span>
-      {going(tool) && <span className="tool-go" role="status"><Progress value={tool.job.progress} /><span className="tiny muted">{tool.job.message || 'Waiting to start'}</span></span>}
-      {!going(tool) && tool.auto && !tool.why && (
-        <span className="row">
-          <button type="button" className={more ? 'btn' : 'btn btn-primary'} disabled={busy} onClick={() => get(tool.id)}>Get it, {fmtBytes(tool.size)}</button>
-          <Info about={tool.name}>FansCut downloads {link} from its makers and keeps it in its own folder. {tool.terms}. You need it only once.</Info>
-        </span>
-      )}
-      {tool.job?.status === 'failed' && <span className="state state-look">{tool.job.message}</span>}
-      {tool.why && <span className="state state-look">{tool.why}</span>}
+      <Get tool={tool} get={get} busy={busy} className={more ? 'btn' : 'btn btn-primary'} />
       {!tool.auto && (
         <ol className="virt-steps">
           <li><a className="btn" href={tool.home} target="_blank" rel="noreferrer">Open its page</a> and take the file for your system, under Assets</li>

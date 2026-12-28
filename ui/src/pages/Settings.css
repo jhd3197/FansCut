@@ -53,6 +53,8 @@ button.fcs-tg:hover { border-color: var(--faint); color: var(--text); }
 .fcs-hears { display: flex; flex-wrap: wrap; gap: 5px; }
 .fcs-hears > span { padding: 2px 8px; border-radius: 5px; background: var(--raised); font-size: 12px; }
 .fcs-line { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.fcs-program { display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; min-width: 0; padding: 4px 0 6px; font-size: 13px; }
+.fcs-program .tool-get { margin-top: 4px; }
 .fcs-made { display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; }
 
 @media (max-width: 760px) {

@@ -53,8 +53,8 @@ def test_an_odd_episode_gets_a_copy_that_fits(client, shows, tmp_path):
     assert v["state"] == "ready" and v["copying"] is None and not v["problems"]
     assert [f["converted"] for f in v["films"]] == [False, True, False, False]
     assert any("copy made to fit" in n["text"] and n["film"] == 1 for n in v["notes"])
-    # 8 seconds at 25 frames a second are 191.8 at the others' rate
-    assert len(frames(play_file(client, v, tmp_path))) == 3 * 192 + 191
+    # 8 seconds at 25 frames a second are 191.8 at the others' rate: FFmpeg 9 rounds that up
+    assert len(frames(play_file(client, v, tmp_path))) - 3 * 192 in (191, 192)
     folder = client.core.virtual.converted.folder
     copy, note = sorted(folder.iterdir(), key=lambda p: p.suffix, reverse=True)
     assert copy.stat().st_size <= fix["size"] and v["extra"] == copy.stat().st_size

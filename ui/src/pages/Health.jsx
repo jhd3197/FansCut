@@ -83,6 +83,7 @@ function System() {
                 {c.off ? <span className="muted">Off</span>
                   : <span className={c.ok ? 'c-ready' : 'c-danger'}>{c.ok ? 'OK' : 'Failed'}</span>}
                 {c.detail && <span className="muted"> {c.detail.replace(/ Copyright.*/, '')}</span>}
+                {c === d.checks.find((x) => !x.ok && /^ff/.test(x.name)) && <> <Link to="/settings?section=programs">Get it in Settings</Link></>}
               </span>
             )]),
           ]} />
