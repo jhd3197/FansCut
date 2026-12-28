@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCanonical, useFrom, usePageTitle } from '../lib/hooks.js';
 import { Empty, ErrorBox, Loading, Notice } from '../components/ui.jsx';
-import { Crumbs, MediaTile, Section, enc, hm, palette } from '../components/kit.jsx';
+import { ArtPoster, Crumbs, MediaTile, Poster, Section, enc, hm } from '../components/kit.jsx';
 import { movieTag, quality } from './LibraryPage.jsx';
 import { SuggestionTile, TimelineTile } from './Discover.jsx';
 import { newCutTo } from './NewCut.jsx';
@@ -95,7 +95,6 @@ export function CollectionPage() {
   if (error && !data) return <div className="page"><Crumbs items={[['Library', '/library'], [id]]} /><ErrorBox error={error} onRetry={reload} /></div>;
   if (loading || !data) return <div className="page"><Loading /></div>;
 
-  const [bg, , acc, fg] = palette(data.name);
   const years = data.films.map((f) => f.year).filter(Boolean);
   const span = years.length ? (Math.min(...years) === Math.max(...years) ? String(years[0]) : `${Math.min(...years)}–${Math.max(...years)}`) : null;
   const extended = data.films.filter((f) => /extended/i.test(f.edition || '')).length;
@@ -116,9 +115,8 @@ export function CollectionPage() {
       <Crumbs items={[['Library', '/library'], [data.name]]} />
 
       <div className="hero" style={{ gap: 28, alignItems: 'flex-end' }}>
-        <div className="pst" style={{ width: 180, flex: 'none', background: bg }}>
-          <span className="ptag" style={{ color: `${acc}cc` }}>Collection</span>
-          <div className="ttl"><span className="ttl-main" style={{ color: fg, fontSize: 30 }}>{data.name}</span></div>
+        <div style={{ width: 180, flex: 'none' }}>
+          <ArtPoster keys={[...data.films, ...shows].map((x) => x.art).filter(Boolean)} layout="split" fallback={<Poster title={data.name} />} />
         </div>
         <div className="hero-body" style={{ flex: '1 1 320px', gap: 10 }}>
           <h1 className="hero-title" style={{ fontSize: 32 }}>{data.name}</h1>

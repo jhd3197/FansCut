@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+**Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
+Codex or another agent on your computer. Choose what you want, such as a teaser, and which film
+(from My cuts, a film's page or one of your cuts), and paste it. The agent looks through the
+film, makes the cut and gives you a link to watch it. It asks before it builds or shares
+anything. When you like the cut, it can put it on GitHub and offer it to the community list.
+FansCut serves what the agent reads at `/agent.md`.
+
+A film can be indexed **without Marcarr** now: FansCut finds its camera cuts, subtitle lines
+and scenes itself. Tags, faces and the cast still need Marcarr.
+
+`GET /api/timelines/{id}/broken-lines` lists the scenes of a cut that start or stop in the middle
+of a line, which Arrange already showed.
+
+Community cuts show their **GitHub stars**, which are the votes for them, and the cuts with
+the most stars come first.
+
+A cut without a poster, whose films have none here either, gets a **drawn poster** made from
+one of the intermission scenes, with the cut's title on it. The scene fits the genre, and a cut
+always keeps the same one. It used to be a few plain shapes.
+
+The page of a show and the page of a film series show the real posters. They had a coloured
+tile with the name on it, even when the posters were there.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each

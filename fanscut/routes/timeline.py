@@ -174,6 +174,14 @@ def set_cut_point(core: CoreDep, tid: str, body: CutPointBody) -> dict[str, Any]
     return core.set_cut_point(tid, body.part, body.segment, body.side, body.t)
 
 
+@router.get("/timelines/{tid}/broken-lines")
+def broken_lines(core: CoreDep, tid: str) -> dict[str, Any]:
+    """The scenes that start or stop in the middle of a line, each with the nearest quiet moment."""
+    from ..timeline.joins import broken_lines as find
+
+    return find(core, tid)
+
+
 @router.get("/timelines/{tid}/estimate")
 def timeline_estimate(core: CoreDep, tid: str, variant: str | None = None) -> dict[str, Any]:
     """About how long a build takes on this machine, and why."""

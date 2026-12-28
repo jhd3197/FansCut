@@ -43,7 +43,7 @@ function SetTile({ s, join, busy, plex }) {
   const go = (toPlex) => join({ title: s.name, movies: use.map((f) => f.key), intermission: s.intermission, copies }, toPlex);
   return (
     <div className="vset">
-      <ArtPoster keys={use.map((f) => f.art)} layout="slices" fallback={<Poster title={s.name} kind="merge" bare />} />
+      <ArtPoster keys={use.map((f) => f.art)} layout="slices" fallback={<Poster title={s.name} />} />
       <div className="cap">
         <b className="cap-title">{s.name}</b>
         <span className="meta">{[missing.length ? `${here.length} of ${s.films.length} films` : `All ${here.length} films`, long && hm(long / 60)].filter(Boolean).join(' · ')}</span>
@@ -78,7 +78,7 @@ function ReadyTile({ r, join, busy, plex }) {
   const from = useFrom();
   return (
     <div className="vset">
-      <ArtPoster keys={r.art} layout={r.art.length > 1 ? 'slices' : 'single'} fallback={<Poster title={r.title} kind="merge" bare />} />
+      <ArtPoster keys={r.art} layout={r.art.length > 1 ? 'slices' : 'single'} fallback={<Poster title={r.title} />} />
       <div className="cap">
         <b className="cap-title">{r.title}</b>
         <span className="meta">{haveOf(r)} · {hm(r.duration / 60)}</span>

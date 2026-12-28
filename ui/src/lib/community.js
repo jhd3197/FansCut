@@ -16,6 +16,9 @@ export function whatOf(c) {
   return `${plural(c.count, c.sources.some((s) => s.episodes) ? 'episode' : 'film')} in one`;
 }
 
+// GitHub stars are the votes for a cut that has a repository of its own.
+export const starsOf = (n) => plural(n, 'star');
+
 export const sharePath = (kind, id) => `${cutTo({ kind, id })}/share`;
 export const communityPath = (id) => `/community/${encodeURIComponent(id)}`;
 

@@ -52,12 +52,13 @@ it('shows the films’ posters for a cut or a playlist without one', async () =>
   expect(one).toHaveLength(1);
   expect(one[0]).toContain('/api/art/poster/plexmovie%3A1');
   expect(list.map((x) => x.split('?')[0])).toEqual(['/api/art/poster/plexmovie%3A1', '/api/art/poster/plexmovie%3A2']);
-  expect(box.querySelector('.mycuts-card svg[viewBox="0 0 200 300"]')).toBeNull();
+  expect(box.querySelector('.mycuts-card .pst-drawn')).toBeNull();
 });
 
 it('draws one when there is nothing to show', async () => {
   cuts = [cut];
   await open();
-  expect(pictures()).toEqual([[]]);
-  expect(box.querySelector('.mycuts-card svg[viewBox="0 0 200 300"]')).not.toBeNull();
+  expect(pictures()[0]).toHaveLength(1);
+  expect(pictures()[0][0]).toContain('/intermissions/posters/');
+  expect(box.querySelector('.mycuts-card .pst-drawn').dataset.title).toBe(cut.title);
 });

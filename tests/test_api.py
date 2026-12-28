@@ -148,6 +148,7 @@ def test_match_brings_filler_labels_and_preset_decides_inclusion(matched):
     assert [eps[f"S01E0{n}"]["include"] for n in range(1, 7)] == [True, False, False, True, False, True]
     view = matched.get(f"{E}/episodes").json()
     assert view["filler_sources"]["-1"]["anifiller"] is True
+    assert view["series"]["art"]  # the show's page shows its poster
 
 
 def test_season_specific_match_counts_within_the_season(client):

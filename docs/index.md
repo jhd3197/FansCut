@@ -36,6 +36,8 @@ Start with a [download](install.md#downloads), with [Docker](docker.md) or
   `/api/webhooks/sonarr?apikey=<key>` and new episodes queue detection and a
   render automatically (off by default). Scheduled tasks and job notifications
   live on the same page. See [Automation](automation.md).
+- **Make a cut with your AI agent**: copy a prompt into Claude Code or Codex and
+  tell it what you want, such as a teaser. See [Make a cut with your AI agent](ask-ai.md).
 - **AI cuts from notes**: paste the cut notes people publish (what they cut and why,
   never the video) and a configured LLM turns them into a cut you review
   before applying. See [AI cuts from notes](ai-cuts.md).

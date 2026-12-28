@@ -3,120 +3,25 @@ import { Children, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { artFallback, artSrcSet, artUrl } from '../lib/api.js';
 import { useFrom } from '../lib/hooks.js';
-
-// Poster palettes: [background, shade, accent, title colour]. Picked by a hash of the title,
-// so a cut always gets the same art. No images: the recipe never ships artwork.
-const PALETTES = [
-  ['#17301F', '#1F4028', '#E2A83A', '#F3E7C9'],
-  ['#191226', '#2A1D3D', '#C9A35A', '#EFE6D8'],
-  ['#1B2A1F', '#24382A', '#D9A441', '#E9E2C8'],
-  ['#06070A', '#14161C', '#F2C14E', '#F2F2F2'],
-  ['#1E1A14', '#2B241A', '#F0C419', '#F4EDE4'],
-  ['#5E1A17', '#7A2420', '#F1E9DC', '#F1E9DC'],
-  ['#102A33', '#163A45', '#6CC5CC', '#E8F4F4'],
-  ['#2A1A10', '#3A2416', '#E8A15A', '#F4E4D2'],
-  ['#14182A', '#1E2440', '#7FA8F0', '#E6ECFA'],
-];
+import { drawnPoster, hash, titleSize } from '../lib/intermissions/posters.js';
 
 // One colour per source film or show in a cut, in order of first use (the v2 film colours).
 export { FILM_COLOURS as SRC_COLOURS } from './v2.jsx';
 
-export function hash(text) {
-  let h = 2166136261;
-  for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return h >>> 0;
-}
-
-export function palette(text) {
-  return PALETTES[hash(text) % PALETTES.length];
-}
-
-// The motif follows the kind of cut: rings for merges, bars for canon cuts, a numbered
-// path for watch orders, stacked frames for supercuts, a figure for character stories.
-function Motif({ kind, c }) {
-  const [, shade, acc] = c;
-  switch (kind) {
-    case 'merge':
-      return (<>
-        <path d="M0 230 Q50 200 100 214 T200 206 V300 H0z" fill={shade} />
-        <circle cx="100" cy="128" r="62" fill={shade} />
-        <circle cx="100" cy="128" r="62" fill="none" stroke={acc} strokeWidth="5" />
-        <circle cx="100" cy="128" r="46" fill="none" stroke={acc} strokeOpacity=".35" strokeWidth="1.5" />
-        <circle cx="100" cy="128" r="6" fill={acc} />
-      </>);
-    case 'canon':
-      return (<>
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <rect key={i} x="30" y={70 + i * 22} width={i % 3 === 1 ? 60 : 140} height="12" rx="3"
-            fill={i % 3 === 1 ? acc : shade} opacity={i % 3 === 1 ? 0.9 : 1} />
-        ))}
-      </>);
-    case 'order':
-      return (<>
-        <path d="M40 90 C90 60 120 140 160 110 S120 200 60 190" fill="none" stroke={acc} strokeOpacity=".5" strokeWidth="2" strokeDasharray="4 6" />
-        {[[40, 90], [160, 110], [60, 190]].map(([x, y], i) => (
-          <g key={i}><circle cx={x} cy={y} r="13" fill={shade} stroke={acc} strokeWidth="2" />
-            <text x={x} y={y + 4} textAnchor="middle" fontSize="12" fontFamily="JetBrains Mono, monospace" fill={acc}>{i + 1}</text></g>
-        ))}
-      </>);
-    case 'character':
-      return (<>
-        <circle cx="100" cy="105" r="34" fill={shade} />
-        <path d="M40 230 Q100 130 160 230z" fill={shade} />
-        <circle cx="100" cy="105" r="34" fill="none" stroke={acc} strokeOpacity=".6" strokeWidth="2" />
-      </>);
-    default: // supercut
-      return (<>
-        {[0, 1, 2].map((i) => (
-          <rect key={i} x={34 + i * 14} y={60 + i * 18} width="104" height="72" rx="4" fill={shade}
-            stroke={acc} strokeOpacity={0.25 + i * 0.25} strokeWidth="2" />
-        ))}
-      </>);
-  }
-}
-
-// Poster title face: condensed Oswald for action, sci-fi and anime; Fraunces
-// (the default serif) for fantasy, period and everything else.
-const CONDENSED = /\b(action|adventure|sci-?fi|science fiction|anime|animation|thriller|war|western)\b/i;
-export function posterFace({ genres = [], tag = '' } = {}) {
-  return [...(genres || []), tag].some((g) => CONDENSED.test(g || '')) ? 'condensed' : 'serif';
-}
-
-// bare: art only, no tag or title on it (tiles put the name underneath).
-export function Poster({ title, sub, tag, kind = 'supercut', src, wide, face, genres, bare }) {
-  const c = palette(title);
-  const f = face || posterFace({ genres, tag });
+// For a cut or a set with no poster and none of its films' either, which is rare: a drawn scene
+// with the title on it. The tile names it underneath, so this one is only a picture.
+export function Poster({ title, genres }) {
+  const { src, light } = drawnPoster(title, genres);
   return (
-    <div className={`pst${wide ? ' pst-wide' : ''}`} style={{ background: c[0] }}>
-      {src ? <img src={src} alt="" /> : (
-        <svg viewBox={wide ? '0 0 320 180' : '0 0 200 300'} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <rect width="320" height="300" fill={c[0]} />
-          {!wide && <Motif kind={kind} c={c} />}
-        </svg>
-      )}
-      {!bare && tag && <span className="ptag" style={{ color: `${c[2]}cc` }}>{tag}</span>}
-      {!bare && (
-        <div className="ttl">
-          <span className={`ttl-main${f === 'condensed' ? ' ttl-condensed' : ''}`} style={{ color: c[3], fontSize: wide ? 20 : undefined }}>{title}</span>
-          {sub && <span className="ttl-sub" style={{ color: c[3] }}>{sub}</span>}
-        </div>
-      )}
+    <div className={`pst pst-drawn${light ? ' is-light' : ''}`} data-title={title} style={{ '--ttl': `${titleSize(title)}cqi` }} aria-hidden="true">
+      <img src={src} alt="" loading="lazy" decoding="async" />
     </div>
   );
 }
 
-// A plain poster for media the user owns: no art, just the facts. bare: an
-// empty frame with the initial, for tiles that name the item underneath.
-export function PlainPoster({ tag, title, bare }) {
-  if (bare) {
-    return <div className="pst pst-plain pst-blank" aria-hidden="true"><span>{(title || '?').trim()[0]}</span></div>;
-  }
-  return (
-    <div className="pst pst-plain">
-      <span className="ptag">{tag}</span>
-      <span className="ttl-main">{title}</span>
-    </div>
-  );
+// Something in the library without art: an empty frame with its initial.
+export function PlainPoster({ title }) {
+  return <div className="pst pst-plain pst-blank" aria-hidden="true"><span>{(title || '?').trim()[0]}</span></div>;
 }
 
 const STATUS = {
@@ -129,10 +34,10 @@ export function statusText(status) {
   return (STATUS[status] || ['muted', status])[1];
 }
 
-export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status, note, onClick, art, layout, cover, badge, picture }) {
+export function CutTile({ to, title, tag, genres, meta, status, note, onClick, art, layout, cover, badge, picture }) {
   const from = useFrom();
   const [cls, label] = STATUS[status] || ['muted', status || ''];
-  const drawn = <Poster title={title} sub={sub} tag={tag} kind={kind} face={face} genres={genres} bare />;
+  const drawn = <Poster title={title} genres={genres} />;
   // Under the art: the name, then one line with a status dot. A note only when
   // something needs a look; the full tag and status are in the tooltip.
   const inner = (
@@ -151,7 +56,7 @@ export function CutTile({ to, title, sub, tag, kind, face, genres, meta, status,
 }
 
 export function MediaTile({ to, tag, short, title, year, meta, note, noteClass = 'muted', art }) {
-  const plain = <PlainPoster tag={tag} title={short || title} bare />;
+  const plain = <PlainPoster title={short || title} />;
   return (
     <Link className="tile" to={to} title={tag}>
       {art ? <ArtPoster keys={[art]} fallback={plain} /> : plain}
@@ -314,10 +219,13 @@ export function ArtPoster({ keys = [], layout = 'single', fallback }) {
   );
 }
 
-// A backdrop with the name over it, for collections (Jellyseerr's genre cards).
+// A backdrop with the name over it, for collections (Jellyseerr's genre cards), tinted with one
+// of these. The same name always gets the same one.
+const GROUNDS = ['#17301F', '#191226', '#1B2A1F', '#06070A', '#1E1A14', '#5E1A17', '#102A33', '#2A1A10', '#14182A'];
+
 export function Backdrop({ k, name, children }) {
   const [failed, setFailed] = useState(false);
-  const [bg] = palette(name);
+  const bg = GROUNDS[hash(name) % GROUNDS.length];
   const a = useArtSrc(k, 'backdrop', 800, () => setFailed(true));
   return (
     <div className="bdrop" style={{ background: bg }}>

@@ -109,6 +109,7 @@ Made something good? FansCut asks if you want to [share it with the community](d
 | A Plex watch order | Turn a collection into a [playlist](docs/discover.md) without rendering another video. |
 | A whole series as one movie | [Join the films](docs/virtual-movies.md) with intermissions. Your player reads the original files, so nothing is rendered or copied. One button adds it to Plex. |
 | Magic night, heist night, Christmas | [Categories](docs/categories.md): FansCut's own film lists, kept as collections in Plex and Jellyfin with a poster. |
+| A teaser, or any idea you have | Ask your own AI agent. FansCut gives you [a prompt to copy](docs/ask-ai.md) into Claude Code or Codex; the agent finds the scenes, makes the cut and shows it to you. |
 | An edit from written notes | With an optional model configured, [turn notes into a draft](docs/ai-cuts.md) and review the proposed ranges. |
 | A cut that follows new episodes | Use the [Sonarr webhook](docs/automation.md) to queue detection and rendering when an episode arrives. |
 

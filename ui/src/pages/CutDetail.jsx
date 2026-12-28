@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
+import { askTo } from '../lib/agent.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { plexStep } from '../lib/virtual.js';
@@ -593,6 +594,7 @@ export function CutDetail() {
             <h2 id="cutp-in">In this build</h2>
             <span className="mono tiny cutp-dim">{segs.length} scene{segs.length === 1 ? '' : 's'} · {nFilms} film{nFilms === 1 ? '' : 's'} · {fmtTime(total)}</span>
             {sharing && segs.length > 0 && <Link className="cutp-find" to={sharePath('timeline', id)}>Share</Link>}
+            {segs.length > 0 && <Link className="cutp-find" to={askTo({ cut: id })} state={crumb.state}>Change it with AI</Link>}
             <Link className="cutp-find" to={`/cuts/${enc(id)}/find`}>Find scenes</Link>
           </div>
           {segs.length > 0
