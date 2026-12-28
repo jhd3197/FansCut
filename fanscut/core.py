@@ -122,9 +122,6 @@ class Core:
         from .timeline.plex import BuiltInPlex
 
         self.built_in_plex = BuiltInPlex(self)
-        from .oneclick import OneClick
-
-        self.one_click = OneClick(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)

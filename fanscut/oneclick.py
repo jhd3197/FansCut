@@ -6,17 +6,15 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from marcarr.common.errors import AppError, NotFoundError
 
 from . import community
 from .art import art_ref
+from .core import Core
 from .render import ffmpeg
 from .timeline import recipe as tl_recipe
-
-if TYPE_CHECKING:
-    from .core import Core
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
