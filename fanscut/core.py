@@ -733,6 +733,7 @@ class Core:
             raise NotFoundError(f"timeline {tid} not found")
         # its sync report and install record go with it (ON DELETE CASCADE)
         self.db.execute("DELETE FROM timelines WHERE id = ?", (tid,))
+        self.built_in_plex.forget(tid)
 
     # -- timeline anchors: export (author) and sync (user) ------------------------
     def export_timeline(self, tid: str, kinds: tuple[str, ...] = ("a", "v"),
@@ -998,6 +999,10 @@ class Core:
 
     def _timeline_name(self, key: str, doc: dict[str, Any]) -> str:
         """What the finished film or show is called."""
+        from .timeline import teaser
+
+        if teaser.goes_under(doc) is not None:
+            return teaser.name(doc["title"])
         series = self._timeline_series_title(key, doc)
         if key.startswith("movie:") and series == doc["title"]:
             return plan.safe_name(series)  # a cut of films, with a name of its own
@@ -1030,6 +1035,7 @@ class Core:
                          quality: plan.Quality = "best", reusing: bool = False) -> dict[str, Any]:
         """What a build would do. `reusing`: also what it can copy from the film that is there."""
         from .timeline import render as tl_render
+        from .timeline import teaser
 
         doc, key, report = self._timeline_ctx(tid)
         files = self._source_files(key, doc)
@@ -1049,6 +1055,7 @@ class Core:
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality,
+                                 stereo=teaser.is_teaser(doc),
                                  hdr_params=self._hdr_params if reusing else None,
                                  old=self._film_there(out) if reusing else None)
             parts.append({"part": pi + 1, "title": part["title"], "mode": rp.mode,
@@ -1077,8 +1084,11 @@ class Core:
     def _timeline_part_path(self, show: str, doc: dict[str, Any], pi: int,
                             part_title: str) -> Path:
         from .timeline import render as tl_render
+        from .timeline import teaser
 
         ext = self.cfg.ffmpeg.container
+        if teaser.goes_under(doc) is not None:  # named so, no media server takes it for a film
+            return self.cfg.output_dir / show / f"{show}-trailer.{ext}"
         if len(doc["parts"]) == 1:  # a single-part edit is a movie to Plex
             return self.cfg.output_dir / show / f"{show}.{ext}"
         return (self.cfg.output_dir / show / "Season 01"
@@ -1111,6 +1121,7 @@ class Core:
         from .render import subs
         from .render.cache import render_hash
         from .timeline import render as tl_render
+        from .timeline import teaser
 
         tid = payload["timeline_id"]
         doc, key, report = self._timeline_ctx(tid)
@@ -1139,12 +1150,15 @@ class Core:
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
         show_dir = self.cfg.output_dir / show
         show_dir.mkdir(parents=True, exist_ok=True)
-        if movie_mode:
+        trailer = teaser.goes_under(doc) is not None
+        if trailer:
+            pass  # an .nfo would make it a film
+        elif movie_mode:
             (show_dir / f"{show}.nfo").write_text(tl_render.nfo_movie(show), encoding="utf-8")
         else:
             (show_dir / "tvshow.nfo").write_text(tl_render.nfo_show(show), encoding="utf-8")
         if payload.get("to_plex"):  # the .nfo is there for Plex to see
-            self.built_in_plex.place(show_dir)
+            self.built_in_plex.ready(doc, key, show_dir)
 
         outputs, cached, sidecars, copied = [], 0, 0, 0.0
         stats: list[dict[str, Any]] = []  # wall time per built part, for estimates
@@ -1167,7 +1181,7 @@ class Core:
                 old = None if payload.get("refresh") else self._film_there(out)
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
-                                     quality=quality, old=old)
+                                     quality=quality, old=old, stereo=teaser.is_teaser(doc))
                 # a fast build never stands in for a best one, nor the other way round
                 h = render_hash(f"timeline:{tid}:{pi + 1}"
                                 + (":fast" if quality == "fast" else ""), cut, rp.mode,
@@ -1187,7 +1201,7 @@ class Core:
                         rp = plan.build_plan(graded, self.cfg.ffmpeg, out, workdir,
                                              self.prober, mode=mode, audio_map=amap,
                                              hdr_params=self._hdr_params, quality=quality,
-                                             old=old)
+                                             old=old, stereo=teaser.is_teaser(doc))
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
                               f" · {self._how(rp)}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)
@@ -1218,10 +1232,11 @@ class Core:
                       or (self._write_poster(show_dir, outputs[0]) if outputs else None))
         ctx.phase(5, 5, "Add to Plex", "rescan and collection" if self.cfg.library.plex.url
                   else "no Plex set up: the files are in the output folder")
-        plex = self._plex_finalize(show, outputs,
-                                   collection=payload.get("collection", True), tid=tid)
-        if payload.get("to_plex") and outputs and not plex["plex_added"]:
-            self.built_in_plex.after(tid, doc["title"], ctx.job_id)
+        plex = self._plex_finalize(show, outputs, tid=tid, collection=not trailer
+                                   and payload.get("collection", True))
+        to_plex = payload.get("to_plex") or (trailer and self.built_in_plex.follows(tid))
+        if to_plex and outputs and not plex["plex_added"]:
+            self.built_in_plex.after(tid, doc, ctx.job_id)
             plex["plex"] = f"“{show}” goes into Plex now"
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
                 "poster": poster, "subtitles": sidecars, "stats": stats,

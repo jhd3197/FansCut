@@ -25,6 +25,13 @@ always keeps the same one. It used to be a few plain shapes.
 The page of a show and the page of a film series show the real posters. They had a coloured
 tile with the name on it, even when the posters were there.
 
+**Teasers go under their film.** Add to Plex puts a teaser or trailer you built under its film
+or show, as the film's trailer, and no longer in the library as a film of its own. For that
+FansCut puts a copy in the film's folder, in `Trailers`; it never writes over a file of yours,
+and the copy goes away with the cut. Teasers always have stereo sound in AAC now, which
+browsers and chat apps can play. Where FansCut reads your films from a folder, it no longer
+takes a trailer in there for the film.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each

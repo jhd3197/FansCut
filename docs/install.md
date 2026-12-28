@@ -59,7 +59,7 @@ to pin to. See [Docker](docker.md) for the full tag list.
 
 The container runs as uid 1000, so `config`, `data` and `output` need to be
 writable by it. For other ids, set `user:` or PUID/PGID. The library is
-mounted read-only. FansCut never writes next to your originals; cuts go to the
+mounted read-only. FansCut never changes your originals; cuts go to the
 output folder. For an NVIDIA GPU (NVENC), add the override:
 
 ```bash

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, useLoad, usePoll } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
-import { plexStep } from '../lib/virtual.js';
+import { plexStep, underHow } from '../lib/virtual.js';
 import { Crumbs, enc, hm, SRC_COLOURS } from '../components/kit.jsx';
 import { about, gb } from './CutDetail.jsx';
 import { Dialog, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
@@ -326,6 +326,7 @@ export function Build() {
   const plex = Boolean(settings.data?.library?.plex?.url);
   const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
   const atStep = plexStep(atPlex.data);
+  const under = atPlex.data?.under || ''; // the film a teaser goes under
   const inPlex = lastRender?.result?.plex_added || atStep === 'added';
   const plexCollection = (settings.data?.render?.plex_collection ?? 'FansCut').trim();
   const colour = {};
@@ -466,10 +467,11 @@ export function Build() {
           {film && (
             <label className="check">
               <input type="checkbox" checked={toPlex} onChange={(e) => setToPlex(e.target.checked)} />
-              Add it to Plex when it’s done
+              {under ? `Show it under ${under} in Plex when it’s done` : 'Add it to Plex when it’s done'}
             </label>
           )}
-          {plex && plexCollection && (
+          {under && toPlex && <span className="tiny muted">{underHow(under)}</span>}
+          {plex && plexCollection && !under && (
             <label className="check">
               <input type="checkbox" checked={collection} onChange={(e) => setCollection(e.target.checked)} />
               Add it to the “{plexCollection}” collection in Plex
