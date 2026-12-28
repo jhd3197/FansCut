@@ -249,8 +249,9 @@ def test_a_silent_moment_is_not_out_of_step(releases, tmp_path, late):
              for t in (15.0, 30.5, 61.0, 85.0, 100.0)}
     got = _settled(str(copy), marks)
     assert not any(b["outlier"] or b["low_confidence"] for b in got.values())
-    moved = {round(b["corrected"] - t, 3) for t, b in got.items()}
-    assert len(moved) == 1 and moved.pop() == pytest.approx(late / 1000, abs=0.2)
+    moved = [round(b["corrected"] - t, 3) for t, b in got.items()]
+    assert moved == [moved[0]] * len(marks)
+    assert moved[0] == pytest.approx(late / 1000, abs=0.2)
 
 
 def test_a_scene_that_really_moved_stays_in_doubt(releases):
