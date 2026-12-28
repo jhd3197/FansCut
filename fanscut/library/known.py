@@ -7,6 +7,7 @@ needs forced subtitles in the viewer's language. Only metadata: no media.
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any
 
@@ -72,16 +73,22 @@ def norm(title: str) -> str:
     return " ".join("".join(c for c in t if c.isalnum() or c.isspace()).split())
 
 
+@functools.lru_cache(maxsize=1)
+def _movies() -> tuple[dict[int, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """The known films by TMDB id and by comparable title. Lists of films ask once per film
+    in the library, so the titles are only made comparable once."""
+    names: dict[str, list[dict[str, Any]]] = {}
+    for k in KNOWN_MOVIES:
+        for n in {norm(x) for x in (k["title"], *k.get("aka", []))}:
+            names.setdefault(n, []).append(k)
+    return {k["tmdb"]: k for k in KNOWN_MOVIES}, names
+
+
 def movie(tmdb: int | None, title: str = "", year: int | None = None) -> dict[str, Any] | None:
-    for k in KNOWN_MOVIES:
-        if tmdb and k["tmdb"] == tmdb:
-            return k
-    n = norm(title)
-    for k in KNOWN_MOVIES:
-        names = [k["title"], *k.get("aka", [])]
-        if n and n in {norm(x) for x in names} and (not year or year == k["year"]):
-            return k
-    return None
+    ids, names = _movies()
+    if tmdb and tmdb in ids:
+        return ids[tmdb]
+    return next((k for k in names.get(norm(title), []) if not year or year == k["year"]), None)
 
 
 def called(source: dict[str, Any], said: str) -> str:

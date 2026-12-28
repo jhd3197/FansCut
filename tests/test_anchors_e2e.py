@@ -92,10 +92,46 @@ def _corrected(release, t, anchor):
     return r
 
 
+@pytest.mark.parametrize("name", ["base", "letterbox"])
+def test_the_pictures_are_read_once_an_edge(releases, monkeypatch, name):
+    path = str(releases[name])
+    asked = []
+    look = anchors._look
+    monkeypatch.setattr(anchors, "_look", lambda *a: asked.append(a[3]) or look(*a))
+    monkeypatch.setattr(anchors, "_bars", {})
+    for t in CUTS:
+        bars = ffmpeg.detect_crop(FF, path, t - anchors.WINDOW, 2 * anchors.WINDOW)
+        frames = ffmpeg.decode_video(FF, path, t - anchors.WINDOW, 2 * anchors.WINDOW,
+                                     anchors.VIDEO_FPS, bars)
+        assert anchors.make_anchors(FF, path, t, FP, ("v",)) == {
+            "v": anchors.encode_hashes(anchors.video_hashes(frames))}
+    assert len(asked) == len(CUTS) + 1  # the black bars are only news the first time
+
+
+def test_a_card_that_cannot_read_the_file(releases, author_anchors, monkeypatch):
+    monkeypatch.setattr(ffmpeg, "card_works", lambda *a: True)
+    monkeypatch.setattr(anchors, "ON_CARD", ["-hwaccel", "none-of-that"])
+    made = anchors.make_anchors(FFmpegCfg(nvenc=True), str(releases["base"]), 61.2, FP)
+    assert made == author_anchors[61.2]
+
+
+def test_a_scene_is_looked_for_near_its_time_first(releases, author_anchors, monkeypatch):
+    read = []
+    decode = ffmpeg.decode_audio
+    monkeypatch.setattr(ffmpeg, "decode_audio", lambda *a: read.append(a[3]) or decode(*a))
+    near, far = 2 * (anchors.NEAR + anchors.WINDOW), 2 * (anchors.SEARCH + anchors.WINDOW)
+    a = author_anchors[61.2]
+    assert abs(_corrected(releases["base"], 59.0, a)["offset"] - 2.2) <= 0.05
+    assert read == [near]
+    read.clear()
+    assert abs(_corrected(releases["base"], 81.2, a)["offset"] + 20) <= 0.11
+    assert read == [near, far]
+
+
 def test_same_release_is_exact(releases, author_anchors):
     for t, a in author_anchors.items():
         r = _corrected(releases["base"], t, a)
-        assert abs(r["time"] - t) <= 0.1 and r["method"] == "audio"
+        assert abs(r["time"] - t) <= 0.05 and r["method"] == "audio"
 
 
 def test_bumper_shift_corrects(releases, author_anchors):

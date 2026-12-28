@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
-from marcarr.common.errors import NotFoundError
+from marcarr.common.errors import AppError, NotFoundError
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -176,7 +176,15 @@ def drive(core: CoreDep, request: Request, path: str) -> Response:
         return _listing([f"{known}.mkv", *(n for n in ("poster.jpg", "fanart.jpg")
                                            if core.virtual.drive_file(known, n))])
     if name == f"{folder}.mkv":
-        layout, etag, modified = core.virtual.open(folder)
+        try:
+            layout, etag, modified = core.virtual.open(folder)
+        except NotFoundError:
+            raise
+        except AppError as exc:
+            if core.in_plex.drive.renewer.asked(folder):
+                raise AppError("The file of a film in it has changed. FansCut is preparing it "
+                               "again; try again in a few minutes") from exc
+            raise
         return _send(request, layout.size, layout.read, "video/x-matroska",
                      {"ETag": etag, "Last-Modified": modified})
     picture = core.virtual.drive_file(folder, name)

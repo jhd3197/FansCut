@@ -43,6 +43,29 @@ A fast 1080p build of an HDR film is no longer marked as HDR inside, which could
 show it wrong. With ffmpeg 8 it also keeps the detail in the brightest places of films that
 go above 1,000 nits, as it already did with ffmpeg 7.
 
+In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
+1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
+
+Sharing a long film no longer fails at the end with "The community can't be reached right now".
+Reading the places where it is cut can take many minutes, and FansCut then sent it over a
+connection that had been closed in the meantime.
+
+**Someone else's cut fits your films much sooner.** FansCut looks for every scene again in your
+own files. It now looks near the scene's time first, and reads three minutes around it only
+when it isn't there. A cut with 166 scenes from three 4K films took 3 minutes, where it took 20
+to 30. The scenes are also found at the right moment now, not a tenth of a second later: that
+was put right afterwards for most copies, but not for one that runs faster or has parts cut out.
+
+Sharing or exporting a cut takes about two thirds of the time, because FansCut reads the
+picture at each place once, where it did so twice. With the NVIDIA card turned on for building,
+it takes about a fifth.
+
+**A virtual movie keeps playing when one of its films is replaced.** When Radarr swaps a film
+for a better file, FansCut now prepares the movie again by itself, as it did for shows. It looks
+every ten minutes, so it is usually done before anyone presses play, and Plex gets the new
+version. A film whose start or end you picked by hand, and whose new file has another length, is
+left for you: it would be cut in the wrong place.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each

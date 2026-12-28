@@ -235,6 +235,17 @@ def test_the_job_that_is_running_is_shown_not_one_that_waits(client, monkeypatch
 
 
 # -- replaced files -----------------------------------------------------------------------
+def test_a_replaced_episode_is_noticed_before_anyone_plays_it(client, shows):
+    v = save(client, make(client), S01E02=(3.3, 6.0))
+    path_of(shows, 1, 2).unlink()
+    film(path_of(shows, 1, 2, " v2"), tone=900)
+    client.core.library.refresh()  # as every few minutes
+    assert client.core.in_plex.drive.renewer.look() == [v["id"]]
+    now = view(client, v)
+    assert now["state"] == "ready" and now["films"][1]["start"] == 3.3
+    assert client.head(f"/api/virtual/drive/{v['file']}").status_code == 200
+
+
 def test_a_replaced_episode_is_prepared_again_by_itself(client, shows, monkeypatch):
     v = save(client, make(client), S01E02=(3.3, 6.0))
     url = f"/api/virtual/drive/{v['file']}"
