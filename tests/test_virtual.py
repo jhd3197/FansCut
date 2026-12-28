@@ -17,6 +17,7 @@ from tests.conftest import needs_ffmpeg
 CFG = FFmpegCfg()
 X264 = ["-c:v", "libx264", "-preset", "ultrafast"]
 X265 = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error"]
+HASH = 5  # its place in a line of framemd5; FFmpeg 9 can write more after it
 
 
 def film(path: Path, *, seconds: float = 8, tone: int = 440, video=(*X264, "-bf", "2"),
@@ -64,15 +65,17 @@ def frames(path: Path, stream="0:v", *before: str) -> list[str]:
                        ["ffmpeg", "-nostdin", "-v", "warning", *before, "-i", str(path),
                         "-map", stream, "-f", "framemd5", "-"],
                        capture_output=True, text=True, check=True)
-    assert not [x for x in r.stderr.splitlines() if x.strip()], r.stderr
-    return [x.split(",")[-1].strip() for x in r.stdout.splitlines() if x and x[0] != "#"]
+    # FFmpeg 9 says that it leaves out a tag, which is about its own output
+    assert not [x for x in r.stderr.splitlines()
+                if x.strip() and "Discarding stream metadata" not in x], r.stderr
+    return [x.split(",")[HASH].strip() for x in r.stdout.splitlines() if x and x[0] != "#"]
 
 
 def packets(path: Path, stream: str) -> list[str]:
     r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", stream,
                         "-c", "copy", "-f", "framemd5", "-"],
                        capture_output=True, text=True, check=True)
-    return [x.split(",")[-1].strip() for x in r.stdout.splitlines() if x and x[0] != "#"]
+    return [x.split(",")[HASH].strip() for x in r.stdout.splitlines() if x and x[0] != "#"]
 
 
 def area(f: Film):
@@ -405,7 +408,7 @@ def cropped(path: Path, to: str) -> list[str]:
         ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-vf", f"crop={to}",
          "-fps_mode", "passthrough", "-f", "framemd5", "-"], capture_output=True, text=True,
         check=True).stdout
-    return [x.split(",")[-1].strip() for x in r.splitlines() if x[0] != "#"]
+    return [x.split(",")[HASH].strip() for x in r.splitlines() if x[0] != "#"]
 
 
 @needs_ffmpeg

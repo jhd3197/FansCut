@@ -5,11 +5,27 @@ import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct } from '../lib/hooks.js';
 import { foundApps } from '../lib/labels.js';
+import { GetProgram, usePrograms } from '../components/Tools.jsx';
 import { Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { notMade } from '../lib/virtual.js';
 
 const ReadyShelf = lazy(() => import('./VirtualLibrary.jsx').then((m) => ({ default: m.ReadyShelf })));
+
+// FansCut can't read a film without it. The ready-made downloads have it inside, so this is for
+// one that runs from its source.
+export function NeedsFFmpeg() {
+  const { programs, get, busy } = usePrograms();
+  const p = programs?.find((x) => x.id === 'ffmpeg' && !x.found);
+  if (!p) return null;
+  return (
+    <section className="box disc-start" aria-labelledby="disc-ffmpeg">
+      <h2 id="disc-ffmpeg">FansCut needs FFmpeg</h2>
+      <p>This free program reads and makes every video. It isn’t on this computer yet.</p>
+      <GetProgram p={p} get={get} busy={busy} className="btn btn-primary" />
+    </section>
+  );
+}
 
 export function Connect({ onDone }) {
   const { act, msg, busy, clear } = useAct({ inline: true });

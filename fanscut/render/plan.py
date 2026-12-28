@@ -26,7 +26,7 @@ from typing import Any, Literal
 from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
-from . import effects, reuse
+from . import effects, ffmpeg, reuse
 from .effects import (
     RATE,
     STEREO,
@@ -543,7 +543,8 @@ def build_plan(
         encoder = (["ac3", "-b:a", SURROUND_BITRATE] if surround
                    else ["aac", "-b:a", ff.audio_bitrate])
         sound_args = [*(["-map", "[a]"] if audio else []), "-c:a", *encoder]
-        script = ["-filter_complex_script", str(workdir / "filter.txt")]
+        graph_from = ffmpeg.graph_option(ff)
+        script = [graph_from, str(workdir / "filter.txt")]
         groups = whole.groups()
         spans: list[tuple[tuple[int, int], reuse.Old | None]] = [
             (s, None) for s in split(segs, groups, pixels, PIECE_SECONDS)]
@@ -590,11 +591,11 @@ def build_plan(
                 files[name] = "\n".join(apart.picture(a, b)) + "\n"
                 ends_with = ["-map", "[v]", *picture_args, *clock, str(path)]
                 piece = Piece([*base, *_input_args(opened, ff.nvenc, on_card.card),
-                               "-filter_complex_script", str(workdir / name), *ends_with],
+                               graph_from, str(workdir / name), *ends_with],
                               seconds, str(path), frames=frames)
                 if ff.nvenc:
                     files[f"plain{i}.txt"] = "\n".join(apart_plain.picture(a, b)) + "\n"
-                    piece.plain = [*base, *_input_args(opened), "-filter_complex_script",
+                    piece.plain = [*base, *_input_args(opened), graph_from,
                                    str(workdir / f"plain{i}.txt"), *ends_with]
                 if old and there:
                     files[f"copy{i}.txt"] = reuse.copy_list(old, there, _concat_quote)

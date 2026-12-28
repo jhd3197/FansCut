@@ -315,7 +315,5 @@ export function withWay(steps, ways, step, id) {
   return now.filter(Boolean);
 }
 
-export const wingetCommand = (id) => `winget install --exact --id ${id}`;
-
 // Linux: lets other users, such as Plex's own, open a drive that this user turned on.
 export const LET_PLEX_IN = 'echo user_allow_other | sudo tee -a /etc/fuse.conf';

@@ -9,6 +9,17 @@ film, makes the cut and gives you a link to watch it. It asks before it builds o
 anything. When you like the cut, it can put it on GitHub and offer it to the community list.
 FansCut serves what the agent reads at `/agent.md`.
 
+**Get the programs FansCut uses with a button.** Settings has a new section, Programs. It shows
+whether FFmpeg, rclone and WinFsp are there, and gets one that is missing. Add to Plex has the
+same buttons in place of commands to copy. Windows installs WinFsp, so it asks for your
+permission. On macOS and Linux the button gets rclone, and FFmpeg has its command. One you
+installed yourself always comes first.
+
+**Cuts build with FFmpeg 9.** It dropped an option that FansCut used, so building a cut stopped
+with "Unrecognized option 'filter_complex_script'". That was also so in the downloads for Windows
+and Linux since at least 0.1.7, which have such an FFmpeg inside. FansCut now uses the option
+that your FFmpeg has.
+
 A film can be indexed **without Marcarr** now: FansCut finds its camera cuts, subtitle lines
 and scenes itself. Tags, faces and the cast still need Marcarr.
 

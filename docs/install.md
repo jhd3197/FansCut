@@ -71,7 +71,8 @@ getting cuts into Plex, reverse proxies, upgrades and backups.
 
 ## From source
 
-Use Python 3.11+, FFmpeg and FFprobe on your `PATH`. For the UI and tests,
+Use Python 3.11+, FFmpeg and FFprobe on your `PATH`. Without FFmpeg, FansCut
+starts and offers to get it on Windows, or says the command. For the UI and tests,
 use Node.js 22.22.2+ on the 22.x line or 24.15.0+ on the 24.x line.
 
 ```bash
