@@ -40,9 +40,13 @@ class OneClick:
             doc = tl_recipe.validate(self.core._fill_movie_durations(raw))
             self._read[repo.slug] = (time.time(), doc)
         row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ?", (repo.slug,))
-        seen = self._view(doc, "")
+        try:
+            key = self.core._timeline_key(doc)  # episodes are only found by their show's key
+        except AppError:
+            key = ""  # nothing of it is here
+        seen = self._view(doc, key)
         poster = str(doc.get("poster") or "")
-        return {**seen, **self._how_long(doc, "", seen["runtime"]), "repo": repo.url,
+        return {**seen, **self._how_long(doc, key, seen["runtime"]), "repo": repo.url,
                 "installed": row["timeline_id"] if row else None, "updated": "",
                 "poster": poster if poster.startswith("https://") else ""}
 

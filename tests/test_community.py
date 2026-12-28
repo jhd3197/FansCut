@@ -147,6 +147,25 @@ def test_a_look_says_what_it_takes_and_adds_nothing(client, sonarr_mock):
     assert client.get("/api/cuts").json()["cuts"] == []
 
 
+def test_a_look_finds_the_episodes_of_a_show(client, sonarr_mock):
+    """Episodes are found by their show, and a cut that isn't added yet has to look it up."""
+    def look(repo, series):
+        doc = {**TOOK, "id": f"jhd3197/{repo}", "series": {"title": series}, "sources": {
+            "S01E01": {"duration": 1440.0}, "S01E02": {"duration": 1440.0}},
+            "parts": [{"title": "One", "segments": [
+                {"src": "S01E01", "start": 0.0, "end": 60.0},
+                {"src": "S01E02", "start": 60.0, "end": 90.0}]}]}
+        sonarr_mock.add(responses.GET, f"https://raw.githubusercontent.com/jhd3197/{repo}/HEAD/"
+                        "fanscut.json", body=json.dumps(doc))
+        r = client.get("/api/cuts/look", params={"url": f"https://github.com/jhd3197/{repo}"})
+        assert r.status_code == 200, r.text
+        return [(f["src"], f["have"]) for f in r.json()["films"]]
+
+    assert look("lights", "Harbor Lights") == [("S01E01", True), ("S01E02", True)]
+    # a show that isn't here is missing, and the page still opens
+    assert look("other", "Another Show") == [("S01E01", False), ("S01E02", False)]
+
+
 def test_one_button_adds_it_and_makes_it_once(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()  # the jobs stay queued, to be looked at
