@@ -49,7 +49,7 @@ export function ShareAsk({ only, now }) {
 
 export function CommunityArt({ c }) {
   const [failed, setFailed] = useState(false);
-  const drawn = <Poster title={c.name} kind={c.made === 'joined' ? 'merge' : 'supercut'} bare />;
+  const drawn = <Poster title={c.name} />;
   if (c.poster && !failed) return <span className="pst"><img src={c.poster} alt="" loading="lazy" onError={() => setFailed(true)} /></span>;
   return <ArtPoster keys={c.art} layout={c.art.length > 1 ? 'slices' : 'single'} fallback={drawn} />;
 }

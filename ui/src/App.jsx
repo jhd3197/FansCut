@@ -18,6 +18,7 @@ import { CutDetail, CutPosterRedirect } from './pages/CutDetail.jsx';
 import { CutScenes } from './pages/CutScenes.jsx';
 import { LibraryTag, LibraryTags } from './pages/LibraryTags.jsx';
 import { SuggestionPage } from './pages/Suggestion.jsx';
+import { AskAI } from './pages/AskAI.jsx';
 import { NewCutPage } from './pages/NewCut.jsx';
 import { MatchPage } from './pages/Match.jsx';
 import { MyCuts } from './pages/MyCuts.jsx';
@@ -241,6 +242,7 @@ export function App() {
           <Route path="/categories/:id" element={<CategoryPage />} />
           <Route path="/categories/:id/cover" element={<CategoryPoster />} />
           <Route path="/new" element={<NewCutPage />} />
+          <Route path="/ask-ai" element={<AskAI />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/health" element={<Health />} />
           <Route path="/settings" element={<Settings />} />

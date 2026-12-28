@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from marcarr.client import APIError, MarcarrClient
 from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
 from marcarr.common.errors import AppError, ClientError
@@ -27,6 +27,13 @@ TEST_TIMEOUT = 8.0
 
 log = logging.getLogger("fanscut.routes.system")
 router = APIRouter()
+
+
+@router.get("/agent.md", tags=["system"], response_class=PlainTextResponse)
+def agent_guide(request: Request) -> str:
+    """How an AI agent makes a cut with this FansCut, with this FansCut's own address in it."""
+    guide = (Path(__file__).parent.parent / "agent.md").read_text(encoding="utf-8")
+    return guide.replace("http://127.0.0.1:6464", str(request.base_url).rstrip("/"))
 
 
 @router.get("/healthz", tags=["system"])

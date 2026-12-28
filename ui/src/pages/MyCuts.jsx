@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
-import { useAct, usePoll } from '../lib/hooks.js';
+import { askTo } from '../lib/agent.js';
+import { useAct, useFrom, usePoll } from '../lib/hooks.js';
 import { ArtPoster, enc, hm, Poster } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
@@ -45,10 +46,9 @@ function CutCover({ cut }) {
   if (cut.kind === 'virtual') {
     return <img className="mycuts-poster" src={coverUrl(cut)} alt="" loading="lazy" />;
   }
-  const [kind, layout] = cut.kind === 'playlist' ? ['order', 'stack'] : ['supercut', 'split'];
   return (
     <span className="mycuts-poster">
-      <ArtPoster keys={cut.art} layout={layout} fallback={<Poster title={cut.title} kind={kind} bare />} />
+      <ArtPoster keys={cut.art} layout={cut.kind === 'playlist' ? 'stack' : 'split'} fallback={<Poster title={cut.title} />} />
     </span>
   );
 }
@@ -121,6 +121,7 @@ function NewCutDialog({ onClose }) {
 }
 
 export function MyCuts() {
+  const from = useFrom();
   const cutsQ = useApi('/cuts');
   const jobsQ = useApi('/jobs');
   const settingsQ = useApi('/settings', { quiet: true });
@@ -261,6 +262,11 @@ export function MyCuts() {
       <section aria-labelledby="mycuts-start">
         <h2 id="mycuts-start">Start a cut</h2>
         <div className="mycuts-ways">
+          <Link to={askTo()} state={from} className="mycuts-way is-ai">
+            <span className="lab">With your AI agent</span>
+            <span className="hd mycuts-way-name">Ask Claude Code or Codex</span>
+            <span className="mono mycuts-way-note">Copy a prompt</span>
+          </Link>
           <button type="button" className="mycuts-way is-ai" onClick={() => setStarting(true)}>
             <span className="lab">With AI</span>
             <span className="hd mycuts-way-name">Ask for scenes</span>

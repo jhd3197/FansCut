@@ -63,6 +63,9 @@ too: there you choose one for a virtual movie and no script is needed. After
 adding or changing a scene, add it to `fanscut/virtual/intermissions.json` and
 make its small picture again with `node scripts/intermissions/render.mjs --thumbs`.
 
+Some scenes are also the poster of a cut that has none. `--posters` makes those again;
+`ui/src/lib/intermissions/posters.js` says which genre gets which scene.
+
 Append a renderer name as a URL fragment, such as `index.html#spellbound`,
 to open the gallery on that design. The movie title is editable in every style.
 

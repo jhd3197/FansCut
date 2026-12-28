@@ -2,6 +2,7 @@
 // what's missing, and the button that installs it. Same layout as a cut's page.
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
+import { starsOf } from '../lib/community.js';
 import { useAct, useCanonical, useCrumbRoot, useFrom, usePageTitle } from '../lib/hooks.js';
 import { Crumbs, KV, Section, enc } from '../components/kit.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
@@ -184,6 +185,7 @@ export function SuggestionPage() {
             )}
             {(s.url || s.repo) && <a className="btn" href={s.url || `https://github.com/${s.repo}`} target="_blank" rel="noreferrer">View on GitHub</a>}
           </div>
+          {community && s.repo && <span className="tiny muted">{s.stars > 0 && `${starsOf(s.stars)} on GitHub. `}A star there is a vote for this cut.</span>}
           {s.status === 'missing' && !unknown && <span className="tiny muted">Add the missing pieces to your library, then rescan it.</span>}
         </div>
       </div>

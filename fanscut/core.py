@@ -145,6 +145,7 @@ class Core:
         from .scenes.service import SceneService
 
         self.scenes = SceneService(self)
+        handlers["scene_index"] = self.scenes.own.run
         from .posters import Posters
 
         self.posters = Posters(self)
@@ -442,8 +443,8 @@ class Core:
                 "override": overrides.get(e.id), "include": keep, "include_reason": why,
                 "trims": trims.get(e.id, {}), "segments": segments.get(e.id),
             })
-        return {"series": asdict(series), "settings": settings, "filler_sources": sources,
-                "matches": self.matches(key), "episodes": rows}
+        return {"series": {**asdict(series), "art": art_ref(series)}, "settings": settings,
+                "filler_sources": sources, "matches": self.matches(key), "episodes": rows}
 
     def _plan_episodes(self, episodes: list[Episode], labels: dict[str, labelling.LabelResult],
                        overrides: dict[str, dict[str, Any]],
@@ -1851,6 +1852,28 @@ class Core:
         self._index_cache = (now, entries)
         return list(entries)
 
+    def _stars(self) -> dict[str, int]:
+        """GitHub stars of the listed cuts, which are their votes. Empty when nobody can say."""
+        from . import community
+
+        url = community.stars_url(self.cfg.community.index_url)
+        if self.cfg.community.offline or not url:
+            return {}
+        cached = getattr(self, "_stars_cache", None)
+        now = _dt.datetime.now().timestamp()
+        if cached and now - cached[0] < 600:
+            return dict(cached[1])
+        try:
+            r = (self.session or requests).get(url, timeout=10, headers={"User-Agent": "FansCut"})
+            r.raise_for_status()
+            if len(r.content) > community.MAX_INDEX:
+                raise community.CommunityError("stars.json too large")
+            stars = community.validate_stars(r.json())
+        except (requests.RequestException, ValueError, community.CommunityError):
+            stars = cached[1] if cached else {}
+        self._stars_cache = (now, stars)
+        return dict(stars)
+
     def catalogue(self) -> dict[str, Any]:
         """Every cut in the community index, rated against this library."""
         from . import community, suggest
@@ -1867,6 +1890,7 @@ class Core:
         installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
             "SELECT repo, timeline_id FROM installs")}
         out = []
+        stars = self._stars()
         for e in self._index():
             sources, art = self._sources_here(e["sources"], films, shows)
             status, missing = community.availability(e, set(films), set(shows))
@@ -1879,6 +1903,7 @@ class Core:
                         "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
                         "source": e["slug"], "poster": e["poster"], "art": art,
                         "installed": installed.get(e["slug"]),
+                        "stars": stars.get(e["slug"].lower(), 0),
                         "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
                         "tmdb_ids": [x["tmdb"] for x in e["sources"] if x.get("tmdb")],
@@ -1890,6 +1915,7 @@ class Core:
                         "tvdb_ids": [x["tvdb"] for x in e["sources"] if x.get("tvdb")],
                         "detail": {"sources": len(e["sources"]), "variants": e["variants"],
                                    "repo": e["repo"], "slug": e["slug"], "kind": e["kind"]}})
+        out.sort(key=lambda c: -c["stars"])  # the most voted first, else as listed
         return {"index": self.cfg.community.index_url, "cuts": out}
 
     def _sources_here(self, sources: list[dict[str, Any]], films: dict[int, list[Movie]],

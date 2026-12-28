@@ -13,7 +13,8 @@ import { personTo } from '../components/ScenePlayer.jsx';
 import { isCutTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
 import { Label } from '../components/v2.jsx';
 import { useApi } from '../lib/store.js';
-import { useAct, useLoad, usePageTitle, usePoll } from '../lib/hooks.js';
+import { askTo } from '../lib/agent.js';
+import { useAct, useFrom, useLoad, usePageTitle, usePoll } from '../lib/hooks.js';
 import { api, openInPlex } from '../lib/api.js';
 import { createTrailer } from './Trailer.jsx';
 import './Film.css';
@@ -123,7 +124,7 @@ function FilmHead({ m, badge, buttons, full }) {
       <Crumbs items={[['Library', '/library'], ['Movies', '/library#movies-h'], [m.title]]} />
       <div className="film-hero">
         <div className="film-poster-art" title={movieTag(m)}>
-          <ArtPoster keys={m.art ? [m.art] : []} fallback={<PlainPoster title={m.title} bare />} />
+          <ArtPoster keys={m.art ? [m.art] : []} fallback={<PlainPoster title={m.title} />} />
         </div>
         <div className="film-hero-body">
           <h1 className="film-title">{m.title}</h1>
@@ -213,6 +214,7 @@ function useMakeCut(film) {
 function MakeSection({ film, castTop, tagTop, names }) {
   const { make, busy, why } = useMakeCut(film);
   const nav = useNavigate();
+  const from = useFrom();
   const { act, busy: making } = useAct();
   const off = busy || making || Boolean(why);
   return (
@@ -223,6 +225,10 @@ function MakeSection({ film, castTop, tagTop, names }) {
           <div><Label className="lab film-ai">Made by AI</Label><h3 className="hd">A trailer</h3></div>
           <div><button type="button" className="btn" disabled={off} title={why}
             onClick={() => act(async () => { const r = await createTrailer({ ...film, franchises: film.franchises || (film.collections || []).map((c) => c.name) }); nav(`/cuts/${enc(r.id)}/find`); })}>Make a trailer</button></div>
+        </div>
+        <div className="film-make-card is-ai">
+          <div><Label className="lab film-ai">With your AI agent</Label><h3 className="hd">A teaser, or your own idea</h3></div>
+          <div><Link className="btn" to={askTo({ film: film?.key })} state={from}>Get the prompt</Link></div>
         </div>
         <div className="film-make-card">
           <h3 className="hd">Every scene with one person</h3>
@@ -419,7 +425,7 @@ function FilmAnalysed({ m, sugg }) {
           <div className="film-section-head"><h2 id="made-h">Made with this film</h2><span className="mono dim">{made}</span></div>
           <div className="film-grid">
             {m.cuts.map((c) => (c.kind === 'virtual' ? <TimelineTile key={c.id} c={c} /> : (
-              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="CUT" kind="supercut"
+              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="CUT"
                 meta={[c.parts && plural(c.parts, 'part'), c.minutes != null && hm(c.minutes)].filter(Boolean).join(' · ')}
                 status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced' : 'Not synced yet'} />
             )))}
@@ -485,6 +491,7 @@ function stateText(s) {
 function stepAction(s, by, an) {
   const shots = by.shots?.state === 'done';
   if (!an.on_disk) return { why: 'No file on disk' };
+  if (an.alone && s.id !== 'shots') return null; // the rest is Marcarr's
   if (s.id === 'shots' && s.state !== 'done') return { label: 'Index', path: '/scenes/index', body: { key: an.key } };
   if (s.id === 'speech' && s.state !== 'done') {
     return shots ? { label: 'Transcribe', path: '/scenes/index', body: { key: an.key, transcribe: true } } : { why: 'Read with the shots' };
@@ -508,7 +515,10 @@ function FilmNew({ m, an, reload }) {
   const shotsDone = by.shots.state === 'done';
   const pct = overall(steps);
   const now = steps.find((s) => s.state === 'running') || active[0];
-  const title = running ? `Analysing: ${STEPS[now.id][0].toLowerCase()}` : 'Not analysed yet';
+  // without Marcarr, the scenes and the lines are all there is to find
+  const found = an.alone && shotsDone;
+  const title = running ? `Analysing: ${STEPS[now.id][0].toLowerCase()}` : found ? 'Scenes and lines found' : 'Not analysed yet';
+  const needs = found ? NEEDS.slice(0, 2) : NEEDS;
   const ovq = useApi(shotsDone ? `/scenes/film?${qs({ key: m.key, lines: 'false' })}` : null, { quiet: true });
   const scenes = ovq.data?.index?.scenes || [];
 
@@ -519,15 +529,17 @@ function FilmNew({ m, an, reload }) {
   }, 'Cancelled').then(reload);
   const run = (a) => act(() => api(a.path, { method: 'POST', body: a.body }), 'Queued').then(reload);
   const startWhy = !m.on_disk ? 'No file on disk' : undefined;
+  const from = useFrom();
 
   return (
     <>
       <FilmHead m={m}
-        badge={<span className={`film-badge ${running ? 'is-run' : 'is-no'}`}>{running ? 'Analysing' : 'Not analysed'}</span>}
+        badge={<span className={`film-badge ${running ? 'is-run' : found ? 'is-ok' : 'is-no'}`}>{running ? 'Analysing' : found ? 'Scenes found' : 'Not analysed'}</span>}
         buttons={(
           <>
-            {!running && <button type="button" className="btn btn-primary" disabled={busy || Boolean(startWhy)} title={startWhy} onClick={start}>Analyse this film</button>}
-            {shotsDone && <Link className="btn" to={`/movies/${enc(m.key)}/scenes`}>Scenes and tags</Link>}
+            {!running && !found && <button type="button" className="btn btn-primary" disabled={busy || Boolean(startWhy)} title={startWhy} onClick={start}>Analyse this film</button>}
+            {shotsDone && <Link className="btn" to={`/movies/${enc(m.key)}/scenes`}>{found ? 'Scenes' : 'Scenes and tags'}</Link>}
+            {m.on_disk && <Link className="btn" to={askTo({ film: m.key })} state={from}>Make a teaser with AI</Link>}
             <PlexButton m={m} />
           </>
         )} />
@@ -575,9 +587,9 @@ function FilmNew({ m, an, reload }) {
         </ol>
 
         <div>
-          <Label>Needs analysis first</Label>
+          <Label>{found ? 'Needs Marcarr' : 'Needs analysis first'}</Label>
           <div className="tags-row film-needs">
-            {NEEDS.map((n) => <span key={n}>{n}</span>)}
+            {needs.map((n) => <span key={n}>{n}</span>)}
           </div>
         </div>
       </section>
