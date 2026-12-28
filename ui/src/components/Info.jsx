@@ -45,13 +45,3 @@ export function Info({ about, children }) {
     </span>
   );
 }
-
-/** A page title with its (i). */
-export function PageTitle({ children, info }) {
-  return (
-    <div className="title-row">
-      <h1>{children}</h1>
-      {info && <Info about={typeof children === 'string' ? children : undefined}>{info}</Info>}
-    </div>
-  );
-}

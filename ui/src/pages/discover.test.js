@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  communityKindLabel, communityRules, communitySourceInfo, communitySources,
-} from './Discover.jsx';
+import { communityKindLabel, communitySources } from './Discover.jsx';
 
 const took = {
   kind: 'community',
@@ -23,17 +21,9 @@ describe('community gallery', () => {
     expect(communityKindLabel({ kind: 'community' })).toBe('Community cut');
   });
 
-  it('lists sources with optional and edition, and names the repo', () => {
+  it('lists sources with optional and edition', () => {
     expect(communitySources(took)).toBe(
       'Tide Pool · The Fellowship of the Ring (Extended, optional)',
     );
-    expect(communitySourceInfo(took)).toBe('jhd3197/took');
-    expect(communitySourceInfo({ repo: 'https://github.com/me/cut.git' })).toBe('me/cut');
-  });
-
-  it('summarises tag rules for a themed supercut', () => {
-    expect(communityRules({ tag_rules: { tags_any: ['christmas', 'snow'] } }))
-      .toBe('Tags: christmas or snow');
-    expect(communityRules({})).toBe('');
   });
 });

@@ -1,10 +1,11 @@
 // Pick the MAL / AniList entry a show belongs to (or type the ids in by hand), as a page:
 // /series/<key>/match. Saving goes back to the show.
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { api, seriesPath } from '../lib/api.js';
 import { useAct, usePageTitle } from '../lib/hooks.js';
-import { Crumbs, enc } from '../components/kit.jsx';
+import { enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 
@@ -43,21 +44,20 @@ function Matcher({ series, matches, onChanged }) {
   const num = (s) => (s.trim() && /^\d+$/.test(s.trim()) ? Number(s) : null);
 
   return (
-    <div className="page" style={{ maxWidth: 860 }}>
-      <Crumbs items={[['Library', '/library'], [series.title, showTo], ['Match']]} />
-      <div className="page-head"><div><h1>Match “{series.title}”</h1></div>
-        <Link className="btn btn-ghost" to={showTo}>Back to the show</Link></div>
-      <p className="muted" style={{ margin: 0 }}>
-        Filler data is looked up by MAL / AniList id. {current && <>Currently MAL {current.mal_id ?? '–'} · AniList {current.anilist_id ?? '–'} ({current.source}).</>}
-      </p>
+    <div className="page page-narrow">
+      <Top crumbs={[['Library', '/library'], [series.title, showTo], ['Match to an anime']]}>
+        {current && <button type="button" className="btn btn-danger" disabled={busy}
+          onClick={() => act(async () => { await api(`${base}/match`, { method: 'DELETE' }); onChanged(); onClose(); })}>Clear match</button>}
+      </Top>
+      {current && <p className="muted" style={{ margin: 0 }}>Now {[current.mal_id && `MAL ${current.mal_id}`, current.anilist_id && `AniList ${current.anilist_id}`].filter(Boolean).join(', ')}</p>}
       <form className="row" onSubmit={(e) => { e.preventDefault(); search(q); }}>
         <input className="input grow" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search title" />
         <button className="btn btn-primary" disabled={busy}>Search</button>
       </form>
       <Notice msg={msg} />
       <div className="cands">
-        {cands === null && !msg && <p className="muted">Searching…</p>}
-        {cands && cands.length === 0 && <p className="muted">Nothing found (offline mode, or no results). Enter ids below.</p>}
+        {cands === null && !msg && <p className="muted">Searching</p>}
+        {cands && cands.length === 0 && <p className="muted">Nothing found. Type its id below.</p>}
         {cands && cands.map((c, i) => (
           <div key={`${c.mal_id}-${c.anilist_id}-${i}`} className="cand">
             <div className="grow">
@@ -77,8 +77,6 @@ function Matcher({ series, matches, onChanged }) {
         <label className="field">AniList id<input className="input" inputMode="numeric" value={ids.anilist} onChange={(e) => setIds({ ...ids, anilist: e.target.value })} /></label>
         <button className="btn" disabled={busy || (num(ids.mal) == null && num(ids.anilist) == null)}
           onClick={() => pick({ mal_id: num(ids.mal), anilist_id: num(ids.anilist), title: series.title })}>Save ids</button>
-        {current && <button className="btn btn-danger" disabled={busy}
-          onClick={() => act(async () => { await api(`${base}/match`, { method: 'DELETE' }); onChanged(); onClose(); })}>Clear match</button>}
       </div>
     </div>
   );

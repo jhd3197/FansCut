@@ -8,7 +8,8 @@ import { useAct, useCrumbRoot, usePageTitle } from '../lib/hooks.js';
 import { byGroup } from '../lib/virtual.js';
 import { canDraw, drawPlain, drawScenes, loadCards } from '../lib/intermissions/draw.js';
 import { thumb } from '../lib/intermissions/thumbs.js';
-import { Crumbs, Section, enc } from '../components/kit.jsx';
+import { Section, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import './Virtual.css';
@@ -114,14 +115,14 @@ function Chooser({ v, styles, reload }) {
           {done != null ? (
             <div role="status" className="scene-drawing">
               <Progress value={done} />
-              <span className="muted">Drawing {next.length === 1 ? 'it' : `${next.length} of them, one for each film`}. Keep this page open.</span>
+              <span className="muted">Drawing {next.length === 1 ? 'it' : `${next.length} of them`}. Keep this page open.</span>
             </div>
           ) : (
             <button type="button" className="btn btn-primary" disabled={busy || style === used || (style !== 'plain' && !canDraw())} onClick={use}>
               {style === used ? 'In use' : `Use ${name}`}
             </button>
           )}
-          {!canDraw() && <span className="tiny c-warn">This browser can’t draw the scenes. Open the page in a current Chrome, Edge, Firefox or Safari.</span>}
+          {!canDraw() && <span className="tiny c-warn">This browser is too old to draw them.</span>}
         </div>
       </div>
       <div className="scenes">
@@ -142,7 +143,7 @@ export function VirtualIntermission() {
   const { id } = useParams();
   const q = useApi(`/virtual/${enc(id)}`);
   const known = useApi('/virtual/intermissions');
-  const crumb = useCrumbRoot(['Virtual movies', '/virtual']);
+  const crumb = useCrumbRoot(['My cuts', '/my-cuts']);
   const v = q.data;
   usePageTitle(v ? `Between the ${v.series ? 'episodes' : 'films'} of ${v.title}` : null);
   if (!v || !known.data) {
@@ -151,13 +152,7 @@ export function VirtualIntermission() {
   }
   return (
     <div className="page virt">
-      <Crumbs items={[crumb.root, [v.title, `/virtual/${enc(id)}`], [`Between ${v.series ? 'episodes' : 'films'}`]]} />
-      <header className="virt-head">
-        <div>
-          <h1>Between the {v.series ? 'episodes' : 'films'}</h1>
-          <span className="muted">Twelve quiet seconds with the name of the film that comes next.</span>
-        </div>
-      </header>
+      <Top crumbs={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Intermission']]} />
       <Chooser v={v} styles={known.data.styles} reload={q.reload} />
     </div>
   );

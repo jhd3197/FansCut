@@ -6,9 +6,10 @@ import { api } from '../lib/api.js';
 import { categoryCover, categoryGroups, placeLine, shelvesOn, sizeLine } from '../lib/categories.js';
 import { useAct, useCrumbRoot, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
 import { cutTo } from '../lib/virtual.js';
-import { ArtPoster, Crumbs, Poster, Search, Section, enc } from '../components/kit.jsx';
+import { ArtPoster, Poster, Search, Section, enc } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
-import { ConfirmButton, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
+import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import './Virtual.css';
 import './Categories.css';
@@ -46,15 +47,16 @@ function Tile({ c, shelves, turnOn, busy }) {
 
 function NewCategory({ act, busy }) {
   const nav = useNavigate();
-  const [name, setName] = useState('');
+  const [name, setName] = useState(null); // null: only the button
+  if (name == null) return <button type="button" className="btn btn-primary" onClick={() => setName('')}>New category</button>;
   const make = (e) => {
     e.preventDefault();
     act(async () => { const c = await api('/categories', { method: 'POST', body: { name } }); nav(`/categories/${enc(c.id)}`); });
   };
   return (
-    <form className="row" onSubmit={make}>
-      <input className="inp" aria-label="Name of a new category" placeholder="Sunday afternoon" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-      <button type="submit" className="btn" disabled={busy || !name.trim()}>Make a category</button>
+    <form className="row" onSubmit={make} onKeyDown={(e) => { if (e.key === 'Escape') setName(null); }}>
+      <input className="inp" autoFocus aria-label="Name of the new category" placeholder="Its name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>Make it</button>
     </form>
   );
 }
@@ -74,25 +76,19 @@ export function Categories() {
   const tiles = (list) => <div className="grid">{list.map((c) => <Tile key={c.id} c={c} shelves={shelves} turnOn={turnOn} busy={busy} />)}</div>;
   return (
     <div className="page">
-      <header className="virt-head">
-        <div>
-          <h1>Categories</h1>
-          <span className="muted">Films that belong together, from FansCut’s own lists. Add one, and it becomes a collection that FansCut keeps up to date with your library.</span>
-        </div>
-        {g.on.length > 0 && <button type="button" className="btn" disabled={busy || active} onClick={() => act(() => api('/categories/sync', { method: 'POST' }))}>{active ? 'Updating' : 'Update now'}</button>}
-      </header>
-      <Notice msg={msg} onClose={clear} />
-      <ErrorBox error={q.error} onRetry={q.reload} />
-      {!shelves.length && <span className="muted">Set up Plex or Jellyfin in <Link to="/settings?section=sources">Settings</Link> to keep them there.</span>}
-      {active && <div className="virt-status" role="status"><Progress value={job.progress} /><span className="muted">{job.message || 'Waiting to start'}</span></div>}
-      <div className="row wrap cat-tools">
+      <Top name="Categories" tabs="library">
         <Search value={find} onChange={setFind} label="Find a category" />
         <NewCategory act={act} busy={busy} />
-      </div>
-      {g.on.length > 0 && <Section id="c-on" title="Kept for you" count={g.on.length}>{tiles(g.on)}</Section>}
+        {g.on.length > 0 && <MoreMenu items={[[active ? 'Updating' : 'Update them now', () => act(() => api('/categories/sync', { method: 'POST' })), { disabled: busy || active }]]} />}
+      </Top>
+      <Notice msg={msg} onClose={clear} />
+      <ErrorBox error={q.error} onRetry={q.reload} />
+      {!shelves.length && <span className="muted"><Link to="/settings">Connect Plex or Jellyfin</Link> to have them there.</span>}
+      {active && <div className="virt-status" role="status"><Progress value={job.progress} /><span className="muted">{job.message || 'Waiting to start'}</span></div>}
+      {g.on.length > 0 && <Section id="c-on" title="In your player" count={g.on.length}>{tiles(g.on)}</Section>}
       {g.ready.length > 0 && <Section id="c-ready" title="From your library" count={g.ready.length}>{tiles(g.ready)}</Section>}
       {g.few.length > 0 && (
-        <Section id="c-few" title="Not enough films yet" count={g.few.length}>
+        <Section id="c-few" title="Not enough films" count={g.few.length}>
           <ul className="cat-few">{g.few.map((c) => <li key={c.id}><Link to={`/categories/${enc(c.id)}`}>{c.name}</Link></li>)}</ul>
         </Section>
       )}
@@ -128,7 +124,7 @@ function Where({ c, change, busy }) {
     <div className="cat-switches">
       {[['plex', 'Plex'], ['jellyfin', 'Jellyfin']].map(([k, name]) => (
         <Switch key={k} id={`c-${k}`} on={c[k]} disabled={busy || (!shelves[k] && !c[k])} onChange={(on) => change({ [k]: on })}
-          note={shelves[k] ? (c.problems[k] ? null : inPlaces(c, k)) : <>Set it up in <Link to="/settings?section=sources">Settings</Link></>} problem={c.problems[k]}>
+          note={shelves[k] ? (c.problems[k] ? null : inPlaces(c, k)) : <>Set it up in <Link to="/settings">Settings</Link></>} problem={c.problems[k]}>
           Collection in {name}
         </Switch>
       ))}
@@ -165,7 +161,7 @@ function AddFilms({ c, change, busy }) {
           <li key={m.key}><button type="button" className="btn btn-sm" disabled={busy} onClick={() => { change({ add: [m.key] }); setFind(''); }}>Add {m.title}{m.year ? ` (${m.year})` : ''}</button></li>
         ))}</ul>
       )}
-      {q.length > 1 && data && !found.length && <span className="tiny muted">No other film in your library has that in its name.</span>}
+      {q.length > 1 && data && !found.length && <span className="tiny muted">Not in your library.</span>}
     </div>
   );
 }
@@ -183,7 +179,7 @@ export function CategoryPage() {
   const active = ACTIVE.includes(all.data?.job?.status);
   usePoll(() => { q.reload(); all.reload(); }, 2000, active);
   usePageTitle(c?.name);
-  if (!c) return <div className="page">{q.error ? <><Crumbs items={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
+  if (!c) return <div className="page">{q.error ? <><Top crumbs={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
 
   const change = (body) => act(async () => { await put(id, body); await q.reload(); });
   const cover = (init) => act(async () => { await api(`/categories/${enc(id)}/cover`, init); await q.reload(); });
@@ -192,15 +188,10 @@ export function CategoryPage() {
   const made = c.kind === 'cuts';
   return (
     <div className="page">
-      <Crumbs items={[crumb.root, [c.name]]} />
-      <header className="virt-head">
-        <span className="virt-cover"><Cover c={{ ...c, films: c.films.length }} /></span>
-        <div>
-          <h1>{c.name}</h1>
-          <span className="muted">{made ? 'Everything FansCut made for you: virtual movies, and cuts you built.' : sizeLine({ films: c.films.length, made: c.made.length })}</span>
-          <Where c={c} change={change} busy={busy} />
-        </div>
-      </header>
+      <Top crumbs={[crumb.root]} />
+      <Hero title={c.name} art={<Cover c={{ ...c, films: c.films.length }} />} meta={made ? 'All FansCut made for you' : sizeLine({ films: c.films.length, made: c.made.length })}>
+        <Where c={c} change={change} busy={busy} />
+      </Hero>
       <Notice msg={msg} onClose={clear} />
 
       {c.made.length > 0 && (
@@ -212,7 +203,7 @@ export function CategoryPage() {
         <Section id="c-films" title="Films" count={c.films.length} end={<AddFilms c={c} change={change} busy={busy} />}>
           {c.films.length > 0
             ? <div className="grid">{c.films.map((f) => <Film key={f.key} f={f} label="Leave out" busy={busy} onClick={() => change({ drop: [f.key] })} />)}</div>
-            : <span className="muted">None of your films are in it yet. Search for one to add it.</span>}
+            : <span className="muted">No films yet.</span>}
         </Section>
       )}
       {c.without.length > 0 && (

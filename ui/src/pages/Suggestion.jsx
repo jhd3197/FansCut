@@ -1,15 +1,16 @@
 // A suggestion as its own page (Discover / A Goofy Movie): what it is, what it uses,
 // what's missing, and the button that installs it. Same layout as a cut's page.
 import { Link, useNavigate, useParams } from 'react-router';
-import { api } from '../lib/api.js';
 import { starsOf } from '../lib/community.js';
+import { api } from '../lib/api.js';
 import { useAct, useCanonical, useCrumbRoot, useFrom, usePageTitle } from '../lib/hooks.js';
-import { Crumbs, KV, Section, enc } from '../components/kit.jsx';
+import { Section, enc } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { sourceSummary } from '../lib/labels.js';
 import { useApi } from '../lib/store.js';
 import { useJoinFilms } from '../lib/useJoinFilms.js';
-import { KIND_LABEL, STATUS_CLASS, SuggestionArt, SuggestionTile, TimelineTile, suggestionMeta, suggestionStatus, suggestionTo, suggestionWhat, useInstall } from './Discover.jsx';
+import { KIND_LABEL, STATUS_CLASS, SuggestionArt, SuggestionTile, TimelineTile, suggestionMeta, suggestionStatus, suggestionTo, useInstall } from './Discover.jsx';
 
 // The films and shows a community cut is made from, each with what this library has for it.
 // `unknown`: no library is connected, so nobody can say yet.
@@ -80,8 +81,7 @@ function UsesList({ s, movies }) {
       </ul>
       {missing.length > 0 && (
         <p className="tiny" style={{ margin: 0, padding: '10px 16px', borderTop: '1px solid var(--raised)' }}>
-          {s.status === 'partly' && <span className="muted">Installing still works; the missing pieces are skipped or use another audio track. </span>}
-          <Link to="/health">See what’s wrong in Health</Link>
+          <Link to="/health">See Health</Link>
         </p>
       )}
     </section>
@@ -94,7 +94,7 @@ export function SuggestionPage() {
   const cat = useApi('/catalogue', { quiet: true });
   const cuts = useApi('/cuts', { quiet: true });
   const movies = useApi('/library/movies', { quiet: true });
-  const crumb = useCrumbRoot(['Discover', '/']);
+  const crumb = useCrumbRoot(['Ideas', '/discover']);
   const from = useFrom();
   const navigate = useNavigate();
   const { act, busy: updating } = useAct();
@@ -121,16 +121,15 @@ export function SuggestionPage() {
     if (!sugg.data || (cat.loading && !cat.data)) return <div className="page"><Loading /></div>;
     return (
       <div className="page">
-        <Crumbs items={[crumb.root, ['Not found']]} />
-        <p className="muted">This suggestion isn’t offered any more. Your library may have changed. <Link to="/">Back to Discover</Link></p>
+        <Top crumbs={[crumb.root, ['Not found']]} />
+        <p className="muted">It isn’t offered any more. <Link to="/discover">See the others</Link></p>
       </div>
     );
   }
 
   const title = s.name || s.title;
   const isPlaylist = s.kind === 'watch_order';
-  const collId = /^(?:merge|order):tmdb-(\d+)$/.exec(s.id)?.[1];
-  const meta = [KIND_LABEL[s.kind] || s.kind, community ? `by ${s.source.split('/')[0]}` : suggestionMeta(s), s.category, collId && `TMDB collection ${collId}`].filter(Boolean).join(' · ');
+  const meta = [KIND_LABEL[s.kind] || s.kind, community ? `by ${s.source.split('/')[0]}` : suggestionMeta(s), s.category, s.stars > 0 && starsOf(s.stars)].filter(Boolean).join(' · ');
 
   // everything else built from the same films or show: the other template, community
   // cuts (Took), and cuts already installed
@@ -143,11 +142,6 @@ export function SuggestionPage() {
       .map((x) => ({ ...x, from_catalogue: true })),
   ];
   const mine = (cuts.data?.cuts || []).filter((c) => c.id !== installed?.id && (community || c.title !== s.title) && (c.tmdb_ids || []).some((t) => tmdb.has(t)));
-  const d = s.detail || {};
-  const credits = d.credits && Object.keys(d.credits).length > 0
-    ? Object.entries(d.credits).map(([k, v]) => [k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), Array.isArray(v) ? v.join(', ') : v])
-    : [];
-
   const update = async () => {
     const r = await act(() => api(`/cuts/${enc(installed.id)}/update`, { method: 'POST' }),
       (u) => `Updated ${title}${u.summary ? ` (${u.summary})` : ''}. Build it again to see it.`);
@@ -156,39 +150,25 @@ export function SuggestionPage() {
 
   return (
     <div className="page">
-      <Crumbs items={[crumb.root, [title]]} />
-      <div className="hero">
-        <div style={{ width: 240, flex: 'none' }}>
-          <SuggestionArt s={s} />
-        </div>
-        <div className="hero-body" style={{ gap: 18 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <h1 className="display" style={{ font: '700 40px/1 var(--display)' }}>{s.title}</h1>
-            {s.tagline && <span style={{ fontSize: 16, color: 'var(--text2)' }}>{s.tagline}</span>}
-            <span className="mono muted" style={{ fontSize: 13 }}>{meta}</span>
-          </div>
-          {suggestionWhat(s) && <p style={{ margin: 0, color: 'var(--text2)', maxWidth: 620 }}>{suggestionWhat(s)}</p>}
-          {unknown ? <span className="c-warn" style={{ fontSize: 14 }}>FansCut doesn’t know where your films are yet</span>
-            : <span className={STATUS_CLASS[s.status] || 'muted'} style={{ fontSize: 14 }}>{suggestionStatus(s)}</span>}
-          <div className="row wrap">
-            {installed && !isPlaylist
-              ? <Link className="btn btn-primary" to={`/cuts/${enc(installed.id)}`} state={from}>Open your cut</Link>
-              : unknown ? <Link className="btn btn-primary" to="/settings?section=sources">Show FansCut your films</Link> : (
-                <button type="button" className="btn btn-primary" disabled={adding || s.status === 'missing'} onClick={() => install(s, from)}>
-                  {adding ? 'Working…' : isPlaylist ? 'Create playlist in Plex' : community ? 'Add this cut' : 'Install this cut'}
-                </button>
-              )}
-            {newer && <button type="button" className="btn" disabled={updating} onClick={update}>{updating ? 'Working…' : 'Get the new version'}</button>}
-            {s.kind === 'collection_merge' && s.keys?.length > 1 && (
-              <button type="button" className="btn" disabled={joining} title="Played straight from the films, with nothing rendered or copied"
-                onClick={() => join({ title: s.name || s.title, movies: s.keys })}>Join without a new file</button>
-            )}
-            {(s.url || s.repo) && <a className="btn" href={s.url || `https://github.com/${s.repo}`} target="_blank" rel="noreferrer">View on GitHub</a>}
-          </div>
-          {community && s.repo && <span className="tiny muted">{s.stars > 0 && `${starsOf(s.stars)} on GitHub. `}A star there is a vote for this cut.</span>}
-          {s.status === 'missing' && !unknown && <span className="tiny muted">Add the missing pieces to your library, then rescan it.</span>}
-        </div>
-      </div>
+      <Top crumbs={[crumb.root]} />
+      <Hero title={s.title} art={<SuggestionArt s={s} />} meta={meta} buttons={<>
+        {installed && !isPlaylist
+          ? <Link className="btn btn-primary" to={`/cuts/${enc(installed.id)}`} state={from}>Open your cut</Link>
+          : unknown ? <Link className="btn btn-primary" to="/settings">Show FansCut your films</Link> : (
+            <button type="button" className="btn btn-primary" disabled={adding || s.status === 'missing'} onClick={() => install(s, from)}>
+              {adding ? 'Adding' : isPlaylist ? 'Make the playlist in Plex' : 'Add this cut'}
+            </button>
+          )}
+        {newer && <button type="button" className="btn" disabled={updating} onClick={update}>{updating ? 'Getting it' : 'Get the new version'}</button>}
+        {s.kind === 'collection_merge' && s.keys?.length > 1 && (
+          <button type="button" className="btn" disabled={joining} title="Played straight from the films, with nothing rendered or copied"
+            onClick={() => join({ title: s.name || s.title, movies: s.keys })}>Join without a new file</button>
+        )}
+        {(s.url || s.repo) && <a className="btn" href={s.url || `https://github.com/${s.repo}`} target="_blank" rel="noreferrer">See it on GitHub</a>}
+      </>}>
+        {s.tagline && <p style={{ margin: 0 }}>{s.tagline}</p>}
+        {(unknown || s.status !== 'ready') && (unknown ? <span className="c-warn">FansCut doesn’t know where your films are yet</span> : <span className={STATUS_CLASS[s.status] || 'muted'}>{suggestionStatus(s)}</span>)}
+      </Hero>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
         {community ? <MadeFrom sources={s.sources} unknown={unknown} /> : <UsesList s={s} movies={movies.data?.movies} />}
       </div>
@@ -200,17 +180,6 @@ export function SuggestionPage() {
           </div>
         </Section>
       )}
-      {!community && <section aria-labelledby="s-about" className="section" style={{ gap: 12 }}>
-        <h2 id="s-about">About this {isPlaylist ? 'playlist' : 'cut'}</h2>
-        <KV rows={[
-          ['Type', KIND_LABEL[s.kind] || s.kind],
-          d.movies?.length > 0 && ['Order', d.movies.join(' → ')],
-          ...credits,
-          ['What happens', isPlaylist
-            ? 'FansCut creates a playlist in Plex with these films in order. Nothing is rendered or copied.'
-            : 'FansCut matches the cut points to your own files, then builds a new file into your output folder. Nothing is downloaded.'],
-        ]} />
-      </section>}
     </div>
   );
 }

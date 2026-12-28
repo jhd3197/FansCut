@@ -6,7 +6,8 @@ import { api, seriesPath } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { bySeason, choiceOf, isOpen, seasonName, toCheck, withSuggested } from '../lib/virtual.js';
-import { Crumbs, Section, enc, hm } from '../components/kit.jsx';
+import { Section, enc, hm } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { useJoinFilms } from '../lib/useJoinFilms.js';
@@ -36,13 +37,7 @@ export function JoinShow() {
   const made = (mine.data?.virtual || []).filter((v) => v.series === key);
   return (
     <div className="page virt">
-      <Crumbs items={[['Library', '/library'], ['Shows', '/library#shows-h'], [title, `/series/${enc(key)}`], ['Join into one movie']]} />
-      <header className="virt-head">
-        <div>
-          <h1>Join {title} into one movie</h1>
-          <span className="muted">Its episodes play one after the other as a single file, straight from their own files. Nothing is copied.</span>
-        </div>
-      </header>
+      <Top crumbs={[['Library', '/library'], [title, `/series/${enc(key)}`], ['Join into one movie']]} />
       <Notice msg={msg} onClose={clear} />
       {made.length > 0 && (
         <span className="muted">Joined before: {made.map((v, i) => <span key={v.id}>{i > 0 && ', '}<Link to={`/virtual/${enc(v.id)}`}>{v.title}</Link> ({plural(v.films.length, 'episode')})</span>)}</span>
@@ -62,7 +57,6 @@ export function JoinShow() {
           </ul>
         ) : <span className="muted">No episode of this show is on disk.</span>}
       </Section>
-      <span className="muted">FansCut then looks for where each episode’s story starts and ends. You check that before any opening or credits are left out.</span>
       <div>
         <button type="button" className="btn btn-primary" disabled={busy || n < 2} onClick={() => join({ series: key, seasons: picked })}>
           {n < 2 ? 'Pick two episodes or more' : `Join ${plural(n, 'episode')}`}
@@ -114,9 +108,9 @@ export function VirtualPoints() {
   const v = q.data;
   usePageTitle(v ? `Starts and ends of ${v.title}` : null);
   if (!v) return <div className="page">{q.error ? <ErrorBox error={q.error} onRetry={q.reload} /> : <Loading />}</div>;
-  const crumbs = <Crumbs items={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Starts and ends']]} />;
+  const way = [crumb.root, [v.title, `/virtual/${enc(id)}`], ['Starts and ends']];
   if (!v.series) {
-    return <div className="page virt">{crumbs}<p className="muted">Only a show has these. <Link to={`/virtual/${enc(id)}`}>Back to {v.title}</Link></p></div>;
+    return <div className="page virt"><Top crumbs={way} /><p className="muted">Only a show has these. <Link to={`/virtual/${enc(id)}`}>Back to {v.title}</Link></p></div>;
   }
 
   // fills in what is still empty: a point you picked stays
@@ -133,19 +127,12 @@ export function VirtualPoints() {
   const rows = (list) => <ul className="points">{list.map(([f, i]) => <PointRow key={f.id} v={v} f={f} i={i} busy={busy} accept={accept} />)}</ul>;
   return (
     <div className="page virt">
-      {crumbs}
-      <header className="virt-head">
-        <div>
-          <h1>Where each episode starts and ends</h1>
-          <span className="muted">The first picture that plays of each episode, and the last. Click one to change it. The first episode keeps its opening, the last its credits.</span>
-        </div>
-        <span className="row wrap">
-          <button type="button" className="btn" disabled={busy || active} onClick={look}>Look again</button>
-          <button type="button" className="btn btn-primary" disabled={busy || active || !open.length} onClick={() => accept(open)}>
-            {open.length ? `Use these points (${plural(open.length, 'episode')})` : 'All points in use'}
-          </button>
-        </span>
-      </header>
+      <Top crumbs={way}>
+        <button type="button" className="btn" disabled={busy || active} onClick={look}>Look again</button>
+        <button type="button" className="btn btn-primary" disabled={busy || active || !open.length} onClick={() => accept(open)}>
+          {open.length ? `Use these points (${plural(open.length, 'episode')})` : 'All in use'}
+        </button>
+      </Top>
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={q.error} onRetry={q.reload} />
       <Looking v={v} onLook={look} busy={busy} />

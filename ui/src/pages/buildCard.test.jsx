@@ -33,7 +33,7 @@ it('offers nothing without a card that works, or when it saves nothing', async (
 
 it('says so when it is on, and when the environment decides', async () => {
   await show({ settings: { ffmpeg: { nvenc: true } } });
-  expect(box.textContent).toBe('OnYour graphics card makes the picture');
+  expect(box.textContent).toBe('Your graphics card makes it');
   await show({ settings: { ffmpeg: { nvenc: false }, env_locked: ['ffmpeg.nvenc'] } });
   expect(box.querySelector('button')).toBeNull();
   expect(box.textContent).toContain('turned off by the environment');

@@ -61,17 +61,16 @@ const press = async (text) => { await act(async () => button(text).click()); awa
 describe('the page of a community cut', () => {
   it('shows its own poster and the films it is made from', async () => {
     await open();
-    expect(box.querySelector('.hero img').getAttribute('src')).toBe('https://example.org/took.jpg');
+    expect(box.querySelector('.thing-art img').getAttribute('src')).toBe('https://example.org/took.jpg');
     const rows = [...box.querySelectorAll('.card li')].map((l) => l.textContent);
     expect(rows).toEqual(['OwnedTide PoolExtended', 'CheckReefNeeds the Extended version, and the name of your file doesn’t say it is']);
-    expect(box.textContent).toContain('You have everything for it');
     expect(box.textContent).not.toContain('quick build');
   });
 
   it('shows the stars as votes', async () => {
     answers['/api/catalogue'] = { cuts: [took({ stars: 12 })] };
     await open();
-    expect(box.textContent).toContain('12 stars on GitHub. A star there is a vote for this cut.');
+    expect(box.textContent).toContain('12 stars');
   });
   it('adds the cut and opens it, without saying that something is queued', async () => {
     await open();
@@ -114,7 +113,7 @@ describe('the page of a community cut', () => {
     answers['/api/settings'] = { library: {} };
     answers['/api/catalogue'] = { cuts: [took({ status: 'missing', needs: 'You have none of its 2 films', sources: [{ tmdb: 902, title: 'Film 2', have: 0, key: null }] })] };
     await open();
-    expect(button('Show FansCut your films').getAttribute('href')).toBe('/settings?section=sources');
+    expect(button('Show FansCut your films').getAttribute('href')).toBe('/settings');
     expect(box.textContent).not.toContain('You have none');
     expect(box.querySelector('.card li').textContent).toBe('NeededFilm 2');
     expect(button('Add this cut')).toBeUndefined();

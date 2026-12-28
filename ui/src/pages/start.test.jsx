@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter } from 'react-router';
 import { resetStore } from '../lib/store.js';
-import { Discover } from './Discover.jsx';
 import { forAll } from './VirtualAddAll.jsx';
 import { VirtualLibrary } from './VirtualLibrary.jsx';
 
@@ -21,8 +20,7 @@ beforeEach(() => {
   resetStore();
   sent = [];
   answers = {
-    '/api/settings': { library: {} }, '/api/suggestions': { suggestions: [] }, '/api/catalogue': { cuts: [] },
-    '/api/community': { up: true, cuts: [] }, '/api/scenes/tag-counts': { tags: [] }, '/api/scenes/tags': { tags: [] },
+    '/api/settings': { library: {} },
     '/api/virtual/ready': { ready: [] }, '/api/virtual/sets': { sets: [], known: 9, job: null }, '/api/virtual/plex': { ...ready, set_up: false, ready: false },
   };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
@@ -45,7 +43,7 @@ afterEach(async () => {
 const settle = () => act(async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setTimeout(r, 0); }); });
 async function open() {
   root = createRoot(box);
-  await act(async () => root.render(<MemoryRouter><Discover /></MemoryRouter>));
+  await act(async () => root.render(<MemoryRouter><VirtualLibrary /></MemoryRouter>));
   await settle();
 }
 const button = (text) => [...box.querySelectorAll('button')].find((b) => b.textContent === text);
@@ -63,8 +61,7 @@ it('asks a new FansCut where the films are, and goes on once they are found', as
   };
   await open();
   expect(box.textContent).toContain('Where are your films?');
-  expect(box.textContent).not.toContain('No suggestions yet');
-  await press('Find apps on this computer');
+  await press('Find them on this computer');
   await shows(() => button('Add to Plex'));
   expect(box.textContent).not.toContain('Where are your films?');
 });
@@ -72,9 +69,9 @@ it('asks a new FansCut where the films are, and goes on once they are found', as
 it('says so when there is nothing on this computer', async () => {
   answers['POST /api/settings/detect'] = { filled: [], found: [], settings: {} };
   await open();
-  await press('Find apps on this computer');
+  await press('Find them on this computer');
   expect(box.textContent).toContain('No Plex, Radarr or Sonarr found on this computer.');
-  expect(box.querySelector('a[href="/settings?section=sources"]').textContent).toBe('Set it up yourself');
+  expect(box.querySelector('a[href="/settings"]')).toBeTruthy();
 });
 
 it('adds a ready-made movie to Plex with one button', async () => {
@@ -85,7 +82,7 @@ it('adds a ready-made movie to Plex with one button', async () => {
   answers['POST /api/virtual/v2/plex'] = { id: 'j1' };
   await open();
   await shows(() => button('Add to Plex'));
-  expect(box.querySelectorAll('.disc-ready .vset')).toHaveLength(1); // the one that is made is under Virtual movies
+  expect(box.querySelector('a[aria-label="Open Made"]').getAttribute('href')).toBe('/virtual/v1');
   await press('Add to Plex');
   await shows(() => sent.includes('POST /api/virtual/v2/plex'));
   expect(sent.filter((x) => x.startsWith('POST'))).toEqual(['POST /api/virtual/from-cut', 'POST /api/virtual/v2/plex']);
@@ -105,21 +102,20 @@ it('adds all of them with one button, and says how far that is', async () => {
     return { added: two.map(({ id, title }) => ({ id, title })), failed: [] };
   };
   root = createRoot(box);
-  await act(async () => root.render(
-    <MemoryRouter initialEntries={['/']}><Routes><Route path="/" element={<Discover />} /><Route path="/virtual" element={<VirtualLibrary />} /></Routes></MemoryRouter>));
+  await act(async () => root.render(<MemoryRouter initialEntries={['/virtual']}><VirtualLibrary /></MemoryRouter>));
   await shows(() => button('Add all 2 to Plex'));
-  expect(box.textContent).toMatch(/With copies that fit, up to [\d.]+ GB in all/);
+  expect(box.textContent).toMatch(/With copies that fit, up to [\d.]+ GB/);
   await press('Add all 2 to Plex');
   await shows(() => box.textContent.includes('Adding Tides to Plex, then Lamps.'));
   expect(sent.filter((x) => x.startsWith('POST'))).toEqual(['POST /api/virtual/plex']);
-  expect(box.querySelector('h1').textContent).toBe('Virtual movies');
+  expect(box.querySelector('h1').textContent).toBe('Join a series');
   expect(button('Add all 2 to Plex')).toBeFalsy();
   // the page asks by itself, and says when they are there
   sent = [];
   const now = (id, title, status, message = '') => ({ id, title, status, progress: 0, message });
   answers['/api/virtual/plex'] = { ...ready, movies: [now('tides', 'Tides', 'done'), now('lamps', 'Lamps', 'done')] };
   await shows(() => box.textContent.includes('Tides and Lamps are in your Plex.'));
-  await shows(() => sent.includes('GET /api/virtual')); // the tiles too
+  await shows(() => sent.includes('GET /api/virtual/sets')); // the tiles too
   // one that failed says why, with the way to its page
   await act(async () => root.unmount());
   resetStore();
@@ -143,7 +139,7 @@ it('says what Plex still needs in place of a missing button', async () => {
   answers['/api/settings'] = FOLDER;
   answers['/api/virtual/ready'] = { ready: [tides()] };
   await open();
-  await shows(() => box.textContent.includes('once Plex is connected'));
+  await shows(() => box.textContent.includes('Connect Plex to have them there'));
   expect(button('Add to Plex')).toBeFalsy();
   await act(async () => root.unmount());
   resetStore();
@@ -164,22 +160,19 @@ it('says what Plex still needs in place of a missing button', async () => {
   await shows(() => button('Add to Plex'));
 });
 
-it('leaves a library alone that has nothing for them, or has them all', async () => {
+it('says so when there is nothing to join', async () => {
   answers['/api/settings'] = FOLDER;
-  answers['/api/virtual/ready'] = { ready: [tides({ joined: { id: 'v1', title: 'Tides' } })] };
   await open();
-  expect(box.textContent).not.toContain('Ready-made movies');
-  expect(box.textContent).toContain('No suggestions yet');
-  expect(sent).not.toContain('GET /api/virtual/sets');
+  expect(box.textContent).not.toContain('Ready-made');
+  expect(box.textContent).toContain('No series with two or more films in your library.');
 });
 
-it('looks by itself at what a ready-made movie takes, but not at every series', async () => {
+it('looks by itself, once, at what nobody has checked yet', async () => {
   answers['/api/settings'] = FOLDER;
   answers['/api/virtual/ready'] = { ready: [tides()] };
-  answers['/api/virtual/sets'] = { sets: [{ id: 's', state: 'unchecked', films: [], problems: [] }], known: 9, job: null };
   answers['POST /api/virtual/sets/look'] = { id: 'j' };
   await open();
-  await shows(() => sent.includes('GET /api/virtual/sets') && box.querySelector('.disc-ready'));
+  await shows(() => button('Join'));
   expect(sent).not.toContain('POST /api/virtual/sets/look');
   await act(async () => root.unmount());
   resetStore();

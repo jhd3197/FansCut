@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useLoad, useUrlState } from '../lib/hooks.js';
-import { Dialog, ErrorBox, Loading, Notice } from '../components/ui.jsx';
-import { enc, KV } from '../components/kit.jsx';
+import { Dialog, Empty, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
+import { enc, KV, Search } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { when } from './Jobs.jsx';
 import { useApi } from '../lib/store.js';
 
 const KIND = {
@@ -30,7 +32,7 @@ function CropPreview({ f, onClose }) {
   const [bad, setBad] = useState({});
   return (
     <Dialog title={`Picture area · ${f.title}`} onClose={onClose} wide>
-      <p className="muted" style={{ margin: 0 }}>The blue box is the picture FansCut found inside the frame. Anything outside it is black bars.</p>
+      <p className="muted" style={{ margin: 0 }}>The blue box is the picture. Outside it are black bars.</p>
       {files.map((file) => (
         <figure key={file} style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {bad[file]
@@ -68,20 +70,19 @@ function System() {
     <section aria-labelledby="sys-h" className="section" style={{ gap: 12 }}>
       <div className="section-head">
         <h2 id="sys-h">System</h2>
-        {d && <span className={`tiny ${d.ok ? 'c-ready' : 'c-danger'}`}>{d.ok ? 'All good' : 'Something needs attention'}</span>}
-        <span className="end"><button className="btn btn-sm" type="button" onClick={doc.reload}>Re-check</button></span>
+        <span className="end"><button className="btn btn-sm" type="button" onClick={doc.reload}>Check again</button></span>
       </div>
       <ErrorBox error={doc.error} onRetry={doc.reload} />
       {doc.loading && !d && <Loading what="Checking" />}
       {d && (
-        <div className="card" style={{ padding: '16px 18px' }}>
+        <div>
           <KV rows={[
             ver.data?.version && ['FansCut', ver.data.version],
             ...d.checks.map((c) => [c.name, (
               <span key={c.name}>
                 {c.off ? <span className="muted">Off</span>
                   : <span className={c.ok ? 'c-ready' : 'c-danger'}>{c.ok ? 'OK' : 'Failed'}</span>}
-                {c.detail && <span className="mono tiny muted"> · {c.detail}</span>}
+                {c.detail && <span className="muted"> {c.detail.replace(/ Copyright.*/, '')}</span>}
               </span>
             )]),
           ]} />
@@ -152,7 +153,7 @@ export function Health() {
   const deepNote = (f) => {
     const s = deepFor[f.title];
     if (!s) return null;
-    if (s.busy) return <p className="tiny">Reading the file to the end. Large files take a minute…</p>;
+    if (s.busy) return <p className="tiny">Reading the file to the end</p>;
     if (s.error) return <p className="tiny c-danger">{s.error}</p>;
     const still = (s.result.findings || []).filter((x) => x.check === 'incomplete' && (!f.file || x.file === f.file));
     return still.length
@@ -161,63 +162,42 @@ export function Health() {
   };
 
   return (
-    <div className="page" style={{ maxWidth: 1000 }}>
+    <div className="page page-narrow">
+      <Top name="Health" tabs="activity">
+        <form className="health-find" onSubmit={(e) => { e.preventDefault(); check(false); }}>
+          <Search value={q} onChange={setQ} label="Only files with this in their name" placeholder="Only this title" />
+          <button className="btn btn-primary" type="submit" disabled={running}>{data ? 'Check again' : 'Check my files'}</button>
+        </form>
+        <MoreMenu items={[['Also play the end of every file', () => check(true), { disabled: running }]]} />
+      </Top>
       <Notice msg={msg} onClose={clear} />
-      <section aria-labelledby="find-h" style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-          padding: '10px 12px 10px 18px', borderBottom: '1px solid var(--line)', background: 'var(--panel2)' }}>
-          <h2 id="find-h">
-            {data ? `${findings.length} finding${findings.length === 1 ? '' : 's'}` : 'Library health'}
-            {data?.summary && (
-              <span className="muted tiny" style={{ fontWeight: 400, marginLeft: 10 }}>
-                {data.summary.files} file(s) · {data.summary.error} error · {data.summary.warn} warning · {data.summary.info} note
-                {data.checked_at ? ` · checked ${data.checked_at.replace('T', ' ')}` : ''}
-              </span>
-            )}
-          </h2>
-          <form className="row" onSubmit={(e) => { e.preventDefault(); check(false); }}>
-            <input className="input" style={{ width: 180, padding: '6px 10px' }} aria-label="Filter by title"
-              placeholder="Filter by title" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button className="btn" type="button" disabled={running} title="Also decode the last 30 s of every file"
-              onClick={() => check(true)}>Deep check</button>
-            <button className="btn" type="submit" disabled={running}>{data ? 'Check again' : 'Check the library'}</button>
-          </form>
+      {running && <p className="muted" role="status" style={{ margin: 0 }}>Checking{q.trim() ? ` “${q.trim()}”` : ' every file'}, {elapsed} s</p>}
+      {runError && <ErrorBox error={runError} onRetry={() => check(false)} />}
+      {last.error && !data && <ErrorBox error={last.error} onRetry={last.reload} />}
+      {last.loading && !data && !running && <Loading />}
+      {!last.loading && !data && !running && !runError && <Empty>Your files have not been checked yet.</Empty>}
+
+      {data && <section aria-labelledby="find-h" className="section">
+        <div className="section-head">
+          <h2 id="find-h">{findings.length ? `${findings.length} thing${findings.length === 1 ? '' : 's'} to look at` : 'Nothing to fix'}</h2>
+          {data?.checked_at && <span className="end muted">{when(data.checked_at)}</span>}
         </div>
 
-        {running && (
-          <p className="muted" role="status" style={{ margin: 0, padding: '14px 18px', borderBottom: '1px solid var(--raised)' }}>
-            Checking every file{q.trim() ? ` matching “${q.trim()}”` : ''}… {elapsed}s. A big library can take a few minutes.
-          </p>
-        )}
-        {runError && <div style={{ padding: '12px 18px' }}><ErrorBox error={runError} onRetry={() => check(false)} /></div>}
-        {last.error && !data && <div style={{ padding: '12px 18px' }}><ErrorBox error={last.error} onRetry={last.reload} /></div>}
-        {last.loading && !data && !running && <div style={{ padding: '0 18px' }}><Loading /></div>}
-        {!last.loading && !data && !running && !runError && (
-          <p className="muted" style={{ margin: 0, padding: '16px 18px' }}>
-            The library has not been checked yet. A check looks at editions, languages, unfinished files, missing pieces and mismatches.
-          </p>
-        )}
-        {data && findings.length === 0 && !running && (
-          <p className="muted" style={{ margin: 0, padding: '16px 18px' }}>Nothing to fix.</p>
-        )}
-
         {findings.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 12 }}>
+          <div className="findings">
             {findings.map((f, i) => {
               const rn = renameFor(f);
               return (
                 <article key={`${f.check}-${f.file}-${i}`} className="finding" style={{ '--c': COLOR[f.severity] || 'var(--line)' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '84px minmax(0, 1fr) auto', gap: 16, alignItems: 'start' }}>
-                    <span className="kind" style={{ paddingTop: 2 }}>{KIND[f.check] || f.check}</span>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                      <h3>{f.title}</h3>
-                      <p style={{ color: 'var(--text2)', fontSize: 13 }}>{f.message}</p>
+                    <div className="finding-say">
+                      <h3>{f.title} <span className="kind">{KIND[f.check] || f.check}</span></h3>
+                      <p>{f.message}</p>
                       {f.file && <span className="file">{f.file}</span>}
                       {f.files?.length > 0 && (
                         <span className="file">{f.files.length} file(s): {f.files.slice(0, 4).map(baseName).join(' · ')}{f.files.length > 4 ? ' …' : ''}</span>
                       )}
-                      {f.fix && <p className="tiny"><span className="c-ready">Fix</span> {f.fix}</p>}
-                      {rn && <p className="tiny mono" style={{ overflowWrap: 'anywhere' }}>→ {baseName(rn.to)}</p>}
+                      {f.fix && <p>{f.fix}</p>}
+                      {rn && <p className="tiny" style={{ overflowWrap: 'anywhere' }}>Better: {baseName(rn.to)}</p>}
                       {f.check === 'incomplete' && deepNote(f)}
                       {open[i] && f.items?.length > 0 && (
                         <ul className="tiny mono" style={{ margin: 0, paddingLeft: 18, columns: '8em auto' }}>
@@ -238,7 +218,6 @@ export function Health() {
                       )}
                       {cropCheck(f) && <button className="btn" type="button" onClick={() => setCrop(f)}>Preview crop</button>}
                     </div>
-                  </div>
                 </article>
               );
             })}
@@ -246,9 +225,8 @@ export function Health() {
         )}
 
         {renames.length > 0 && (
-          <div style={{ padding: '14px 18px', borderTop: '1px solid var(--line)' }}>
-            <h3 style={{ marginBottom: 4 }}>Proposed renames</h3>
-            <p className="muted tiny" style={{ margin: '0 0 8px' }}>Nothing is renamed until you confirm each one.</p>
+          <div>
+            <h3 style={{ marginBottom: 8 }}>Better file names</h3>
             {data?.rename_blocked && (
               <p className="tiny" style={{ margin: '0 0 8px' }}><span className="c-warn">Can't rename</span> {data.rename_blocked}.</p>
             )}
@@ -257,7 +235,6 @@ export function Health() {
                 {renames.map((r) => (
                   <tr key={r.file}>
                     <td className="mono tiny" style={{ overflowWrap: 'anywhere' }}>{baseName(r.file)}</td>
-                    <td aria-hidden="true">→</td>
                     <td className="mono tiny" style={{ overflowWrap: 'anywhere' }}>{baseName(r.to)}
                       {r.reason && <div className="muted" style={{ fontFamily: 'var(--font)' }}>{r.reason}</div>}</td>
                     <td><button className="btn btn-sm" type="button" disabled={busy || r.writable === false}
@@ -270,11 +247,9 @@ export function Health() {
         )}
 
         {fixed.map((t, i) => (
-          <div key={i} style={{ padding: '14px 18px', fontSize: 13, color: 'var(--muted)', display: 'flex', gap: 10, borderTop: '1px solid var(--raised)' }}>
-            <span className="c-ready">Fixed</span><span>{t}</span>
-          </div>
+          <p key={i} className="c-ready" style={{ margin: 0 }}>{t}</p>
         ))}
-      </section>
+      </section>}
 
       <System />
 
@@ -285,7 +260,7 @@ export function Health() {
           <p style={{ margin: 0 }}>becomes</p>
           <p className="mono tiny" style={{ overflowWrap: 'anywhere', margin: 0 }}>{baseName(confirm.to)}</p>
           {confirm.reason && <p className="muted tiny" style={{ margin: 0 }}>{confirm.reason}</p>}
-          <p className="muted tiny" style={{ margin: 0 }}>Plex picks the new name up on its next scan. Sonarr and Radarr may want a rescan too.</p>
+          <p className="muted tiny" style={{ margin: 0 }}>Plex sees the new name on its next scan.</p>
           <div className="row">
             <button className="btn btn-primary" type="button" disabled={busy} onClick={() => rename(confirm)}>Rename</button>
             <button className="btn" type="button" onClick={() => setConfirm(null)}>Cancel</button>

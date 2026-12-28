@@ -7,15 +7,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
 import { askTo } from '../lib/agent.js';
+import { rise } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { isTeaser, plexStep, underHow } from '../lib/virtual.js';
 import { flatSegments } from '../lib/timeline.js';
 import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
 import { useApi } from '../lib/store.js';
-import { ArtPoster, Crumbs, enc } from '../components/kit.jsx';
-import { Dialog, ErrorBox, Loading } from '../components/ui.jsx';
-import { PreviewBadge, filmColours } from '../components/v2.jsx';
+import { ArtPoster, enc, hm } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { Dialog, ErrorBox, Loading, MoreMenu } from '../components/ui.jsx';
+import { filmColours } from '../components/v2.jsx';
 import { CutPlayer } from '../components/CutPlayer.jsx';
 import { sourceFrameUrl } from '../components/ScenePlayer.jsx';
 import { sharePath } from '../lib/community.js';
@@ -386,6 +388,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
         if (weakCount(rep)) return;
       }
       await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: null, quality: 'best', to_plex: toPlex } });
+      rise({ mood: 'sit' });
       reloadJobs();
     } catch (x) {
       if (alive.current) setErr(x.message || String(x));
@@ -433,8 +436,8 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
   return (
     <section className="build-band cutp-band" aria-label="Build">
       <div>
-        <div className="hd cutp-band-hd">This is a preview, not the finished file.</div>
-        {encode && e && !e.gpu && <div className="cutp-dim cutp-band-sub">GPU encoding is off. <Link to="/settings?section=render">Settings</Link></div>}
+        <div className="hd cutp-band-hd">This is a preview.</div>
+        {encode && e && !e.gpu && <div className="cutp-dim cutp-band-sub">Your graphics card is off. <Link to="/settings?part=making">Use it</Link></div>}
         {at?.under && <div className="cutp-dim cutp-band-sub">It goes under {at.under} in Plex. {underHow(at.under)}</div>}
         {required.length > 0 && <div className="cutp-band-sub c-danger">Missing {required.map((m) => m.note || doc.sources[m.src]?.note || m.src).join(', ')}</div>}
         {weak > 0 && <div className="cutp-band-sub"><span className="state state-look">{weak} cut point{weak === 1 ? '' : 's'} to check</span> <Link to={`/cuts/${enc(id)}/build`}>Check them</Link></div>}
@@ -545,40 +548,33 @@ export function CutDetail() {
   const plex = Boolean(settings.data?.library?.plex?.url);
 
   return (
-    <div className="page cutp">
+    <div className="page">
+      <Top crumbs={[crumb.root]}>
+        {sharing && segs.length > 0 && <Link className="btn" to={sharePath('timeline', id)}>Share</Link>}
+        <MoreMenu LinkAs={Link} items={[
+          ['Find scenes', { to: `/cuts/${enc(id)}/find` }],
+          segs.length > 0 && ['Ask your AI to change it', { to: askTo({ cut: id }) }],
+          ['New poster', () => setPosterOpen('1')],
+        ]} />
+      </Top>
+      <div className="cutp">
       <aside className="cutp-side" aria-label="Poster and details">
         <CutPoster id={id} ai={ai} title={doc.title} sub={posterSub} />
-        <button type="button" className="btn" onClick={() => setPosterOpen('1')}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
-          New poster
-        </button>
         <dl className="cutp-dl">
           {credits.author && <div><dt className="lab">Made by</dt><dd>{credits.author}</dd></div>}
           {credits.based_on && <div><dt className="lab">Based on</dt><dd>{credits.based_on}</dd></div>}
           {url && <div><dt className="lab">Repository</dt><dd><a href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\/(www\.)?(github\.com\/)?/, '')}</a></dd></div>}
-          <div>
-            <dt className="lab">Cut points</dt>
-            <dd className={report ? undefined : 'cutp-dim'}>{report ? 'Matched to your files' : 'Not matched to your files yet'}</dd>
-          </div>
         </dl>
       </aside>
 
       <div className="cutp-main">
-        <Crumbs items={[crumb.root]} />
-        <div className="lab cutp-kicker">Cut</div>
         <h1 className="cutp-title">{doc.title}</h1>
-        <div className="cutp-meta">
-          {franchise && <span className="cutp-franchise">{franchise}</span>}
-          <span className="mono tiny cutp-dim">
-            {fmtTime(total)} · {segs.length} scene{segs.length === 1 ? '' : 's'}{nFilms ? ` from ${nFilms} film${nFilms === 1 ? '' : 's'}` : ''}
-          </span>
-        </div>
+        <p className="thing-meta cutp-meta">{[franchise !== doc.title && franchise, hm(total / 60), `${segs.length} scene${segs.length === 1 ? '' : 's'}`, nFilms && `${nFilms} film${nFilms === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
 
         {segs.length > 0 && (
           <section className="cutp-player" aria-label="Preview player">
             <CutPlayer ref={player} id={id} segs={segs} filmOf={filmOf} srcOrder={srcOrder} srcName={name}
               start={n} onSegment={(k) => setScene(String(k))} />
-            <span className="cutp-badge"><PreviewBadge /></span>
           </section>
         )}
 
@@ -593,18 +589,13 @@ export function CutDetail() {
         )}
 
         <section className="cutp-build" aria-labelledby="cutp-in">
-          <div className="cutp-build-head">
-            <h2 id="cutp-in">In this build</h2>
-            <span className="mono tiny cutp-dim">{segs.length} scene{segs.length === 1 ? '' : 's'} · {nFilms} film{nFilms === 1 ? '' : 's'} · {fmtTime(total)}</span>
-            {sharing && segs.length > 0 && <Link className="cutp-find" to={sharePath('timeline', id)}>Share</Link>}
-            {segs.length > 0 && <Link className="cutp-find" to={askTo({ cut: id })} state={crumb.state}>Change it with AI</Link>}
-            <Link className="cutp-find" to={`/cuts/${enc(id)}/find`}>Find scenes</Link>
-          </div>
+          <h2 id="cutp-in">Its scenes</h2>
           {segs.length > 0
             ? <FilmGroups id={id} doc={doc} segs={segs} filmOf={filmOf} colour={colour} current={n}
               onPick={(k) => { setScene(String(k)); player.current?.seekSegment(k, false); }} />
             : <p className="cutp-dim" style={{ margin: 0 }}>No scenes yet. <Link to={`/cuts/${enc(id)}/find`}>Find scenes</Link></p>}
         </section>
+      </div>
       </div>
 
       {posterOpen && (

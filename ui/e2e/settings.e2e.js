@@ -12,7 +12,8 @@ const SECTIONS = [
 
 test('settings renders every section', async ({ page }) => {
   await page.goto('/settings');
-  const nav = page.getByRole('navigation', { name: 'Settings' });
+  await page.getByRole('link', { name: 'All', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: 'Settings', exact: true });
   await expect(nav.getByRole('button')).toHaveText(SECTIONS.map(([, label]) => label));
   for (const [id, label] of SECTIONS) {
     await nav.getByRole('button', { name: label, exact: true }).click();
@@ -76,7 +77,6 @@ test('secrets show as dots and Marcarr lists its status', async ({ page }) => {
 test('the logs page loads entries', async ({ page }) => {
   await page.goto('/logs');
   await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible();
-  await expect(page.getByText(/\d+ entries/)).toBeVisible();
   await expect(page.getByText(/FansCut .* started/)).toBeVisible();
 });
 
@@ -84,9 +84,7 @@ test('About uses the shared panel rows', async ({ page }) => {
   await page.goto('/settings?section=about');
   const section = page.getByRole('region', { name: 'About' });
   await expect(section.getByText('Version', { exact: true })).toBeVisible();
-  await expect(section.getByText('This is the version that’s running.')).toBeVisible();
   await expect(section.getByText('Uptime', { exact: true })).toBeVisible();
-  await expect(section.getByText('How long this process has been running.')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Check', exact: true })).toBeVisible();
   await expect(section.getByText('Data folder', { exact: true })).toBeVisible();
   await expect(section.getByRole('link', { name: 'Open logs' })).toBeVisible();
@@ -102,7 +100,8 @@ test('leaving with unsaved changes uses the kit dialog, not window.confirm', asy
   await page.goto('/settings?section=cut');
   await page.getByLabel('Pad').fill('3.5');
   await expect(page.getByText('Unsaved changes')).toBeVisible();
-  await page.getByRole('link', { name: 'Logs' }).click();
+  const menu = page.locator('nav.side');
+  await menu.getByRole('link', { name: 'Settings' }).click(); // the short page: the edits would go
   const dialog = page.getByRole('dialog', { name: 'Leave settings?' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText('You have unsaved changes. Leave this page?')).toBeVisible();
@@ -110,9 +109,9 @@ test('leaving with unsaved changes uses the kit dialog, not window.confirm', asy
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/section=cut/);
   await expect(page.getByText('Unsaved changes')).toBeVisible();
-  await page.getByRole('link', { name: 'Logs' }).click();
+  await menu.getByRole('link', { name: 'Activity' }).click();
   await page.getByRole('dialog', { name: 'Leave settings?' }).getByRole('button', { name: 'Leave' }).click();
-  await expect(page).toHaveURL(/\/logs/);
+  await expect(page).toHaveURL(/\/jobs/);
   expect(nativeConfirm).toBe(0);
 });
 

@@ -36,6 +36,7 @@ afterEach(async () => {
 
 const settle = () => act(async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setTimeout(r, 0); }); });
 const button = (text) => [...box.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+const more = () => act(async () => button('More').click());
 async function open() {
   root = createRoot(box);
   await act(async () => root.render(
@@ -46,6 +47,7 @@ async function open() {
 it('still makes a playlist of a series Discover only offers as a merged movie', async () => {
   suggestions = [merge];
   await open();
+  await more();
   await act(async () => button('Play in order').click());
   await settle();
   expect(sent).toEqual(['/api/suggestions/order:tmdb-77/install']);
@@ -54,6 +56,7 @@ it('still makes a playlist of a series Discover only offers as a merged movie', 
 it('says so when the story runs in another order than the films came out', async () => {
   suggestions = [merge, story];
   await open();
+  await more();
   expect(button('Play in order')).toBeUndefined();
   await act(async () => button('Play in story order').click());
   await settle();
