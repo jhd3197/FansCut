@@ -60,6 +60,12 @@ Sharing or exporting a cut takes about two thirds of the time, because FansCut r
 picture at each place once, where it did so twice. With the NVIDIA card turned on for building,
 it takes about a fifth.
 
+**A virtual movie keeps playing when one of its films is replaced.** When Radarr swaps a film
+for a better file, FansCut now prepares the movie again by itself, as it did for shows. It looks
+every ten minutes, so it is usually done before anyone presses play, and Plex gets the new
+version. A film whose start or end you picked by hand, and whose new file has another length, is
+left for you: it would be cut in the wrong place.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
