@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
 with whether you have it. It says when a cut needs an Extended version and your file's name
