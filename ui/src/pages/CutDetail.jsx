@@ -32,10 +32,13 @@ export function repoUrl(credits = {}) {
   return null;
 }
 
-// "about 30 GB" / "about 800 MB"
+// "about 30 GB" / "about 800 MB" / "about 20 MB"
 export function gb(bytes) {
   if (!bytes) return '';
-  return bytes >= 1e9 ? `about ${Math.round(bytes / 1e9)} GB` : `about ${Math.max(1, Math.round(bytes / 1e8) * 100)} MB`;
+  const mb = bytes / 1e6;
+  if (mb >= 950) return `about ${Math.round(mb / 1000)} GB`;
+  const step = mb >= 95 ? 100 : mb >= 9.5 ? 10 : 1;
+  return `about ${Math.max(1, Math.round(mb / step) * step)} MB`;
 }
 
 // "about 2 h 10 min" for an estimate

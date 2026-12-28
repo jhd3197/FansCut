@@ -61,7 +61,7 @@ def _core(client) -> Core:
 
 def _mock_repo(rsps, sha=SHA1, doc=TOOK):
     rsps.add(responses.GET, API, json={"default_branch": "dev"})
-    rsps.add(responses.GET, f"{API}/commits/dev", json={"sha": sha})
+    rsps.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": sha}})
     rsps.add(responses.GET, f"{API}/contents/fanscut.json?ref={sha}", body=json.dumps(doc))
     rsps.add(responses.GET, "https://example.org/took.jpg", body=b"\xff\xd8jpeg",
              content_type="image/jpeg")
@@ -80,14 +80,14 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     assert row["repo"] == "jhd3197/took" and row["poster"].endswith(".jpg")
 
     # same SHA: nothing changes
-    sonarr_mock.add(responses.GET, f"{API}/commits/dev", json={"sha": SHA1})
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA1}})
     ups = client.get("/api/cuts/updates").json()["installs"]
     assert ups[0]["update"] is False
 
     # the repo moved on: update pulls the new recipe into the same timeline
     new = {**TOOK, "title": "Took (v2)",
            "parts": [{"title": "Took", "segments": [{"src": "AUJ", "start": 2.0, "end": 9.0}]}]}
-    sonarr_mock.add(responses.GET, f"{API}/commits/dev", json={"sha": SHA2})
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA2}})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
                     body=json.dumps(new))
     ups = client.get("/api/cuts/updates").json()["installs"]
@@ -104,7 +104,7 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     newer = {**new, "parts": [{"title": "Took", "segments": [
         {"src": "AUJ", "start": 3.0, "end": 9.0}]}]}
     sha3 = "c" * 40
-    sonarr_mock.add(responses.GET, f"{API}/commits/dev", json={"sha": sha3})
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": sha3}})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={sha3}",
                     body=json.dumps(newer))
     up2 = client.post(f"/api/cuts/{out['id']}/update").json()
@@ -122,7 +122,7 @@ def test_install_rejects_non_github(client):
 def test_private_repo_names_the_token(client, sonarr_mock):
     sonarr_mock.add(responses.GET, API, status=404)
     r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
-    assert r.status_code == 400 and "GitHub token" in r.json()["detail"]
+    assert r.status_code == 404 and "GitHub token" in r.json()["detail"]
 
 
 def test_catalogue_rates_entries(client, sonarr_mock):
@@ -139,6 +139,23 @@ def test_stars_are_the_votes(client, sonarr_mock):
         "jhd3197/low-water": 12, "jhd3197/took": "many", "x/y": True}})
     cuts = client.get("/api/catalogue").json()["cuts"]
     assert [(c["name"], c["stars"]) for c in cuts] == [("Low Water", 12), ("Took", 0)]
+
+
+def test_only_a_tag_needs_the_throttled_question(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, f"{API}/branches/v1", status=404)
+    sonarr_mock.add(responses.GET, f"{API}/commits/v1", json={"sha": SHA2})
+    sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
+                    body=json.dumps({k: v for k, v in TOOK.items() if k != "poster"}))
+    r = client.post("/api/cuts/install",
+                    json={"url": "https://github.com/jhd3197/took", "ref": "v1"})
+    assert r.status_code == 200 and r.json()["sha"] == SHA2
+
+
+def test_adding_a_cut_while_github_is_busy_says_to_wait(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, API, status=429)
+    r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
+    assert r.status_code == 502 and "try again" in r.json()["detail"]
+    assert client.get("/api/cuts").json()["cuts"] == []
 
 
 def test_the_list_works_without_stars(client, sonarr_mock):

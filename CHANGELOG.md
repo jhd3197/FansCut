@@ -25,6 +25,11 @@ always keeps the same one. It used to be a few plain shapes.
 The page of a show and the page of a film series show the real posters. They had a coloured
 tile with the name on it, even when the posters were there.
 
+**Add this cut** works without a GitHub token again. GitHub refused the question FansCut asked
+it, with error 429. When GitHub doesn't answer, FansCut now says to wait a few minutes.
+
+The page of a cut no longer says "about 1 MB" for a film smaller than 50 MB, such as a teaser.
+
 **Teasers go under their film.** Add to Plex puts a teaser or trailer you built under its film
 or show, as the film's trailer, and no longer in the library as a film of its own. For that
 FansCut puts a copy in the film's folder, in `Trailers`; it never writes over a file of yours,
