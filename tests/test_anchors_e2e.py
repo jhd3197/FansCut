@@ -231,6 +231,36 @@ def test_a_whole_cut_moves_with_the_picture(releases, author_anchors, name, abou
         round(t + frames / 24, 3) for t in author_anchors]
 
 
+def _settled(path: str, marks: dict[float, dict[str, str]]) -> dict[float, dict]:
+    found = [{"t": t, **anchors.find_in_file(FF, FP, path, t, a)} for t, a in marks.items()]
+    rec, _ = anchors.settle(FF, FP, path, anchors.reconcile(found), list(marks.values()))
+    return {b["t"]: b for b in rec["boundaries"]}
+
+
+@pytest.mark.parametrize("late", [0, 2300])
+def test_a_silent_moment_is_not_out_of_step(releases, tmp_path, late):
+    """As at the end of the credits: silence fits 4 seconds earlier just as well."""
+    film, copy = tmp_path / "film.mkv", tmp_path / "copy.mkv"
+    _run(["-i", str(releases["base"]), "-af", "volume=0:enable='between(t,50,72)'",
+          "-c:v", "copy", "-c:a", "aac"], film)
+    _run(["-i", str(film), "-vf", f"tpad=start_duration={late / 1000}", "-af", f"adelay={late}",
+          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"], copy)
+    marks = {t: anchors.make_anchors(FF, str(film), t, FP)
+             for t in (15.0, 30.5, 61.0, 85.0, 100.0)}
+    got = _settled(str(copy), marks)
+    assert not any(b["outlier"] or b["low_confidence"] for b in got.values())
+    moved = {round(b["corrected"] - t, 3) for t, b in got.items()}
+    assert len(moved) == 1 and moved.pop() == pytest.approx(late / 1000, abs=0.2)
+
+
+def test_a_scene_that_really_moved_stays_in_doubt(releases):
+    marks = {t: anchors.make_anchors(FF, str(releases["base"]), t, FP)
+             for t in (10.0, 20.0, 30.5, 40.0, 100.0)}
+    got = _settled(str(releases["blockcut"]), marks)
+    assert [t for t, b in got.items() if b["outlier"]] == [100.0]
+    assert got[100.0]["offset"] == pytest.approx(-30, abs=0.3)
+
+
 def test_a_nearly_still_picture_does_not_move_the_cut():
     """It fits one frame as well as the next, so the places that are sure decide."""
     assert anchors.agreed([(-60, 2.0), (-60, 0.8), (-60, 1.1), (-60, 0.4), (-61, 0.01)]) == -60

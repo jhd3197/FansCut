@@ -64,7 +64,9 @@ when it isn't there. A cut with 166 scenes from three 4K films took 3 minutes, w
 to 30. The scenes are also found at the right moment now, not a tenth of a second later: that
 was put right afterwards for most copies, but not for one that runs faster or has parts cut out.
 While it looks, FansCut no longer checks in the background which film series can be joined, which
-made it take half as long again on a new install.
+made it take half as long again on a new install. It also no longer asks you to check a place
+that is right: a cut that ends in silence, like the end of the credits, was found a few seconds
+too early, because silence sounds the same everywhere.
 
 Sharing or exporting a cut takes about two thirds of the time, because FansCut reads the
 picture at each place once, where it did so twice. With the NVIDIA card turned on for building,
