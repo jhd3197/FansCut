@@ -25,7 +25,7 @@ from urllib.parse import urlparse, urlsplit
 
 import requests
 from marcarr.common.clients import read_capped as _read_capped
-from marcarr.common.errors import AppError
+from marcarr.common.errors import AppError, ClientError, NotFoundError
 
 from .library import known
 
@@ -177,6 +177,14 @@ def _optional_tag_rules(raw: Any) -> dict[str, Any] | None:
     return out
 
 
+class NotOnGitHub(CommunityError, NotFoundError):
+    """GitHub answered 404."""
+
+
+class GitHubBusy(CommunityError, ClientError):
+    """GitHub can't be reached or refuses for now. Worth asking again later."""
+
+
 class GitHub:
     """Just enough of GitHub: default branch, branch head SHA, raw file at a SHA."""
 
@@ -196,13 +204,16 @@ class GitHub:
         try:
             r = self.s.get(url, headers=headers, timeout=self.timeout, stream=True)
         except requests.RequestException as exc:
-            raise CommunityError(f"GitHub unreachable: {exc.__class__.__name__}") from exc
+            raise GitHubBusy(f"GitHub unreachable: {exc.__class__.__name__}") from exc
         with r:
             if r.status_code == 404:
-                raise CommunityError("not found on GitHub (private repo? set a GitHub token "
-                                     "in Settings)")
+                raise NotOnGitHub("not found on GitHub (private repo? set a GitHub token "
+                                  "in Settings)")
+            if r.status_code in (403, 429):
+                raise GitHubBusy("GitHub is not answering right now. It limits how often it "
+                                 "can be asked: wait a few minutes and try again")
             if r.status_code >= 400:
-                raise CommunityError(f"GitHub returned HTTP {r.status_code}")
+                raise GitHubBusy(f"GitHub returned HTTP {r.status_code}")
             body = _read_capped(r, limit)  # stop reading at the cap, not after it
             if body is None:
                 raise CommunityError("file too large")
@@ -213,10 +224,21 @@ class GitHub:
         """(branch, commit sha) of `ref`, or of the default branch."""
         api = f"https://api.github.com/repos/{repo.slug}"
         branch = ref or self._get(api).json().get("default_branch") or "main"
-        sha = self._get(f"{api}/commits/{branch}").json().get("sha", "")
+        # GitHub refuses /commits/ to anyone without a token (HTTP 429) far sooner than
+        # /branches/. Only a tag or a commit still needs it.
+        try:
+            commit = self._get(f"{api}/branches/{branch}").json().get("commit") or {}
+        except NotOnGitHub:
+            commit = self._get(f"{api}/commits/{branch}").json()
+        sha = commit.get("sha", "")
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise CommunityError("GitHub sent no commit SHA")
         return branch, sha
+
+    def newest(self, repo: Repo, path: str) -> bytes:
+        """A file as it is on the default branch. This host is not counted as an API call, so
+        looking at a cut never uses up what adding it needs."""
+        return self._get(f"https://raw.githubusercontent.com/{repo.slug}/HEAD/{path}").content
 
     def raw(self, repo: Repo, sha: str, path: str) -> bytes:
         url = f"https://api.github.com/repos/{repo.slug}/contents/{path}?ref={sha}"

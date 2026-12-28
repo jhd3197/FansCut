@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 import responses
+from marcarr.common.errors import AppError
+from marcarr.common.jobs import JobContext
 
 from fanscut import community
 from fanscut.core import Core
@@ -61,7 +64,7 @@ def _core(client) -> Core:
 
 def _mock_repo(rsps, sha=SHA1, doc=TOOK):
     rsps.add(responses.GET, API, json={"default_branch": "dev"})
-    rsps.add(responses.GET, f"{API}/commits/dev", json={"sha": sha})
+    rsps.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": sha}})
     rsps.add(responses.GET, f"{API}/contents/fanscut.json?ref={sha}", body=json.dumps(doc))
     rsps.add(responses.GET, "https://example.org/took.jpg", body=b"\xff\xd8jpeg",
              content_type="image/jpeg")
@@ -80,14 +83,14 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     assert row["repo"] == "jhd3197/took" and row["poster"].endswith(".jpg")
 
     # same SHA: nothing changes
-    sonarr_mock.add(responses.GET, f"{API}/commits/dev", json={"sha": SHA1})
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA1}})
     ups = client.get("/api/cuts/updates").json()["installs"]
     assert ups[0]["update"] is False
 
     # the repo moved on: update pulls the new recipe into the same timeline
     new = {**TOOK, "title": "Took (v2)",
            "parts": [{"title": "Took", "segments": [{"src": "AUJ", "start": 2.0, "end": 9.0}]}]}
-    sonarr_mock.add(responses.GET, f"{API}/commits/dev", json={"sha": SHA2})
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA2}})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
                     body=json.dumps(new))
     ups = client.get("/api/cuts/updates").json()["installs"]
@@ -104,7 +107,7 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     newer = {**new, "parts": [{"title": "Took", "segments": [
         {"src": "AUJ", "start": 3.0, "end": 9.0}]}]}
     sha3 = "c" * 40
-    sonarr_mock.add(responses.GET, f"{API}/commits/dev", json={"sha": sha3})
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": sha3}})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={sha3}",
                     body=json.dumps(newer))
     up2 = client.post(f"/api/cuts/{out['id']}/update").json()
@@ -112,6 +115,82 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     assert kinds == ["timeline_sync", "timeline_render"]
     assert client.put("/api/timelines/nope/options", json={"auto_rebuild": True}).status_code == 404
     assert client.get(f"/api/timelines/{out['id']}").json()["title"] == "Took (v2)"
+
+
+def test_a_tag_is_no_branch_and_still_installs(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, f"{API}/branches/v1", status=404)
+    sonarr_mock.add(responses.GET, f"{API}/commits/v1", json={"sha": SHA2})
+    sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
+                    body=json.dumps({k: v for k, v in TOOK.items() if k != "poster"}))
+    r = client.post("/api/cuts/install",
+                    json={"url": "https://github.com/jhd3197/took", "ref": "v1"})
+    assert r.status_code == 200 and r.json()["sha"] == SHA2
+
+
+def test_a_busy_github_says_to_wait(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, API, status=429)
+    r = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took"})
+    assert r.status_code == 502 and "try again" in r.json()["detail"]
+    assert client.get("/api/cuts").json()["cuts"] == []
+
+
+def test_a_look_says_what_it_takes_and_adds_nothing(client, sonarr_mock):
+    raw = "https://raw.githubusercontent.com/jhd3197/took/HEAD/fanscut.json"
+    doc = {**TOOK, "sources": {"AUJ": {**TOOK["sources"]["AUJ"], "duration": 100.0}}}
+    sonarr_mock.add(responses.GET, raw, body=json.dumps(doc))
+    for _ in range(2):  # the second one is not asked again
+        out = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/took"}).json()
+    assert len([c for c in sonarr_mock.calls if c.request.url == raw]) == 1
+    assert out["title"] == "Took" and out["by"] == "jhd3197" and out["installed"] is None
+    film = out["films"][0]
+    assert (film["kept"], film["length"], film["bands"]) == (8, 100, [[10.0, 90.0, 0.0]])
+    assert client.get("/api/cuts").json()["cuts"] == []
+
+
+def test_one_button_adds_it_and_makes_it_once(client, sonarr_mock):
+    core = _core(client)
+    core.worker.stop()  # the jobs stay queued, to be looked at
+    _mock_repo(sonarr_mock)
+    out = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took",
+                                              "to_plex": True}).json()
+    jobs = [client.get(f"/api/jobs/{j}").json() for j in out["jobs"]]
+    assert [j["kind"] for j in jobs] == ["timeline_sync", "timeline_render"]
+    assert jobs[1]["payload"]["to_plex"] is False  # there is no Plex here
+    again = client.post("/api/cuts/make", json={"id": out["id"]}).json()
+    assert sorted(again["jobs"]) == sorted(out["jobs"])
+    films = client.get(f"/api/cuts/{out['id']}/films").json()
+    assert films["repo"] == "https://github.com/jhd3197/took" and films["films"][0]["src"] == "AUJ"
+    assert client.post("/api/cuts/make", json={"id": "nope"}).status_code == 404
+    # nothing there is not the same as GitHub not answering
+    _mock_repo_missing(sonarr_mock)
+    gone = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/nothing"})
+    assert gone.status_code == 404
+
+
+def _mock_repo_missing(rsps):
+    rsps.add(responses.GET,
+             "https://raw.githubusercontent.com/jhd3197/nothing/HEAD/fanscut.json", status=404)
+
+
+def test_building_waits_until_the_films_are_lined_up(client, sonarr_mock):
+    """The two jobs run at the same time: without the wait the first build of every cut fails."""
+    core = _core(client)
+    core.worker.stop()
+    _mock_repo(sonarr_mock)
+    out = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took",
+                                              "to_plex": False}).json()
+    sync, render = out["jobs"]
+    ctx = JobContext(core.jobs, render, threading.Event())
+    waiting = threading.Thread(target=core._wait_for_sync, args=(out["id"], ctx))
+    waiting.start()
+    waiting.join(1)
+    assert waiting.is_alive()
+    core.jobs.update(sync, status="done")
+    waiting.join(5)
+    assert not waiting.is_alive()
+    core.jobs.update(sync, status="failed", message="no file in this library")
+    with pytest.raises(AppError, match="no file in this library"):
+        core._wait_for_sync(out["id"], ctx)
 
 
 def test_install_rejects_non_github(client):
@@ -122,7 +201,7 @@ def test_install_rejects_non_github(client):
 def test_private_repo_names_the_token(client, sonarr_mock):
     sonarr_mock.add(responses.GET, API, status=404)
     r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
-    assert r.status_code == 400 and "GitHub token" in r.json()["detail"]
+    assert r.status_code == 404 and "GitHub token" in r.json()["detail"]
 
 
 def test_catalogue_rates_entries(client, sonarr_mock):

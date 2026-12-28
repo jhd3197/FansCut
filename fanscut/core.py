@@ -122,6 +122,9 @@ class Core:
         from .timeline.plex import BuiltInPlex
 
         self.built_in_plex = BuiltInPlex(self)
+        from .oneclick import OneClick
+
+        self.one_click = OneClick(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -1117,6 +1120,22 @@ class Core:
                                    "toggles": toggles, "collection": collection,
                                    "quality": quality, "to_plex": to_plex})
 
+    def _wait_for_sync(self, tid: str, ctx: JobContext) -> None:
+        """A cut is lined up and built by two jobs, and they run in lanes of their own: this one
+        waits until the other is done, and stops when that one failed."""
+        while True:
+            row = next((r for r in self.db.query(
+                "SELECT status, message, payload FROM jobs WHERE kind = 'timeline_sync'"
+                " ORDER BY created_at DESC, rowid DESC")
+                if json.loads(r["payload"]).get("timeline_id") == tid), None)
+            if row is None or row["status"] not in ("queued", "running"):
+                break
+            ctx.phase(1, 5, "Line up the films first")
+            time.sleep(0.5)
+        if row and row["status"] in ("failed", "cancelled") and not self.timeline_sync_report(tid):
+            raise AppError(row["message"] if row["status"] == "failed" and row["message"]
+                           else "its films were not lined up")
+
     def _job_timeline_render(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .render import subs
         from .render.cache import render_hash
@@ -1124,6 +1143,7 @@ class Core:
         from .timeline import teaser
 
         tid = payload["timeline_id"]
+        self._wait_for_sync(tid, ctx)
         doc, key, report = self._timeline_ctx(tid)
         if not report:
             raise AppError("run sync first: POST /api/timelines/{id}/sync")
@@ -1505,6 +1525,20 @@ class Core:
                     took += float(st["seconds"])
         return made / took if took else None
 
+    def encode_speed(self, res: str, heavy: bool, gpu: bool, fast: bool = False
+                     ) -> tuple[float, bool]:
+        """(output seconds a second of encoding makes, whether that was measured here).
+        `heavy`: x265 on the processor, as for HDR."""
+        if speed := self._measured_speed("encode", res, fast, gpu):
+            return speed, True
+        kind = "fast" if fast and res == "4k" else "encode"
+        speed = self.TYPICAL_SPEED[(kind, res)]
+        if gpu:
+            speed *= self.GPU_FACTOR[kind]
+        elif not fast and heavy:
+            speed *= self.HEVC_FACTOR
+        return speed, False
+
     FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
 
     def timeline_estimate(self, tid: str, variant: str | None = None) -> dict[str, Any]:
@@ -1544,18 +1578,15 @@ class Core:
             seconds, basis, size = 0.0, "measured", 0.0
             for p, there in zip(live, copied, strict=True):
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
-                speed = self._measured_speed(mode, res, fast, gpu)
-                if speed is None:
+                if mode == "copy":
+                    speed = self._measured_speed(mode, res, fast, gpu)
+                    known = speed is not None
+                    speed = speed or self.TYPICAL_SPEED["copy"]
+                else:
+                    speed, known = self.encode_speed(
+                        res, hdr or self.cfg.ffmpeg.video_codec == "hevc", gpu, fast)
+                if not known:
                     basis = "typical"
-                    if mode == "copy":
-                        speed = self.TYPICAL_SPEED["copy"]
-                    else:
-                        kind = "fast" if fast and res == "4k" else "encode"
-                        speed = self.TYPICAL_SPEED[(kind, res)]
-                        if gpu:
-                            speed *= self.GPU_FACTOR[kind]
-                        elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
-                            speed *= self.HEVC_FACTOR
                 seconds += (p["runtime"] - there) / speed + there / self.TYPICAL_SPEED["copy"]
                 seconds += 10  # opening files and writing the part
                 for sg in p["segments"]:

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from .. import browse
@@ -66,6 +66,30 @@ def catalogue(core: CoreDep) -> dict[str, Any]:
 def install_cut(core: CoreDep, body: InstallBody) -> dict[str, Any]:
     """Install (or update) a cut from its GitHub repo; records the commit SHA."""
     return core.install_cut(body.url, body.ref)
+
+
+class MakeBody(BaseModel):
+    url: str | None = Field(default=None, max_length=300)
+    id: str | None = Field(default=None, max_length=100)
+    to_plex: bool = False
+
+
+@router.get("/cuts/look", dependencies=[Depends(rate_limit("look", 30, 60))])
+def look_at_cut(core: CoreDep, url: Annotated[str, Query(max_length=300)]) -> dict[str, Any]:
+    """What a cut on GitHub takes from each film, and how long it takes to make."""
+    return core.one_click.look(url)
+
+
+@router.post("/cuts/make", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
+def make_cut(core: CoreDep, body: MakeBody) -> dict[str, Any]:
+    """One button: add the cut when it isn't there yet, then make the movie."""
+    return core.one_click.make(body.url, body.id, body.to_plex)
+
+
+@router.get("/cuts/{tid}/films")
+def cut_films(core: CoreDep, tid: str) -> dict[str, Any]:
+    """What a cut in My cuts takes from each film."""
+    return core.one_click.of(tid)
 
 
 @router.get("/cuts/updates")
