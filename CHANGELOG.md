@@ -29,11 +29,12 @@ to show less motion.
 
 The search on **Community** also takes the GitHub address of a cut somebody sent you.
 
-**Add this cut** works without a GitHub token again. GitHub refused the question FansCut asked
-it, with error 429. When GitHub doesn't answer, FansCut says so and tries again by itself.
+When GitHub doesn't answer while you add a cut, FansCut says so and tries again by itself.
 
 A cut that was built right after it was added could stop with "run sync first". The build now
 waits until the films are lined up.
+
+## 0.1.12
 
 **Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
 Codex or another agent on your computer. Choose what you want, such as a teaser, and which film
@@ -69,6 +70,9 @@ always keeps the same one. It used to be a few plain shapes.
 The page of a show and the page of a film series show the real posters. They had a coloured
 tile with the name on it, even when the posters were there.
 
+**Add this cut** works without a GitHub token again. GitHub refused the question FansCut asked
+it, with error 429. When GitHub doesn't answer, FansCut now says to wait a few minutes.
+
 The page of a cut no longer says "about 1 MB" for a film smaller than 50 MB, such as a teaser.
 
 **Teasers go under their film.** Add to Plex puts a teaser or trailer you built under its film
@@ -89,7 +93,7 @@ A fast 1080p build of an HDR film is no longer marked as HDR inside, which could
 show it wrong. With ffmpeg 8 it also keeps the detail in the brightest places of films that
 go above 1,000 nits, as it already did with ffmpeg 7.
 
-In a big library the lists on Ideas, My cuts and Join a series are ready sooner. With about
+In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
 1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
 
 **Films from a plain folder** are listed much sooner, above all when the folder is on another
@@ -118,7 +122,7 @@ Sharing or exporting a cut takes about two thirds of the time, because FansCut r
 picture at each place once, where it did so twice. With the NVIDIA card turned on for building,
 it takes about a fifth.
 
-**A joined movie keeps playing when one of its films is replaced.** When Radarr swaps a film
+**A virtual movie keeps playing when one of its films is replaced.** When Radarr swaps a film
 for a better file, FansCut now prepares the movie again by itself, as it did for shows. It looks
 every ten minutes, so it is usually done before anyone presses play, and Plex gets the new
 version. A film whose start or end you picked by hand, and whose new file has another length, is
