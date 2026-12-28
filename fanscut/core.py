@@ -1845,7 +1845,7 @@ class Core:
 
     def catalogue(self) -> dict[str, Any]:
         """Every cut in the community index, rated against this library."""
-        from . import community, shares, suggest
+        from . import community, suggest
 
         movies, _ = self.library.list_movies()
         series, _ = self.library.list_series()
@@ -1862,7 +1862,7 @@ class Core:
         for e in self._index():
             sources, art = self._sources_here(e["sources"], films, shows)
             status, missing = community.availability(e, set(films), set(shows))
-            needs = shares.lacking(sources)
+            needs = community.lacking(sources)
             if needs and status == "ready":  # only some of a show's episodes
                 status = "partly"
             out.append({"id": f"repo:{e['slug']}", "kind": "community", "poster_kind": e["kind"],

@@ -21,6 +21,7 @@ import requests
 from marcarr.common.clients import read_capped
 from marcarr.common.errors import AppError, NotFoundError
 
+from .community import lacking
 from .library.service import same_show
 from .schema import dumps
 from .timeline import recipe
@@ -105,23 +106,6 @@ def read_list(doc: Any) -> list[dict[str, Any]]:
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     return out
-
-
-def lacking(sources: list[dict[str, Any]]) -> str:
-    """What the user lacks for a cut, in a sentence. "" = nothing."""
-    need = [s for s in sources if not s.get("optional")]
-    show = next((s for s in need if "episodes" in s), None)
-    if show and show["have"] < show["episodes"]:
-        return (f"You have {show['have']} of its {show['episodes']} episodes" if show["have"]
-                else f"You don't have {show['title']}")
-    films = [s for s in need if "tmdb" in s]
-    gone = [s["title"] for s in films if not s["have"]]
-    if not gone:
-        return ""
-    if len(gone) == 1:
-        return f"You don't have {gone[0]}"
-    return (f"You have {len(films) - len(gone)} of its {len(films)} films" if len(gone) < len(films)
-            else f"You have none of its {len(films)} films")
 
 
 def _signature(cut: dict[str, Any]) -> str:
