@@ -36,6 +36,9 @@ A fast 1080p build of an HDR film is no longer marked as HDR inside, which could
 show it wrong. With ffmpeg 8 it also keeps the detail in the brightest places of films that
 go above 1,000 nits, as it already did with ffmpeg 7.
 
+In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
+1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
