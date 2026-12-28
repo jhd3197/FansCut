@@ -5,11 +5,10 @@ import { useSearchParams } from 'react-router';
 import { IDEAS, agentPrompt } from '../lib/agent.js';
 import { useCrumbRoot, usePageTitle } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
-import { PageTitle } from '../components/Info.jsx';
-import { Crumbs } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import './AskAI.css';
 
-const TITLE = 'Make a cut with your AI agent';
+const TITLE = 'Ask your AI';
 
 export function AskAI() {
   const [params] = useSearchParams();
@@ -32,15 +31,14 @@ export function AskAI() {
   };
 
   return (
-    <div className="page ask">
-      <Crumbs items={[crumb.root, [TITLE]]} />
-      <PageTitle info="Any agent that runs on a computer which can open this page will do. An AI website can’t reach your FansCut.">{TITLE}</PageTitle>
+    <div className="page page-narrow ask">
+      <Top crumbs={[crumb.root, [TITLE]]} />
       <fieldset className="ask-ideas">
-        <legend className="lab">What should it make?</legend>
+        <legend className="sr-only">What should it make?</legend>
         {IDEAS.map((x) => (
           <label key={x.id} className="choice">
             <input type="radio" name="idea" checked={idea === x.id} onChange={() => setIdea(x.id)} />
-            <span className="stack" style={{ gap: 2 }}><b>{x.label}</b><span className="muted tiny">{x.note}</span></span>
+            <b>{x.label}</b>
           </label>
         ))}
       </fieldset>
@@ -53,7 +51,7 @@ export function AskAI() {
         </label>
       )}
       <div className="ask-prompt">
-        <label className="lab" htmlFor="ask-prompt">Paste this into Claude Code, Codex or another agent</label>
+        <label className="lab" htmlFor="ask-prompt">Paste this into Claude Code or Codex</label>
         <textarea id="ask-prompt" ref={box} readOnly rows={prompt.split('\n').length + 1} value={prompt} />
         <div className="row wrap">
           <button type="button" className="btn btn-primary" onClick={copy}>Copy the prompt</button>
@@ -61,8 +59,7 @@ export function AskAI() {
         </div>
       </div>
       <p className="ask-next">
-        It looks through the film, makes the cut and gives you a link to watch it here. It asks you before it builds
-        or shares anything, and your films stay as they are. <a href="/agent.md" target="_blank" rel="noreferrer">What the agent is told</a>
+        It gives you a link to watch it here, and asks before it builds or shares anything. <a href="/agent.md" target="_blank" rel="noreferrer">What the agent is told</a>
       </p>
     </div>
   );

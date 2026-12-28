@@ -20,8 +20,8 @@ export function forAll(ready) {
   const size = whole.reduce((sum, r) => sum + (r.copies?.size || 0), 0);
   return {
     label: whole.length === open.length ? `Add all ${whole.length} to Plex` : `Add the ${whole.length} complete ones to Plex`,
-    note: whole.some((r) => !r.checked) ? 'FansCut is still checking whether any of them needs copies that fit first.'
-      : size ? `With copies that fit, up to ${fmtBytes(size)} in all. The ones that need none are added first.` : '',
+    note: whole.some((r) => !r.checked) ? 'FansCut is still checking whether any of them needs a copy first.'
+      : size ? `With copies that fit, up to ${fmtBytes(size)}.` : '',
   };
 }
 

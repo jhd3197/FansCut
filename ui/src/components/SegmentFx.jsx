@@ -43,7 +43,7 @@ export function SegmentFx({ seg, set, first }) {
           <dd>
             <select className="sel" aria-label="Transition type" value={t} disabled={first} onChange={(e) => set('transition.type', e.target.value)}>
               {TRANSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              {t === 'join' && <option value="join">As in a virtual movie</option>}
+              {t === 'join' && <option value="join">As in a joined movie</option>}
             </select>
           </dd>
           {t !== 'cut' && t !== 'join' && (

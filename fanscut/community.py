@@ -235,6 +235,11 @@ class GitHub:
             raise CommunityError("GitHub sent no commit SHA")
         return branch, sha
 
+    def newest(self, repo: Repo, path: str) -> bytes:
+        """A file as it is on the default branch. This host is not counted as an API call, so
+        looking at a cut never uses up what adding it needs."""
+        return self._get(f"https://raw.githubusercontent.com/{repo.slug}/HEAD/{path}").content
+
     def raw(self, repo: Repo, sha: str, path: str) -> bytes:
         url = f"https://api.github.com/repos/{repo.slug}/contents/{path}?ref={sha}"
         return self._get(url, accept="application/vnd.github.raw").content

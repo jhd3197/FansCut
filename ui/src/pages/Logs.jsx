@@ -2,10 +2,13 @@
 import { useSearchParams } from 'react-router';
 import { useDebounced, usePageTitle } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
+import { Search } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { t } from '../i18n/index.js';
 
 const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'];
+const NAMES = { DEBUG: 'Everything', INFO: 'Normal', WARNING: 'Warnings', ERROR: 'Errors only' };
 const TAKE = 100;
 
 export function Logs() {
@@ -25,36 +28,26 @@ export function Logs() {
   const { data, error, loading, reload } = useApi(path);
   const info = data?.page_info;
   return (
-    <div className="page page-wide">
-      <div className="page-head">
-        <div>
-          <h1>{t('logs.title')}</h1>
-          <p className="muted">{t('logs.hint')}</p>
-        </div>
+    <div className="page">
+      <Top name={t('logs.title')} tabs="activity">
+        <Search value={search} onChange={(v) => set('q', v)} label="Search the log" />
+        <select className="inp" aria-label="Lowest level" value={level} onChange={(e) => set('level', e.target.value)}>
+          {LEVELS.map((l) => <option key={l} value={l}>{NAMES[l]}</option>)}
+        </select>
         <button className="btn" type="button" onClick={reload}>{t('common.refresh')}</button>
-      </div>
-      <div className="toolbar">
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <select className="inp" aria-label="Lowest level" value={level} onChange={(e) => set('level', e.target.value)}>
-            {LEVELS.map((l) => <option key={l} value={l}>{l} and up</option>)}
-          </select>
-          <input className="inp" type="search" placeholder="Search the log" aria-label="Search the log"
-            value={search} onChange={(e) => set('q', e.target.value)} />
-        </div>
-        {info && <span className="muted tiny">{t('logs.entries', { n: info.results })}</span>}
-      </div>
+      </Top>
       <ErrorBox error={error} onRetry={reload} />
       {loading && <Loading />}
       {data && (
-        <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto' }}>
           <table className="table logs">
             <tbody>
               {data.results.map((e, i) => (
                 <tr key={`${page}-${i}`} className={`log-${e.level.toLowerCase()}`}>
-                  <td className="mono tiny" style={{ whiteSpace: 'nowrap' }}>{e.ts}</td>
-                  <td className="mono tiny">{e.level}</td>
-                  <td className="mono tiny muted">{e.logger}</td>
-                  <td className="mono tiny" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  <td className="code tiny" style={{ whiteSpace: 'nowrap' }}>{e.ts.replace('T', ' ')}</td>
+                  <td className="code tiny">{e.level}</td>
+                  <td className="code tiny muted">{e.logger}</td>
+                  <td className="code tiny" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {e.message}{e.exc ? `\n${e.exc}` : ''}
                   </td>
                 </tr>
@@ -66,9 +59,9 @@ export function Logs() {
       )}
       {info && info.pages > 1 && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button className="btn btn-sm" type="button" disabled={page === 0} onClick={() => set('page', String(page - 1))}>Newer</button>
-          <span className="muted tiny">Page {page + 1} of {info.pages}</span>
-          <button className="btn btn-sm" type="button" disabled={page + 1 >= info.pages} onClick={() => set('page', String(page + 1))}>Older</button>
+          <button className="btn" type="button" disabled={page === 0} onClick={() => set('page', String(page - 1))}>Newer</button>
+          <span className="muted">Page {page + 1} of {info.pages}</span>
+          <button className="btn" type="button" disabled={page + 1 >= info.pages} onClick={() => set('page', String(page + 1))}>Older</button>
         </div>
       )}
     </div>

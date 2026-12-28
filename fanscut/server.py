@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from . import __version__, config, logs, security
 from .config import Config
 from .core import Core
+from .oneclick import OneClick
 from .routes import (
     auth,
     browse,
@@ -176,6 +177,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
     app = FastAPI(title="FansCut", version=__version__, lifespan=lifespan,
                   description="Self-hosted fan cuts: skip filler, trim recaps and openings.")
     app.state.core = core
+    app.state.one_click = OneClick(core)
     app.state.config_path = path
     app.state.started = time.time()
     app.state.worker_expected = start_worker

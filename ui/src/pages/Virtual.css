@@ -1,8 +1,4 @@
 /* A virtual movie and its credits picker. */
-.virt { max-width: 1080px; }
-.virt-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; }
-.virt-head > div { flex: 1 1 320px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.virt-head h1 { margin: 0; font-size: 32px; line-height: 1.1; }
 .virt-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .virt-status .progress { flex: 1 1 200px; max-width: 360px; }
 
@@ -19,11 +15,9 @@
 /* the library of them */
 .vset { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .vset .cap { flex: 1; }
-.vset .btn { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.vset-do { display: flex; flex-wrap: wrap; gap: 6px; }
+.vset .btn { align-self: flex-start; }
 .vset-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--raised); }
 .vset-list li { display: grid; grid-template-columns: minmax(140px, 260px) minmax(0, 1fr); gap: 4px 16px; padding: 9px 0; border-bottom: 1px solid var(--raised); }
-.virt-find { max-width: 320px; }
 
 .virt-films { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--raised); }
 .virt-film { display: grid; grid-template-columns: 24px 48px minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--raised); }
@@ -31,7 +25,6 @@
 .virt-thumb { width: 48px; }
 .virt-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .virt-name a { color: var(--text); font-weight: 600; }
-.virt-card { grid-column: 3 / -1; }
 
 .virt-episode { grid-template-columns: 30px minmax(0, 1fr) auto auto; padding-block: 7px; }
 .virt-season { display: flex; flex-direction: column; gap: 8px; }
@@ -88,9 +81,6 @@
 .tools { display: flex; flex-direction: column; gap: 28px; max-width: 560px; }
 
 /* how one leads into the next */
-.join-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px 20px; margin: 0; }
-.join-kinds dt { font-weight: 600; font-size: 13px; }
-.join-kinds dd { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .joins { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--raised); }
 .join-row { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 10px 20px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--raised); }
 .join-view { position: relative; display: block; min-width: 0; }

@@ -73,8 +73,8 @@ def _alone(core: Core, film: Any) -> dict[str, Any]:
     """The same steps without a Marcarr: FansCut finds the scenes and the lines itself."""
     own = core.scenes.own
     doc, job = own.read(film), own.job(film.key)
-    shots = _step("shots", "todo", "Not indexed")
-    speech = _step("speech", "todo", "Read with the shots")
+    shots = _step("shots", "todo", "Not found yet")
+    speech = _step("speech", "todo", "Found with the scenes")
     if doc:
         n, lines = len(doc["scenes"]), len(doc["lines"])
         shots = _step("shots", "done", f"{n} scene{'s' if n != 1 else ''}")
@@ -113,11 +113,11 @@ def status(core: Core, key: str) -> dict[str, Any]:
         state = STATE.get(i["state"], "todo")
         return state, i.get("detail") or ("Done" if state == "done" else todo)
 
-    shots = _merge("shots", [get(s, "Not indexed") for s in SHOWN["shots"]])
+    shots = _merge("shots", [get(s, "Not found yet") for s in SHOWN["shots"]])
     n = int(info.get("scenes") or 0)
     if shots["state"] == "done" and n:
         shots["detail"] = f"{shots['detail']}, {n} scene{'s' if n != 1 else ''}"
-    speech_state, speech_detail = get("subtitles", "Read with the shots")
+    speech_state, speech_detail = get("subtitles", "Found with the scenes")
     if speech_state == "off":
         speech_state, speech_detail = "todo", "No subtitles: transcribe the audio in Marcarr"
     faces = _merge("faces", [get(s, TODO[s]) for s in SHOWN["faces"]])

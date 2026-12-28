@@ -94,7 +94,8 @@ describe('the community page', () => {
     const [ready, rest] = box.querySelectorAll('section');
     expect(ready.textContent).toContain('All the Tides');
     expect(ready.textContent).toContain('4 h');
-    expect(rest.textContent).toContain('You don’t have Reef');
+    expect(rest.textContent).toContain('Films missing');
+    expect(rest.textContent).toContain('Reef');
   });
 
   it('adds a cut to Plex in one press and opens it', async () => {
@@ -120,10 +121,10 @@ describe('the community page', () => {
     await open('/community');
     const [ready, rest] = box.querySelectorAll('section');
     expect(ready.textContent).toContain('Teaser, 2 m');
-    expect(rest.textContent).toContain('Teaser. You don’t have Reef');
+    expect(rest.textContent).toContain('ReefTeaser');
     await act(async () => root.unmount());
     await open('/community/tides');
-    expect(box.textContent).toContain('Teaser, 36 scenes, 2 m, shared by Ana');
+    expect(box.textContent).toContain('Teaser, 36 scenes · 2 m · by Ana');
   });
 
   it('says so when nobody shared yet, or nobody answers', async () => {
@@ -185,7 +186,7 @@ describe('sharing one', () => {
   it('gives the link once it is shared, and takes it down on a second press', async () => {
     answers['/api/community/mine/virtual/v1'] = mine({ shared: { id: 'tides', url: 'https://community.test/tides', size: 8000, live: true, changed: false } });
     await open('/virtual/v1/share');
-    expect(box.querySelector('h1').textContent).toBe('All the Tides is shared');
+    expect(box.querySelector('h2').textContent).toBe('All the Tides is shared');
     expect(box.querySelector('input').value).toBe('https://community.test/tides');
     await press('Take it down');
     expect(sent).toEqual([]);
@@ -204,7 +205,7 @@ describe('sharing one', () => {
     resetStore();
     answers['/api/community/mine/virtual/v1'] = mine({ shared: { id: 'tides', url: 'u', size: 8000, live: false, changed: false } });
     await open('/virtual/v1/share');
-    expect(box.querySelector('h1').textContent).toBe('All the Tides was sent');
+    expect(box.querySelector('h2').textContent).toBe('All the Tides was sent');
     expect(box.querySelector('input')).toBeNull();
   });
 

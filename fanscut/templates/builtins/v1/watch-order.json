@@ -6,7 +6,7 @@
   "needs": "movies",
   "version": "1.0.0",
   "order": 20,
-  "description": "Films in the order you choose, one part each. Install as a Plex playlist or render as a show.",
+  "description": "Films in your order, one after another.",
   "min_items": 1,
   "category": "Watch in story order",
   "tagline": "in story order"

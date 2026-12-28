@@ -93,7 +93,7 @@ def _rclone() -> Program:
     size, sha256 = RCLONE.get((system, name), (0, ""))
     file = f"{GITHUB}/rclone/rclone/releases/download/v{RCLONE_IS}/" \
            f"rclone-v{RCLONE_IS}-{system}-{name}.zip" if size else ""
-    return Program(Offer("rclone", "rclone", "Shows your virtual movies to Plex as a drive", (),
+    return Program(Offer("rclone", "rclone", "Shows your joined movies to Plex as a drive", (),
                          drive.RCLONE["url"], "Free and open", file, size, sha256),
                    lambda _cfg: drive.find_rclone(), ("version",),
                    f"winget install --exact --id {drive.RCLONE['winget']}"

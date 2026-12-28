@@ -7,9 +7,10 @@ import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { MOMENTS, copies, fmtBytes, lookUrl, pickedSteps, sharperStep, shortPath, wayQuery, withWay } from '../lib/virtual.js';
 import { Copy } from '../components/Copy.jsx';
-import { Info, PageTitle } from '../components/Info.jsx';
+import { Info } from '../components/Info.jsx';
 import { Get, going } from '../components/Tools.jsx';
-import { Crumbs, Seg, enc, hm } from '../components/kit.jsx';
+import { Seg, enc, hm } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ConfirmButton, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { Switch } from '../components/v2.jsx';
 import { useApi } from '../lib/store.js';
@@ -231,11 +232,7 @@ export function VirtualPicture() {
   const other = s.ways.join() !== v.sharper.ways.join() || s.detail !== v.sharper.detail;
   return (
     <div className="page virt">
-      <Crumbs items={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Better picture']]} />
-      <header className="virt-head">
-        <div><PageTitle info={`Your graphics card makes a better copy of every ${nounOf(v)}. Your own files stay as they are. Sound and subtitles are the same.`}>Better picture</PageTitle></div>
-        <SharperSwitch v={v} turn={turn} busy={busy} />
-      </header>
+      <Top crumbs={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Better picture']]}><SharperSwitch v={v} turn={turn} busy={busy} /></Top>
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={q.error} onRetry={q.reload} />
       <SharperStatus v={v} turn={turn} busy={busy} />

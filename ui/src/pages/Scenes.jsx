@@ -12,7 +12,8 @@ import { useAct, useLoad, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { flatSegments } from '../lib/timeline.js';
 import { ConfirmButton, Empty, ErrorBox, Loading, Progress } from '../components/ui.jsx';
-import { Crumbs, enc } from '../components/kit.jsx';
+import { enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { AiTag, EditTag, FilterChip, IconButton, Label } from '../components/v2.jsx';
 import {
   ClipVideo, clipUrl, clipWindows, namedFaces, q, sceneFrameUrl, segmentEditUrl, shownTags,
@@ -724,7 +725,7 @@ export function ScenesPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (error && !data) return <div className="page"><Crumbs items={[['Library', '/library'], [key]]} /><ErrorBox error={error} onRetry={reload} /></div>;
+  if (error && !data) return <div className="page"><Top crumbs={[['Library', '/library'], [key]]} /><ErrorBox error={error} onRetry={reload} /></div>;
   if (loading || !data) return <div className="page"><Loading /></div>;
 
   const f = data.film;
@@ -787,30 +788,24 @@ export function ScenesPage() {
   };
 
   return (
-    <div className="page page-wide sx">
-      <div className="sx-head">
-        <Crumbs items={crumbs} />
-        <span className="sx-grow" />
+    <div className="page sx">
+      <Top crumbs={crumbs}>
+        {(saved || busy) && <span className="sx-saved">{busy ? 'Saving' : 'Saved'}</span>}
         {segMode && (
           <>
-            <button type="button" className="btn btn-sm" disabled={!segFilm(segN - 1)} onClick={() => goSeg(segN - 1)}>Previous cut scene</button>
-            <button type="button" className="btn btn-sm" disabled={!segFilm(segN + 1)} onClick={() => goSeg(segN + 1)}>Next cut scene</button>
+            <button type="button" className="btn" disabled={!segFilm(segN - 1)} onClick={() => goSeg(segN - 1)}>Previous cut scene</button>
+            <button type="button" className="btn" disabled={!segFilm(segN + 1)} onClick={() => goSeg(segN + 1)}>Next cut scene</button>
           </>
         )}
-        <button type="button" className="icon-btn" aria-label="Undo" title="Not yet" disabled><Svg d={ICON.undo} /></button>
-        <button type="button" className="icon-btn" aria-label="Redo" title="Not yet" disabled><Svg d={ICON.redo} /></button>
-        {(saved || busy) && <span className="sx-saved">{busy ? 'Saving' : 'Saved'}</span>}
         <Link className="btn" to={back}>Done</Link>
-      </div>
+      </Top>
       <JobLine job={job} />
 
       {!doc ? (
         <Empty>
-          Indexing reads the subtitles and finds every camera cut.
-          {f.on_disk ? '' : ' This film has no file on disk.'}
-          {' '}<button type="button" className="btn btn-sm btn-primary" disabled={busy || !f.on_disk} onClick={() => startIndex(false)}>Index scenes</button>
+          <span>{f.on_disk ? 'No scenes yet.' : 'This film has no file on disk.'}</span> <button type="button" className="btn btn-primary" disabled={busy || !f.on_disk} onClick={() => startIndex(false)}>Find its scenes</button>
           {doc === null && f.on_disk && (
-            <> Films without text subtitles can be <button type="button" className="btn btn-sm" onClick={() => startIndex(true)}>transcribed</button> instead.</>
+            <> <button type="button" className="btn" onClick={() => startIndex(true)}>Listen to it too</button></>
           )}
         </Empty>
       ) : (
@@ -826,7 +821,6 @@ export function ScenesPage() {
                 {!play && <FaceBoxes faces={faces} keys={keys} />}
                 <div className={`sx-ov ${overlay ? '' : 'is-off'}`} aria-label="What FansCut found at this moment">
                   <span className="sx-ov-name">{hereScene ? hereScene.name || 'Scene' : 'Between scenes'}</span>
-                  <span className="sx-ov-by">Found by FansCut</span>
                   {onScreen.length > 0 && (
                     <div className="sx-ov-people">
                       {onScreen.slice(0, 5).map((p) => (
@@ -882,7 +876,7 @@ export function ScenesPage() {
                             onKeyDown={(e) => { if (e.key === 'Enter') rename(renaming); else if (e.key === 'Escape') setRenaming(null); }} />
                         ) : (
                           <>
-                            <h1 className="hd">{scene.name || 'No name yet'}</h1>
+                            <h2>{scene.name || 'No name yet'}</h2>
                             <button type="button" className="btn btn-sm" onClick={() => setRenaming(scene.name)}>Rename</button>
                           </>
                         )}

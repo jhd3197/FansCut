@@ -6,8 +6,8 @@ import { useDebounced, usePageTitle, useUrlState } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { Empty, ErrorBox, Loading } from '../components/ui.jsx';
-import { Crumbs, Search, Section, enc } from '../components/kit.jsx';
-import { FilterChip, Label } from '../components/v2.jsx';
+import { Search, Section, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { TagChips, foundByLabel, isCutTag, isShownTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
 import { momentTo } from './Sets.jsx';
 import './Sets.css';
@@ -64,24 +64,21 @@ export function LibraryTags() {
   const names = useTagNames();
   const [q, setQ] = useUrlState('q');
   const needle = useDebounced(q).trim().toLowerCase();
-  const crumbs = [['Library', '/library'], ['Tags']];
+  const top = <Top name="Tags" tabs="library"><Search value={q} onChange={setQ} label="Search tags" /></Top>;
 
-  if (counts.error && !counts.data && !rows.data) return <div className="page"><Crumbs items={crumbs} /><ErrorBox error={counts.error} onRetry={counts.reload} /></div>;
-  if (!counts.data && !rows.data) return <div className="page"><Crumbs items={crumbs} /><Loading /></div>;
+  if (counts.error && !counts.data && !rows.data) return <div className="page">{top}<ErrorBox error={counts.error} onRetry={counts.reload} /></div>;
+  if (!counts.data && !rows.data) return <div className="page">{top}<Loading /></div>;
 
   const groups = tagTable(vocab.data, counts.data?.tags, rows.data?.tags, names)
     .map((g) => ({ ...g, tags: g.tags.filter((t) => !needle || t.name.toLowerCase().includes(needle)) }))
     .filter((g) => g.tags.length);
-  const films = rows.data ? (n) => n : () => <span className="muted">—</span>;
+  const films = rows.data ? (n) => n : () => <span className="muted">0</span>;
 
   return (
-    <div className="page" style={{ gap: 30 }}>
-      <div className="toolbar">
-        <Crumbs items={crumbs} />
-        <Search value={q} onChange={setQ} label="Search tags" />
-      </div>
+    <div className="page">
+      {top}
       {groups.length === 0 ? (
-        <Empty>{needle ? 'No tag matches that search.' : <>No tagged moments yet. Tag scenes on a film's <Link to="/library#movies-h">Scenes and tags</Link> page.</>}</Empty>
+        <Empty>{needle ? `No tag called “${q}”.` : <>Nothing tagged yet. Open a film in your <Link to="/library">library</Link> to tag its scenes.</>}</Empty>
       ) : groups.map((g) => (
         <Section key={g.id} id={`lt-${g.id.replace(/\W+/g, '-')}`} title={g.label} count={g.tags.length}>
           <div className="scroll-x">
@@ -201,52 +198,43 @@ export function LibraryTag() {
   const [sort, setSort] = useUrlState('sort', 'time');
 
   const crumbs = [['Library', '/library'], ['Tags', '/library/tags'], [name]];
+  const raw = isShownTag(tag) ? (rowsQ.data?.tags || []) : [];
+  const foundOpts = foundByValues(raw);
   const head = (
-    <div className="toolbar">
-      <Crumbs items={crumbs} />
-      {isShownTag(tag) && <Link className="btn btn-sm" to={`/sets/${enc(tag)}`}>Set</Link>}
-    </div>
+    <Top crumbs={crumbs}>
+      {raw.length > 0 && <>
+        <select className="inp" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
+          {[['', 'Not rejected'], ['accepted', 'Accepted'], ['proposed', 'Proposed'], ['rejected', 'Rejected'], ['all', 'All']].map(([id, lab]) => <option key={id} value={id}>{lab}</option>)}
+        </select>
+        {foundOpts.length > 0 && (
+          <select className="inp" aria-label="Found by" value={foundBy} onChange={(e) => setFoundBy(e.target.value)}>
+            <option value="">Found by anything</option>
+            {foundOpts.map((v) => <option key={v} value={v}>{foundByLabel(v)}</option>)}
+          </select>
+        )}
+        <select className="inp" aria-label="Sort" value={sort || 'time'} onChange={(e) => setSort(e.target.value === 'time' ? '' : e.target.value)}>
+          {[['time', 'By time'], ['found_by', 'By how it was found'], ['status', 'By status']].map(([id, lab]) => <option key={id} value={id}>{lab}</option>)}
+        </select>
+      </>}
+      {isShownTag(tag) && <Link className="btn" to={`/sets/${enc(tag)}`}>Make a cut</Link>}
+    </Top>
   );
   if (rowsQ.error && !rowsQ.data) return <div className="page">{head}<ErrorBox error={rowsQ.error} onRetry={rowsQ.reload} /></div>;
   // wait for the films too, so moments don't flash under "Other films"
   if (!rowsQ.data || (!filmsQ.data && !filmsQ.error)) return <div className="page">{head}<Loading /></div>;
 
-  const raw = isShownTag(tag) ? (rowsQ.data.tags || []) : [];
   const moments = filterMoments(raw, { status, foundBy });
   const groups = byCollection(moments, filmsQ.data?.films, sort || 'time');
   const accepted = moments.filter((r) => r.status === 'accepted').length;
-  const proposed = moments.filter((r) => r.status === 'proposed').length;
-  const rejected = moments.filter((r) => r.status === 'rejected').length;
   const filmCount = groups.reduce((n, g) => n + g.films.length, 0);
-  const foundOpts = foundByValues(raw);
   const filtering = !!status || !!foundBy;
 
   return (
-    <div className="page" style={{ gap: 30 }}>
+    <div className="page">
       {head}
       {raw.length === 0 ? <Empty>No moments with this tag.</Empty> : (<>
-        <div className="tags-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <Label as="span" className="lab">Status</Label>
-          {[['accepted', 'Accepted'], ['proposed', 'Proposed'], ['rejected', 'Rejected'], ['all', 'All']].map(([id, lab]) => (
-            <FilterChip key={id} on={status === id} onClick={() => setStatus(status === id ? '' : id)}>{lab}</FilterChip>
-          ))}
-          {foundOpts.length > 0 && <Label as="span" className="lab">Found by</Label>}
-          {foundOpts.map((v) => (
-            <FilterChip key={v} on={foundBy === v} onClick={() => setFoundBy(foundBy === v ? '' : v)}>{foundByLabel(v)}</FilterChip>
-          ))}
-          <Label as="span" className="lab">Sort</Label>
-          {[['time', 'Time'], ['found_by', 'Found by'], ['status', 'Status']].map(([id, lab]) => (
-            <FilterChip key={id} on={(sort || 'time') === id} onClick={() => setSort(id === 'time' ? '' : id)}>{lab}</FilterChip>
-          ))}
-        </div>
         {moments.length === 0 ? <Empty>{filtering ? 'No moments match these filters.' : 'No moments with this tag.'}</Empty> : (<>
-        <ul className="facts">
-          <li><b>{moments.length}</b>{moments.length === 1 ? 'moment' : 'moments'}</li>
-          <li><b>{filmCount}</b>{filmCount === 1 ? 'film' : 'films'}</li>
-          <li><b>{accepted}</b>accepted</li>
-          <li><b>{proposed}</b>proposed</li>
-          {rejected > 0 && <li><b>{rejected}</b>rejected</li>}
-        </ul>
+        <p className="muted" style={{ margin: 0 }}>{plural(moments.length, 'moment')} in {plural(filmCount, 'film')}, {accepted} accepted</p>
         {groups.map((g, i) => (
           <Section key={g.name} id={`ltc-${i}`} title={g.name} count={g.films.reduce((n, f) => n + f.moments.length, 0)}>
             {g.films.map((f) => (

@@ -1,0 +1,12 @@
+.set-part { display: flex; flex-direction: column; gap: 14px; }
+.set-part section { margin-top: 30px; }
+.set-part section .conn { margin-top: 16px; }
+.set-rows { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--border); }
+.set-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding: 16px 0; border-top: 1px solid var(--border); }
+.set-rows li > div { flex: 1 1 260px; min-width: 0; }
+.set-rows b { display: block; font-size: 17px; font-weight: 600; }
+.set-rows b + span { display: block; font-size: 15px; color: var(--dim); overflow-wrap: anywhere; }
+.set-tick { flex: 1; display: flex; align-items: center; gap: 16px; min-height: 44px; cursor: pointer; }
+.set-tick > span { flex: 1; min-width: 0; }
+.set-tick input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--sky); cursor: pointer; }
+.set-tick input:disabled { cursor: not-allowed; }

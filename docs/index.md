@@ -49,8 +49,8 @@ Start with a [download](install.md#downloads), with [Docker](docker.md) or
   them somewhere else. See [Cut files](cut-files.md).
 - **Timeline cuts**: rebuild a show (or films) in any order, synced to your
   own files. See [Timeline cuts](timelines.md).
-- **Discover**: what your library is one click away from, plus community cuts.
-  See [Discover and community cuts](discover.md).
+- **Ideas**: what you can make from the films you have, plus community cuts.
+  See [Ideas and community cuts](discover.md).
 - **Library health**: finds files that would spoil a cut. See
   [Library health](library-health.md).
 - **REST API** under `/api`, docs at `/docs`, health at `/healthz`.
