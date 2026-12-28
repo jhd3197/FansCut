@@ -1,10 +1,16 @@
 """Which pieces of a changed cut come from the film that is there (render/reuse.py)."""
 
 import shutil
+import threading
+import time
+
+import pytest
+from marcarr.common.errors import JobCancelled
 
 from fanscut.config import FFmpegCfg
 from fanscut.render import ffmpeg, reuse, run
 from fanscut.render.effects import frame_ends
+from fanscut.render.plan import Piece
 
 
 def old(names: str, start: int = 0) -> reuse.Old:
@@ -80,6 +86,64 @@ def test_the_pieces_go_even_when_windows_holds_one_for_a_moment(tmp_path, monkey
     assert not folder.exists() and len(tries) == 3 and waits[0] == 0
     run._clear(str(folder))  # nothing there: no waiting
     assert waits[3:] == [0]
+
+
+def make(monkeypatch, breaks, lanes=3, cancel=None, sound=True):
+    """Runs seven pieces and the sound; `breaks(name, others running)` says which fail."""
+    lock, running, most, order = threading.Lock(), set(), [], []
+
+    def ffmpeg_run(command, _seconds, on_progress, stop):
+        with lock:
+            running.add(command[0])
+            most.append(len(running - {"sound"}))
+            order.append(command[0])
+            broken = breaks(command[0], len(running) - 1)
+        try:
+            for k in range(4):
+                time.sleep(0.01)
+                on_progress(k / 4)
+                if stop.is_set():
+                    raise JobCancelled("stopped")
+            if broken:
+                raise ffmpeg.FFmpegError(f"{command[0]} failed")
+        finally:
+            with lock:
+                running.discard(command[0])
+
+    monkeypatch.setattr(ffmpeg, "run_with_progress", ffmpeg_run)
+    seen: list[float] = []
+    pieces = [Piece([str(k)], 10 + k) for k in range(7)]
+    try:
+        run._make(pieces, Piece(["sound"], 91) if sound else None, lanes, seen.append, cancel)
+    finally:
+        assert not running  # nothing goes on after it ends
+    return max(most), order, seen
+
+
+def test_pieces_are_made_side_by_side_the_longest_first(monkeypatch):
+    most, order, seen = make(monkeypatch, lambda _name, _others: False)
+    assert most == 3 and sorted(order) == [*"0123456", "sound"]
+    assert set(order[:4]) == {"sound", "6", "5", "4"} and seen[-1] == 1
+    assert make(monkeypatch, lambda *_a: False, lanes=1)[0] == 1
+    assert run._make([], None, 3, seen.append, None) is None
+
+
+def test_too_many_at_once_goes_on_one_at_a_time(monkeypatch):
+    """A graphics card or a PC without the memory for three at once still makes the film."""
+    most, order, seen = make(monkeypatch, lambda _name, others: others >= 2)
+    assert most == 3 and set(order) == {*"0123456", "sound"} and seen[-1] == 1
+
+
+def test_what_fails_on_its_own_stops_the_build(monkeypatch):
+    with pytest.raises(ffmpeg.FFmpegError, match="5 failed"):
+        make(monkeypatch, lambda name, _others: name == "5")
+
+
+def test_cancel_ends_all_that_run(monkeypatch):
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(JobCancelled):
+        make(monkeypatch, lambda *_a: False, cancel=cancel)
 
 
 def test_a_slow_answer_from_ffmpeg_does_not_make_a_film_all_over(tmp_path, monkeypatch):
