@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Teasers go under their film.** Add to Plex puts a teaser or trailer you built under its film
+or show, as the film's trailer, and no longer in the library as a film of its own. For that
+FansCut puts a copy in the film's folder, in `Trailers`; it never writes over a file of yours,
+and the copy goes away with the cut. Teasers always have stereo sound in AAC now, which
+browsers and chat apps can play. Where FansCut reads your films from a folder, it no longer
+takes a trailer in there for the film.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
@@ -24,13 +33,6 @@ again: the ones whose poster came from Radarr were left out.
 come up large in the middle, while the music goes on. In the full editor choose **End, on
 black** under the title. The small title in the corner stays as it was, except in HDR films,
 where it was as bright as the TV can go and is now a normal white.
-
-**Teasers go under their film.** Add to Plex puts a teaser or trailer you built under its film
-or show, as the film's trailer, and no longer in the library as a film of its own. For that
-FansCut puts a copy in the film's folder, in `Trailers`; it never writes over a file of yours,
-and the copy goes away with the cut. Teasers always have stereo sound in AAC now, which
-browsers and chat apps can play. Where FansCut reads your films from a folder, it no longer
-takes a trailer in there for the film.
 
 A scene cut can be shared as a **teaser**. The community list and its page say so, and you
 find them all by searching for "teaser".
