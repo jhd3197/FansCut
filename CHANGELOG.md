@@ -124,6 +124,12 @@ every ten minutes, so it is usually done before anyone presses play, and Plex ge
 version. A film whose start or end you picked by hand, and whose new file has another length, is
 left for you: it would be cut in the wrong place.
 
+A cut's page no longer says "Not in your library" about films FansCut has found in a plain
+films folder. It knew them for the build, but not on that page, so the preview didn't play.
+
+The GitHub page says what FansCut makes and what you need for it. `AGENTS.md` tells an AI agent
+how to help you with it, so you can give it the link and ask.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each

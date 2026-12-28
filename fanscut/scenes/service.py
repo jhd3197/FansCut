@@ -19,6 +19,7 @@ from marcarr import api
 from marcarr.common.errors import AppError, NotFoundError
 
 from .. import procs
+from ..library.service import tmdb_of
 from . import store as st
 from . import vocab
 from .link import Link, quoted, title_id
@@ -150,7 +151,7 @@ class SceneService:
                     "key": m.key,
                     "title": m.title,
                     "year": m.year,
-                    "tmdb_id": m.tmdb_id,
+                    "tmdb_id": tmdb_of(m),
                     "duration": m.duration,
                     "on_disk": bool(m.file),
                     "collections": cols,
@@ -180,7 +181,7 @@ class SceneService:
                 "key": m.key,
                 "title": m.title,
                 "year": m.year,
-                "tmdb_id": m.tmdb_id,
+                "tmdb_id": tmdb_of(m),
                 "duration": m.duration,
                 "collections": [
                     {"id": ids.get(c, c), "name": c}

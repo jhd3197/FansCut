@@ -29,6 +29,15 @@ Leave out the filler. FansCut knows which episodes are [filler](docs/filler-data
 [Play a whole series as one movie](docs/virtual-movies.md). FansCut joins the films while you watch, so it needs
 no second copy on your disk.
 
+## What you need
+
+Your own films or shows as files, such as MKV or MP4. Discs and streaming apps don’t work, and FansCut comes
+with no films.
+
+Space for the movie it makes, and twice that while it builds a cut with many scenes. A joined series needs
+almost none. An NVIDIA graphics card makes building several times faster, but you don’t need one. You don’t
+need Plex either.
+
 ## Put it on a server
 
 ```bash
@@ -46,6 +55,9 @@ The [Docker guide](docs/docker.md) has Unraid, Synology and graphics cards. Fans
 home network. Read [how to protect it](docs/security.md) before you open it to the internet.
 
 ## Help
+
+Using an AI agent? Give Claude Code, Codex or another one the link to this page, or to a cut you want, and ask it
+to help you. [AGENTS.md](AGENTS.md) tells it how FansCut works.
 
 Ask on [Discord](https://discord.gg/ckxXtbke3s) or [Reddit](https://www.reddit.com/r/FansCut/), or look in [the guides](docs/index.md). To change the code, start with
 [CONTRIBUTING](CONTRIBUTING.md). FansCut is free, under the [MIT licence](LICENSE).
