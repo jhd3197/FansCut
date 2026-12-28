@@ -166,7 +166,7 @@ function FilmRow({ v, f, i, save, busy, fix }) {
       <span className="virt-n">{i + 1}</span>
       {!f.episode && (
         <span className="virt-thumb">
-          <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} bare />} />
+          <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.title} />} />
         </span>
       )}
       <span className="virt-name">
@@ -263,7 +263,7 @@ function Cover({ v, save, busy }) {
   return (
     <div className="vcovers">
       {v.covers.filter((c) => !v.series || c.id === 'own').map((c) => choice(c.id, c.name, <span className="pst"><img src={coverUrl(v, c.id)} alt="" loading="lazy" decoding="async" /></span>))}
-      {[...new Map(v.films.map((f) => [f.key, f])).values()].map((f) => choice(`film:${f.key}`, f.episode ? 'The show’s own' : f.title, <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.episode ? v.title : f.title} bare />} />))}
+      {[...new Map(v.films.map((f) => [f.key, f])).values()].map((f) => choice(`film:${f.key}`, f.episode ? 'The show’s own' : f.title, <ArtPoster keys={f.art ? [f.art] : []} fallback={<Poster title={f.episode ? v.title : f.title} />} />))}
     </div>
   );
 }

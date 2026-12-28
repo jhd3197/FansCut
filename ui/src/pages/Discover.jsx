@@ -8,7 +8,8 @@ import { ArtPoster, CutTile, Poster, Search, Seg, enc, hm } from '../components/
 import { FilterChip, ReadyState } from '../components/v2.jsx';
 import { coverUrl, cutTo, virtualState } from '../lib/virtual.js';
 import { discoverShelves } from '../lib/shelves.js';
-import { communityPath, lengthOf, whatOf } from '../lib/community.js';
+import { askTo } from '../lib/agent.js';
+import { communityPath, lengthOf, starsOf, whatOf } from '../lib/community.js';
 import { useApi } from '../lib/store.js';
 import { sourceSummary } from '../lib/labels.js';
 import { CommunityArt as SharedArt } from './Community.jsx';
@@ -31,8 +32,6 @@ export const KIND_LABEL = {
   chronological: 'Chronological',
   character: 'Character cut',
 };
-
-export const POSTER_KIND = { recipe: 'supercut', community: 'supercut', collection_merge: 'merge', watch_order: 'order', canon_cut: 'canon' };
 
 function films(s) {
   return s.detail?.movies?.length || 0;
@@ -111,7 +110,7 @@ export function SuggestionArt({ s }) {
   const [failed, setFailed] = useState(false);
   const [layout] = SUGGESTION_ART[s.kind] || ['single'];
   if (s.poster && !failed) return <div className="pst"><img src={s.poster} alt="" loading="lazy" onError={() => setFailed(true)} /></div>;
-  const drawn = <Poster title={s.name || s.title} sub={s.tagline} kind={POSTER_KIND[s.kind] || 'supercut'} bare />;
+  const drawn = <Poster title={s.name || s.title} genres={s.genres} />;
   return s.art?.length ? <ArtPoster keys={s.art} layout={layout} fallback={drawn} /> : drawn;
 }
 
@@ -136,8 +135,8 @@ export function useInstall() {
 export function SuggestionTile({ s }) {
   const [layout, badge, label] = SUGGESTION_ART[s.kind] || ['single', 'cut', () => suggestionTag(s)];
   return (
-    <CutTile title={s.name || s.title} sub={s.tagline} tag={s.art?.length ? label(s) : suggestionTag(s)}
-      kind={POSTER_KIND[s.kind] || 'supercut'} art={s.art} layout={layout} badge={badge} picture={<SuggestionArt s={s} />}
+    <CutTile title={s.name || s.title} tag={s.art?.length ? label(s) : suggestionTag(s)}
+      art={s.art} layout={layout} badge={badge} picture={<SuggestionArt s={s} />}
       meta={suggestionMeta(s) || KIND_LABEL[s.kind]}
       status={s.status} note={suggestionStatus(s)} to={suggestionTo(s)} />
   );
@@ -150,13 +149,13 @@ export function TimelineTile({ c }) {
   const tag = (c.tmdb_ids?.length || 0) > 1 ? 'MERGE' : 'CUT';
   if (c.kind === 'virtual') {
     return (
-      <CutTile to={cutTo(c)} title={c.title} tag="VIRTUAL" kind="merge" cover={coverUrl(c)}
+      <CutTile to={cutTo(c)} title={c.title} tag="VIRTUAL" cover={coverUrl(c)}
         meta={[`${c.films.length} films`, c.minutes != null && hm(c.minutes)].filter(Boolean).join(' · ')}
         status={c.served && !c.problems ? 'ready' : 'partly'} note={virtualState(c)[0]} />
     );
   }
   return (
-    <CutTile to={cutTo(c)} title={c.title} tag={tag} kind={tag === 'MERGE' ? 'merge' : 'supercut'}
+    <CutTile to={cutTo(c)} title={c.title} tag={tag}
       cover={c.poster ? `/api/timelines/${enc(c.id)}/poster?w=500&v=${c.poster}` : undefined} art={c.art} layout="split"
       meta={meta} status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced · ready to build' : 'Not synced yet'} />
   );
@@ -227,7 +226,7 @@ export function CommunityCard({ s }) {
       {s.tagline ? <span className="disc-tagline">{s.tagline}</span> : null}
       {sources ? <span className="mono disc-meta disc-sources">{sources}</span> : null}
       {rules ? <span className="mono disc-meta">{rules}</span> : null}
-      {repo ? <span className="mono disc-meta disc-source">From {repo}</span> : null}
+      {repo ? <span className="mono disc-meta disc-source">From {repo}{s.stars > 0 && ` · ${starsOf(s.stars)}`}</span> : null}
       <ReadyState ready={s.status === 'ready'}>{cardStatus(s)}</ReadyState>
     </Link>
   );
@@ -345,6 +344,7 @@ async function loadAll() {
 const PAGE = 60;
 
 export function Discover() {
+  const from = useFrom();
   const { data, error, loading, reload } = useLoad(loadAll);
   const [status, setStatus] = useUrlState('show', 'all');
   const [kind, setKind] = useUrlState('kind', 'all');
@@ -354,8 +354,8 @@ export function Discover() {
   const [adding, setAdding] = useState(false);
   const [more, setMore] = useState(1);
   const { sets } = useSets();
-  const from = sourceSummary(useApi('/settings', { quiet: true }).data);
-  const empty = Boolean(from && !from.on); // a new FansCut: nothing to read films from
+  const sources = sourceSummary(useApi('/settings', { quiet: true }).data);
+  const empty = Boolean(sources && !sources.on); // a new FansCut: nothing to read films from
 
   const all = data?.items || [];
   const catalogue = data?.catalogue || null;
@@ -414,6 +414,7 @@ export function Discover() {
           <div className="disc-sec-head">
             <h2 id="disc-community">Community cuts</h2>
             {shared.length + communityCuts.length > 0 && <span className="mono disc-meta">{readyCuts} ready</span>}
+            <Link to={askTo()} state={from} className="disc-all">Make your own with AI</Link>
             <Link to="/community" className="disc-all">See all</Link>
           </div>
           {shared.length + communityCuts.length === 0 ? (

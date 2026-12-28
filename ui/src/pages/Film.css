@@ -18,7 +18,7 @@
 .film-ok::before { content: ''; display: inline-block; width: 8px; height: 4px; margin: 0 8px 3px 1px; border: solid var(--sky); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .film-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font: 700 11px var(--font); }
 .film-badge.is-no { border: 1px solid var(--apricot); color: var(--apricot); }
-.film-badge.is-run { border: 1px solid var(--sky); color: var(--sky-soft); }
+.film-badge.is-run, .film-badge.is-ok { border: 1px solid var(--sky); color: var(--sky-soft); }
 
 /* sections */
 .film-section { display: flex; flex-direction: column; gap: 12px; }

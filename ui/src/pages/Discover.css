@@ -13,6 +13,7 @@
 .disc-filters { align-items: center; }
 .disc-gap { flex: 1; }
 .disc-all { margin-left: auto; font-size: 12px; }
+.disc-all + .disc-all { margin-left: 0; }
 
 .disc .seg { border: 0; border-radius: 10px; background: var(--panel); }
 .disc .seg button { height: 30px; padding: 0 13px; box-sizing: border-box; display: inline-flex; align-items: center; border-radius: 7px; font: 600 13px var(--font); color: var(--dim); }

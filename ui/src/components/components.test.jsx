@@ -6,24 +6,10 @@ import { TrimFields } from './TrimFields.jsx';
 import { SegmentsFields } from './SegmentsFields.jsx';
 import { EpisodeTrack } from './Timeline.jsx';
 import { setPath } from '../pages/Settings.jsx';
-import { posterFace } from './kit.jsx';
 import { sourceSummary } from '../lib/labels.js';
 import { movieMeta, movieNote, movieTag } from '../pages/LibraryPage.jsx';
 
 afterEach(cleanup);
-
-describe('posterFace', () => {
-  it('sets action, sci-fi and anime in the condensed face', () => {
-    expect(posterFace({ genres: ['Action', 'Drama'] })).toBe('condensed');
-    expect(posterFace({ tag: 'ANIME · CANON' })).toBe('condensed');
-    expect(posterFace({ genres: ['Science Fiction'] })).toBe('condensed');
-  });
-
-  it('keeps everything else in the serif', () => {
-    expect(posterFace({ genres: ['Fantasy'], tag: 'MERGE' })).toBe('serif');
-    expect(posterFace()).toBe('serif');
-  });
-});
 
 describe('sourceSummary', () => {
   it('names the sources that are on and the library root', () => {

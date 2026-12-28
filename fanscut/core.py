@@ -145,6 +145,7 @@ class Core:
         from .scenes.service import SceneService
 
         self.scenes = SceneService(self)
+        handlers["scene_index"] = self.scenes.own.run
         from .posters import Posters
 
         self.posters = Posters(self)
@@ -442,8 +443,8 @@ class Core:
                 "override": overrides.get(e.id), "include": keep, "include_reason": why,
                 "trims": trims.get(e.id, {}), "segments": segments.get(e.id),
             })
-        return {"series": asdict(series), "settings": settings, "filler_sources": sources,
-                "matches": self.matches(key), "episodes": rows}
+        return {"series": {**asdict(series), "art": art_ref(series)}, "settings": settings,
+                "filler_sources": sources, "matches": self.matches(key), "episodes": rows}
 
     def _plan_episodes(self, episodes: list[Episode], labels: dict[str, labelling.LabelResult],
                        overrides: dict[str, dict[str, Any]],
@@ -1452,10 +1453,10 @@ class Core:
     # -- build estimates --------------------------------------------------------------
     # Output seconds made per wall second when nothing was measured on this machine yet.
     # A fast build of 4K films still reads and converts 4K, so it is nowhere near as quick
-    # as one of HD films: 4 h 46 min of HDR took 127 min with NVENC.
+    # as one of HD films: 12 min of 31 HDR scenes took just under 3 min with NVENC.
     TYPICAL_SPEED = {"copy": 40.0, ("encode", "4k"): 0.4, ("encode", "hd"): 1.6,
                      ("encode", "sd"): 4.0, ("fast", "4k"): 0.45}
-    GPU_FACTOR = 5.0  # NVENC against libx264
+    GPU_FACTOR = {"encode": 5.0, "fast": 9.0}  # NVENC against libx264
     HEVC_FACTOR = 0.5  # x265 on the CPU against x264
 
     @staticmethod
@@ -1537,7 +1538,7 @@ class Core:
                         kind = "fast" if fast and res == "4k" else "encode"
                         speed = self.TYPICAL_SPEED[(kind, res)]
                         if gpu:
-                            speed *= self.GPU_FACTOR
+                            speed *= self.GPU_FACTOR[kind]
                         elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
                             speed *= self.HEVC_FACTOR
                 seconds += (p["runtime"] - there) / speed + there / self.TYPICAL_SPEED["copy"]
@@ -1851,6 +1852,28 @@ class Core:
         self._index_cache = (now, entries)
         return list(entries)
 
+    def _stars(self) -> dict[str, int]:
+        """GitHub stars of the listed cuts, which are their votes. Empty when nobody can say."""
+        from . import community
+
+        url = community.stars_url(self.cfg.community.index_url)
+        if self.cfg.community.offline or not url:
+            return {}
+        cached = getattr(self, "_stars_cache", None)
+        now = _dt.datetime.now().timestamp()
+        if cached and now - cached[0] < 600:
+            return dict(cached[1])
+        try:
+            r = (self.session or requests).get(url, timeout=10, headers={"User-Agent": "FansCut"})
+            r.raise_for_status()
+            if len(r.content) > community.MAX_INDEX:
+                raise community.CommunityError("stars.json too large")
+            stars = community.validate_stars(r.json())
+        except (requests.RequestException, ValueError, community.CommunityError):
+            stars = cached[1] if cached else {}
+        self._stars_cache = (now, stars)
+        return dict(stars)
+
     def catalogue(self) -> dict[str, Any]:
         """Every cut in the community index, rated against this library."""
         from . import community, suggest
@@ -1867,6 +1890,7 @@ class Core:
         installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
             "SELECT repo, timeline_id FROM installs")}
         out = []
+        stars = self._stars()
         for e in self._index():
             sources, art = self._sources_here(e["sources"], films, shows)
             status, missing = community.availability(e, set(films), set(shows))
@@ -1879,6 +1903,7 @@ class Core:
                         "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
                         "source": e["slug"], "poster": e["poster"], "art": art,
                         "installed": installed.get(e["slug"]),
+                        "stars": stars.get(e["slug"].lower(), 0),
                         "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
                         "tmdb_ids": [x["tmdb"] for x in e["sources"] if x.get("tmdb")],
@@ -1890,6 +1915,7 @@ class Core:
                         "tvdb_ids": [x["tvdb"] for x in e["sources"] if x.get("tvdb")],
                         "detail": {"sources": len(e["sources"]), "variants": e["variants"],
                                    "repo": e["repo"], "slug": e["slug"], "kind": e["kind"]}})
+        out.sort(key=lambda c: -c["stars"])  # the most voted first, else as listed
         return {"index": self.cfg.community.index_url, "cuts": out}
 
     def _sources_here(self, sources: list[dict[str, Any]], films: dict[int, list[Movie]],

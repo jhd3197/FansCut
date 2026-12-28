@@ -68,6 +68,11 @@ describe('the page of a community cut', () => {
     expect(box.textContent).not.toContain('quick build');
   });
 
+  it('shows the stars as votes', async () => {
+    answers['/api/catalogue'] = { cuts: [took({ stars: 12 })] };
+    await open();
+    expect(box.textContent).toContain('12 stars on GitHub. A star there is a vote for this cut.');
+  });
   it('adds the cut and opens it, without saying that something is queued', async () => {
     await open();
     await press('Add this cut');

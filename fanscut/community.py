@@ -91,6 +91,21 @@ def local_index_path(url: str) -> Path | None:
     return Path(url).expanduser()
 
 
+def stars_url(index_url: str) -> str | None:
+    """Where the stars of the listed cuts are counted: on the `stars` branch of the list's own
+    GitHub repository. None for a list that is somewhere else."""
+    m = re.fullmatch(r"https://raw\.githubusercontent\.com/([\w.-]+/[\w.-]+)/[^/]+/index\.json",
+                     index_url)
+    return f"https://raw.githubusercontent.com/{m[1]}/stars/stars.json" if m else None
+
+
+def validate_stars(doc: Any) -> dict[str, int]:
+    """{"owner/repo" in lower case: stars}; anything else in the file is left out."""
+    counts = doc.get("stars") if isinstance(doc, dict) else None
+    return {slug.lower(): n for slug, n in (counts if isinstance(counts, dict) else {}).items()
+            if isinstance(n, int) and not isinstance(n, bool) and n > 0}
+
+
 def validate_index(doc: Any) -> list[dict[str, Any]]:
     """Clean index entries; a bad entry is dropped, not fatal (one typo can't hide the rest)."""
     if not isinstance(doc, dict) or doc.get("schema") != 1 or not isinstance(doc.get("cuts"), list):
