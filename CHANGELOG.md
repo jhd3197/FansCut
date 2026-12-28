@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.12
 
 **Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
