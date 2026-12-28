@@ -46,6 +46,10 @@ go above 1,000 nits, as it already did with ffmpeg 7.
 In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
 1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
 
+Sharing a long film no longer fails at the end with "The community can't be reached right now".
+Reading the places where it is cut can take many minutes, and FansCut then sent it over a
+connection that had been closed in the meantime.
+
 ## 0.1.11
 
 The page of a community cut shows the cut's own poster and the films it is made from, each
