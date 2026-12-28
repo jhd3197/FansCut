@@ -319,6 +319,7 @@ export function Build() {
   const plexCollection = (settings.data?.render?.plex_collection ?? 'FansCut').trim();
   const colour = {};
   Object.keys(doc.sources).forEach((s, i) => { colour[s] = SRC_COLOURS[i % SRC_COLOURS.length]; });
+  const noRoom = est.data?.[quality]?.no_room || ''; // why it doesn't fit on the disk
   const rows = variants.data?.variants || [];
   const chosen = rows.find((v) => v.id === variant) || rows[0];
   const editTo = `/cuts/${enc(id)}/edit`;
@@ -348,6 +349,7 @@ export function Build() {
   else if (dry.data?.parts?.every((p) => p.skipped)) blocker = 'Every scene is left out';
   else if (open.length) blocker = `Confirm the cut point${open.length === 1 ? '' : 's'} to continue`;
   else if (rendering) blocker = 'A build of this cut is already running';
+  else if (noRoom) blocker = 'Not enough free space';
 
   return (
     <div className="page page-narrow">
@@ -428,6 +430,11 @@ export function Build() {
               </label>
             ))}
           </fieldset>
+        )}
+        {noRoom && (
+          <div className="notice notice-err" role="alert">
+            <span>There is not enough free space. {noRoom}{quality === 'best' && est.data.fast && !est.data.fast.no_room && ' The 1080p one fits.'}</span>
+          </div>
         )}
         <BuildPlan dry={dry.data} error={dry.error} loading={dry.loading}
           effectcraft={Boolean(settings.data?.render?.effectcraft_cli && settings.data?.render?.effectcraft_grade)} />

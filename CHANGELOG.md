@@ -8,6 +8,11 @@ added a second time, when FansCut was set up anew, and when the file has another
 then says so, and offers to put it in Plex. To make it again anyway, for example in better
 quality, choose **Change the cut** and build it there.
 
+**A movie that doesn't fit isn't started.** FansCut now looks at the free space before it builds a
+cut. If there is too little, it says how much the movie needs while it is made, how much is free
+and on which disk. **Make this movie** says so before you press it, and offers the smaller 1080p
+version if that one fits.
+
 ## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,

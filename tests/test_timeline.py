@@ -248,8 +248,9 @@ def test_render_can_skip_the_fanscut_collection(client, monkeypatch):
     core.cfg.library.plex.url, core.cfg.library.plex.token = "http://plex", "t"
     monkeypatch.setattr(core, "_plex_refresh", lambda: "refreshed")
     touched = []
-    monkeypatch.setattr(core.library, "plex", lambda: touched.append(1))
-    result = core._plex_finalize("Took", ["/out/Took.mkv"], collection=False)
+    with monkeypatch.context() as m:
+        m.setattr(core.library, "plex", lambda: touched.append(1))
+        result = core._plex_finalize("Took", ["/out/Took.mkv"], collection=False)
     assert result == {"plex": "refreshed", "plex_added": False}
     assert touched == []
 

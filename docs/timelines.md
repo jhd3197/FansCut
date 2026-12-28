@@ -119,7 +119,8 @@ length, and joins them at the end without encoding again. With an NVIDIA card it
 three at a time, on a processor with 16 threads or more two, and the sound next to them.
 If that is too much for the PC's memory, it goes on with one at a time. The pieces sit
 next to the output in a hidden folder and are deleted afterwards, so leave room on that
-drive for twice the size of the finished file.
+drive for twice the size of the finished file. FansCut looks at the free space first, and
+doesn't start a build that wouldn't fit.
 
 When you change such a cut and build it again, only the pieces that changed are encoded.
 FansCut copies the others out of the film from before, without losing quality, and makes

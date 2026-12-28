@@ -50,8 +50,9 @@ function Film({ film, i, runtime, made }) {
   );
 }
 
-// Ready: the button, how long it takes, and the two things worth asking.
-function Ready({ view, card: own, plex, making, make, again }) {
+// Ready: the button, how long it takes, and the two things worth asking. `fast`: the smaller
+// version in 1080p, when the best one doesn't fit on the disk.
+function Ready({ view, card: own, plex, making, make, again, fast = false }) {
   const film = plex && view.parts === 1; // a cut in several parts is a show to Plex
   const [toPlex, setToPlex] = useState(true);
   const [card, setCard] = useState(true);
@@ -59,7 +60,7 @@ function Ready({ view, card: own, plex, making, make, again }) {
   return (
     <>
       <div className="make-go">
-        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card })}>{making ? 'Starting' : again ? 'Try again' : 'Make this movie'}</button>
+        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : 'Make this movie'}</button>
         {time != null && <p>About {longTime(time)}, then it’s in {film && toPlex ? 'Plex' : 'your FansCut folder'}.</p>}
       </div>
       {(film || own) && (
@@ -72,7 +73,27 @@ function Ready({ view, card: own, plex, making, make, again }) {
   );
 }
 
-function Making({ view, jobs, others, stop }) {
+// It would fill the disk: said before the button is pressed.
+function NoRoom({ view, card, plex, making, make, look }) {
+  const { act, busy } = useAct();
+  const { why, fast } = view.no_room;
+  const again = <button type="button" className={fast ? 'txt' : 'cta grow'} disabled={busy} onClick={() => act(look)}>{busy ? 'Looking' : 'Look again'}</button>;
+  return (
+    <>
+      <p className="make-big">There isn’t enough free space.</p>
+      <p className="make-p">{why} {fast ? 'In 1080p it’s smaller, and that fits.' : 'Free some up, then look again.'}</p>
+      {fast ? (
+        <>
+          <Ready view={{ ...view, seconds: fast.seconds }} card={card && fast.card} plex={plex} making={making} make={make} fast />
+          <p className="make-p">Freed some up? {again}</p>
+        </>
+      ) : again}
+    </>
+  );
+}
+
+// `seconds`: how long all of it takes.
+function Making({ view, seconds, jobs, others, stop }) {
   const { now, render } = jobs;
   const p = now.kind === 'timeline_render' ? Math.min(1, now.progress || 0) : 0;
   const [stopping, setStopping] = useState(false);
@@ -80,7 +101,7 @@ function Making({ view, jobs, others, stop }) {
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 5000); return () => clearInterval(t); }, []);
   const seen = render && now === render ? firstSeen.get(render.id) : null;
   useEffect(() => { if (render && now === render && !firstSeen.has(render.id)) firstSeen.set(render.id, { t: Date.now(), p }); }, [render, now, p]);
-  const left = secondsLeft(seen, clock, p, view.seconds);
+  const left = secondsLeft(seen, clock, p, seconds);
   if (stopping) { // reading through a whole film can't be broken off halfway
     return (
       <>
@@ -196,7 +217,7 @@ export function Make({ url, tid: given }) {
   const jobsQ = useApi('/jobs', { quiet: true });
   const crumb = useCrumbRoot(given ? ['My cuts', '/'] : ['Community', '/community']);
   const { act } = useAct();
-  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card}
+  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card, quality, seconds}
   const [state, setState] = useState({ busy: false, away: false, error: '' });
   const view = own.data || look.data;
   const listedAs = (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
@@ -214,7 +235,7 @@ export function Make({ url, tid: given }) {
     setState({ busy: true, away: false, error: '' });
     try {
       if (how.card) await api('/settings', { method: 'PUT', body: { ffmpeg: { nvenc: true } } });
-      const r = await api('/cuts/make', { method: 'POST', body: { ...(tid ? { id: tid } : { url }), to_plex: how.toPlex } });
+      const r = await api('/cuts/make', { method: 'POST', body: { ...(tid ? { id: tid } : { url }), to_plex: how.toPlex, quality: how.quality } });
       setAdded(r.id);
       await reloadJobs();
       setState({ busy: false, away: false, error: '' });
@@ -266,11 +287,12 @@ export function Make({ url, tid: given }) {
             <div className="make-now" aria-live="polite">
               {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
               {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
-              {step === 'ready' && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
-              {step === 'making' && <Making view={view} jobs={jobs} others={others} stop={stop} />}
+              {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
+              {step === 'ready' && !view.no_room && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
+              {step === 'making' && <Making view={view} seconds={asked?.seconds ?? own.data?.seconds} jobs={jobs} others={others} stop={stop} />}
               {step === 'done' && (tid ? <Done tid={tid} plex={plex} view={view} job={jobs.render?.id} /> : <Have view={view} plex={plex} making={state.busy} make={make} />)}
               {step === 'missing' && <Missing view={view} />}
-              {step === 'failed' && (
+              {step === 'failed' && !view.no_room && (
                 <>
                   <p className="make-big">It stopped.</p>
                   <p className="make-p" role="alert">{sentence(failure || 'Something went wrong')} <Link to="/logs?level=ERROR">See the log</Link></p>

@@ -116,6 +116,11 @@ def unique_path(directory: Path, stem: str, ext: str) -> Path:
     return p
 
 
+def unfinished(output: Path) -> Path:
+    """What a film is called until it is done."""
+    return output.with_name(f"{output.stem}.part{output.suffix}")
+
+
 def _concat_quote(path: str) -> str:
     # the demuxer resolves relative entries against the list file, not the cwd
     return "'" + os.path.abspath(path).replace("'", "'\\''") + "'"
@@ -471,7 +476,7 @@ def build_plan(
     reason = "stream copy (files match)" if mode == "copy" else (why or "")
     chapters = chapters_for(segs, titles or {})
     total = sum(s.duration for s in segs)
-    tmp = output.with_name(f"{output.stem}.part{output.suffix}")
+    tmp = unfinished(output)
     base = [ff.binary, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
     meta = ["-f", "ffmetadata", "-i", str(workdir / "chapters.ffmeta")]
     files = {"chapters.ffmeta": _ffmetadata(chapters, comment)}

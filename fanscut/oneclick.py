@@ -12,10 +12,12 @@ from marcarr.common.errors import AppError, NotFoundError
 
 from . import community
 from .art import art_ref
-from .core import Core
+from .core import Core, TimelineCtx
 from .library import known
 from .render import ffmpeg
+from .render.plan import Quality
 from .timeline import recipe as tl_recipe
+from .timeline import room
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
@@ -47,17 +49,25 @@ class OneClick:
             key = ""  # nothing of it is here
         seen = self._view(doc, key)
         poster = str(doc.get("poster") or "")
-        return {**seen, **self._how_long(doc, key, seen["runtime"]), "repo": repo.url,
-                "installed": row["timeline_id"] if row else None, "updated": "",
+        return {**seen, **self._how_long(doc, key, seen["runtime"]),
+                "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
+                "repo": repo.url, "installed": row["timeline_id"] if row else None, "updated": "",
                 "poster": poster if poster.startswith("https://") else ""}
 
     def of(self, tid: str) -> dict[str, Any]:
         """The same for a cut that is in My cuts."""
-        doc, key, _report = self.core._timeline_ctx(tid)
+        doc, key, report = self.core._timeline_ctx(tid)
         row = self.core.db.one("SELECT repo FROM installs WHERE timeline_id = ?", (tid,))
         when = self.core.db.one("SELECT updated_at FROM timelines WHERE id = ?", (tid,))
         seen = self._view(doc, key)
-        return {**seen, **self._how_long(doc, key, seen["runtime"]), "installed": tid,
+        long, no_room = self._how_long(doc, key, seen["runtime"]), None
+        going = self._going(tid).values()
+        if any(p.get("quality") == "fast" for p in going):
+            fast = self.core.timeline_estimate(tid, ctx=(doc, key, report))["fast"]
+            long["seconds"] = fast["seconds"] if fast else long["seconds"]
+        elif not going and not seen["made"]:
+            no_room = self._no_room(tid, (doc, key, report))
+        return {**seen, **long, "no_room": no_room, "installed": tid,
                 "updated": when["updated_at"] if when else "",
                 "repo": f"https://github.com/{row['repo']}" if row else None}
 
@@ -133,8 +143,22 @@ class OneClick:
         card = None if on or not ffmpeg.card_works(core.cfg.ffmpeg, heavy) else takes(True)
         return {"seconds": takes(on), "card": card}
 
+    def _no_room(self, tid: str, ctx: TimelineCtx) -> dict[str, Any] | None:
+        """Why the movie doesn't fit on the disk, and how long the smaller one takes when that
+        does: `card` is on the graphics card, as in _how_long. None: there is room, or nobody
+        can tell."""
+        why = self.core.timeline_no_room(tid, ctx)
+        if not why:
+            return None
+        est = self.core.timeline_estimate(tid, ctx=ctx)
+        fast, card = est["fast"], est["card"]
+        return {"why": why, "fast": {"seconds": fast["seconds"], "bytes": fast["bytes"],
+                                     "card": card["fast"] if card else None}
+                if fast and not fast["no_room"] else None}
+
     # -- making it ------------------------------------------------------------------------
-    def make(self, url: str | None, tid: str | None, to_plex: bool) -> dict[str, Any]:
+    def make(self, url: str | None, tid: str | None, to_plex: bool,
+             quality: Quality = "best") -> dict[str, Any]:
         """Add the cut when it isn't there yet, line its films up and build it. Both are jobs,
         so it goes on when the page is closed. One that is being made already is left alone,
         and one that is finished only goes into Plex."""
@@ -153,9 +177,11 @@ class OneClick:
                 if into_plex and not core.built_in_plex.view(tid)["added"]:
                     core.built_in_plex.submit(tid)
                 return {"id": tid, "title": row["title"], "jobs": [], "made": True}
+            if why := core.timeline_no_room(tid, quality=quality):
+                raise AppError(room.FULL + why)
             if not core.timeline_sync_report(tid):
                 jobs.append(core.submit_timeline_sync(tid)["id"])
-            jobs.append(core.submit_timeline_render(tid, require_sync=False,
+            jobs.append(core.submit_timeline_render(tid, require_sync=False, quality=quality,
                                                     to_plex=into_plex)["id"])
         return {"id": tid, "title": row["title"], "jobs": jobs, "made": False}
 
@@ -169,7 +195,12 @@ class OneClick:
 
     def going(self, tid: str) -> list[str]:
         """The jobs that are making this cut now."""
+        return list(self._going(tid))
+
+    def _going(self, tid: str) -> dict[str, dict[str, Any]]:
+        """The same, each with what was asked for."""
         rows = self.core.db.query("SELECT id, payload FROM jobs WHERE kind IN "
                                   "('timeline_sync', 'timeline_render') AND status IN (?, ?)",
                                   GOING)
-        return [r["id"] for r in rows if json.loads(r["payload"]).get("timeline_id") == tid]
+        asked = {r["id"]: json.loads(r["payload"]) for r in rows}
+        return {i: p for i, p in asked.items() if p.get("timeline_id") == tid}

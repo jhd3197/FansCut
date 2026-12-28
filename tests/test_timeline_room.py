@@ -1,0 +1,257 @@
+"""A build that doesn't fit on the disk is not started, and says why."""
+
+import json
+import shutil
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+import responses
+from fastapi.testclient import TestClient
+
+from fanscut.core import Core
+from fanscut.render import plan, run
+from fanscut.server import create_app
+from fanscut.timeline import room
+from tests.conftest import make_video, needs_ffmpeg
+
+GB = 1_000_000_000
+KEY = "folder:Tide Pool"
+REPO = "https://github.com/someone/low-tide"
+TL = {
+    "schema": 2, "kind": "timeline", "title": "Low Tide", "series": {"title": "Tide Pool"},
+    "sources": {f"S01E0{n}": {"duration": 6.0} for n in (1, 2)},
+    "parts": [{"title": "Low Tide", "segments": [
+        {"src": "S01E02", "start": 1.0, "end": 4.0},
+        {"src": "S01E01", "start": 0.5, "end": 3.5, "xfade_ms": 200}]}],  # so it is encoded
+    "credits": {"author": "someone"},
+}
+
+
+def part(out: Path, size: int, in_pieces: bool = True, reused: bool = False) -> dict:
+    return {"output": str(out), "bytes": size, "in_pieces": in_pieces, "reused": reused}
+
+
+def test_a_long_cut_is_there_twice_while_it_is_made(tmp_path):
+    a, b, c = (tmp_path / f"{n}.mkv" for n in "abc")
+    assert room.needed([part(a, 40)]) == 80
+    assert room.needed([part(a, 40, in_pieces=False)]) == 40
+    assert room.needed([part(a, 40, reused=True)]) == 0
+    # one part after the other: the first is finished when the second is in pieces
+    assert room.needed([part(a, 40), part(b, 30), part(c, 90, reused=True)]) == 100
+    # the film of the last build goes when the new one takes its place, not before
+    a.write_bytes(b"x" * 35)
+    assert room.needed([part(a, 40)]) == 80
+    assert room.needed([part(a, 40), part(b, 40)]) == 85
+
+
+def test_what_a_killed_build_left_behind_is_no_reason_to_refuse(tmp_path):
+    out = tmp_path / "Low Tide.mkv"
+    (tmp_path / "Low Tide.part.mkv").write_bytes(b"x" * 10)
+    pieces = tmp_path / ".Low Tide.pieces"
+    pieces.mkdir()
+    (pieces / "0001.mp4").write_bytes(b"x" * 25)
+    assert room.needed([part(out, 40)]) == 45
+    assert room.needed([part(out, 40, in_pieces=False)]) == 30  # doesn't touch the pieces
+
+
+def test_it_says_how_much_is_needed_and_free_and_where(tmp_path, monkeypatch):
+    out = tmp_path / "not there yet" / "Low Tide"
+    monkeypatch.setattr(room.os.path, "ismount", lambda p: Path(p) == tmp_path.resolve())
+    disk = tmp_path.drive or str(tmp_path.resolve())
+    usage = shutil.disk_usage(tmp_path)
+
+    def free(n: int) -> None:
+        monkeypatch.setattr(room.shutil, "disk_usage", lambda _: usage._replace(free=n))
+
+    free(int(69.9 * GB))
+    assert room.missing([part(out, int(44.1 * GB))], out) == (
+        f"It needs up to 89 GB on {disk} while it is made, and 69 GB is free.")
+    free(int(88.2 * GB))
+    assert room.missing([part(out, int(44.1 * GB))], out) == ""
+    free(950_000)
+    assert "up to 1.3 GB on" in room.missing([part(out, 640_000_000)], out)
+    assert room.missing([part(out, 640_000_000)], out).endswith("and 0.9 MB is free.")
+    # two sizes that are nearly the same never read as the same
+    free(int(69.2 * GB))
+    assert "up to 70 GB" in room.missing([part(out, int(34.7 * GB))], out)
+
+
+def test_a_disk_without_a_name_is_told_by_the_folder(monkeypatch):
+    monkeypatch.setattr(room, "_there", lambda _: Path("/"))
+    monkeypatch.setattr(room.Path, "resolve", lambda self: self)
+    monkeypatch.setattr(room.os.path, "ismount", lambda _: True)
+    assert room.disk_of(Path("films")) == "the disk of films"
+
+
+def test_a_disk_that_does_not_say_what_is_free_stops_nothing(tmp_path, monkeypatch):
+    def broken(_path):
+        raise OSError("not supported")
+
+    usage = shutil.disk_usage(tmp_path)
+    huge = [part(tmp_path / "Low Tide.mkv", 10**18)]
+    assert room.missing(huge, tmp_path)
+    monkeypatch.setattr(room.shutil, "disk_usage", broken)
+    assert room.missing(huge, tmp_path) == ""
+    monkeypatch.setattr(room.shutil, "disk_usage", lambda _: usage._replace(total=0, free=0))
+    assert room.missing(huge, tmp_path) == ""
+
+
+# -- building -----------------------------------------------------------------------------
+@pytest.fixture
+def films(cfg, tmp_path):
+    root = tmp_path / "media" / "Tide Pool"
+    root.mkdir(parents=True)
+    for n in (1, 2):
+        make_video(root / f"Tide Pool - S01E{n:02d}.mkv", seconds=6)
+    cfg.library.folder.path = str(tmp_path / "media")
+    cfg.catalogues.offline = True
+    with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
+        c.core = c.app.state.core  # type: ignore[attr-defined]
+        yield c
+
+
+def add(films, doc=TL) -> str:
+    tid = films.post(f"/api/series/{KEY}/timelines", json=doc).json()["id"]
+    films.post(f"/api/timelines/{tid}/sync")
+    films.core.worker.run_pending()
+    return tid
+
+
+def free(monkeypatch, n: int | None) -> None:
+    monkeypatch.setattr(room, "free_in", lambda _: n)
+
+
+def renders(films) -> list[dict]:
+    return [j for j in films.get("/api/jobs").json()["jobs"] if j["kind"] == "timeline_render"]
+
+
+@needs_ffmpeg
+def test_a_build_that_does_not_fit_is_not_queued(films, monkeypatch):
+    tid = add(films)
+    est = films.get(f"/api/timelines/{tid}/estimate").json()
+    assert est["best"]["no_room"] == "" and est["best"]["bytes"] > 1000
+    free(monkeypatch, 1000)
+    est = films.get(f"/api/timelines/{tid}/estimate").json()
+    assert est["best"]["no_room"].startswith("It needs up to ")
+    r = films.post(f"/api/timelines/{tid}/render", json={})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "There is not enough free space. " + est["best"]["no_room"]
+    assert renders(films) == []
+    # pieces next to the movie: it needs exactly twice as much then
+    free(monkeypatch, round(est["best"]["bytes"] * 1.5))
+    assert films.get(f"/api/timelines/{tid}/estimate").json()["best"]["no_room"] == ""
+    monkeypatch.setattr(plan, "PIECE_SECONDS", 3.0)
+    assert films.get(f"/api/timelines/{tid}/estimate").json()["best"]["no_room"]
+
+
+@needs_ffmpeg
+def test_a_disk_that_filled_up_stops_the_build_before_it_encodes(films, cfg, monkeypatch):
+    tid = add(films)
+    job = films.post(f"/api/timelines/{tid}/render", json={}).json()
+    free(monkeypatch, 1000)
+    monkeypatch.setattr(run, "execute", lambda *_a: pytest.fail("it was encoded"))
+    films.core.worker.run_pending()
+    done = films.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "failed"
+    assert done["message"].startswith("There is not enough free space. It needs up to ")
+    assert not list(cfg.output_dir.rglob("*.*"))
+
+
+@needs_ffmpeg
+def test_nobody_knows_what_is_free_or_the_movie_is_there(films, monkeypatch):
+    tid = add(films)
+
+    def build() -> dict:
+        job = films.post(f"/api/timelines/{tid}/render", json={}).json()
+        films.core.worker.run_pending()
+        return films.get(f"/api/jobs/{job['id']}").json()
+
+    free(monkeypatch, None)
+    done = build()
+    assert done["status"] == "done", done["message"]
+    # a movie that is taken as it is needs nothing, but making it again does
+    free(monkeypatch, 0)
+    done = build()
+    assert done["status"] == "done" and done["result"]["cached"] == 1
+    assert films.post(f"/api/timelines/{tid}/render", json={"refresh": True}).status_code == 400
+
+
+@needs_ffmpeg
+def test_a_build_waits_its_turn_when_another_one_fills_the_disk(films, monkeypatch):
+    tid = add(films)
+    free(monkeypatch, 0)
+    films.core.db.execute(
+        "INSERT INTO jobs (id, kind, status, payload, result, created_at, updated_at) VALUES"
+        " ('b1', 'timeline_render', 'running', '{}', '{}', '2026-01-01', '2026-01-01')")
+    assert films.get(f"/api/timelines/{tid}/estimate").json()["best"]["no_room"] == ""
+    assert films.post(f"/api/timelines/{tid}/render", json={}).status_code == 200
+
+
+# -- one button ---------------------------------------------------------------------------
+@pytest.fixture
+def github():
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        api = "https://api.github.com/repos/someone/low-tide"
+        rsps.add(responses.GET, api, json={"default_branch": "main"})
+        rsps.add(responses.GET, f"{api}/branches/main", json={"commit": {"sha": "a" * 40}})
+        rsps.add(responses.GET, f"{api}/contents/fanscut.json?ref={'a' * 40}",
+                 body=json.dumps(TL))
+        rsps.add(responses.GET, "https://raw.githubusercontent.com/someone/low-tide/HEAD/"
+                 "fanscut.json", body=json.dumps(TL))
+        yield rsps
+
+
+@needs_ffmpeg
+def test_the_page_says_so_first_and_offers_the_smaller_one(films, github, monkeypatch):
+    def look() -> dict:
+        r = films.get("/api/cuts/look", params={"url": REPO})
+        assert r.status_code == 200, r.text
+        return r.json()["no_room"]
+
+    assert look() is None
+    free(monkeypatch, 10_000)
+    said = look()
+    assert said["why"].startswith("It needs up to ") and said["fast"] is None  # it is SD already
+    monkeypatch.setattr(plan, "fast_differs", lambda _infos: True)
+    assert look()["fast"] is None  # smaller, and still too large
+    monkeypatch.setattr(Core, "FAST_BITRATE", 8_000)
+    assert 0 < look()["fast"]["bytes"] <= 10_000 and look()["fast"]["seconds"] > 0
+
+    # pressed all the same: nothing is lined up for a movie that can't be made
+    r = films.post("/api/cuts/make", json={"url": REPO})
+    assert r.status_code == 400 and "not enough free space" in r.json()["detail"]
+    assert films.get("/api/jobs").json()["jobs"] == []
+    out = films.post("/api/cuts/make", json={"url": REPO, "quality": "fast"}).json()
+    # the time is that of the smaller one now, which is the one being made
+    monkeypatch.setattr(Core, "_measured_speed", lambda _s, _m, _r, fast, _g: 0.01 if fast else 1)
+    assert films.get(f"/api/cuts/{out['id']}/films").json()["seconds"] > 100
+    assert [j["payload"]["quality"] for j in renders(films)] == ["fast"]
+
+
+@needs_ffmpeg
+def test_a_cut_without_its_films_is_not_called_too_large(films, github, monkeypatch):
+    doc = deepcopy(TL)
+    doc["parts"][0]["segments"][0]["src"] = "S01E09"
+    doc["sources"]["S01E09"] = {"duration": 100.0}
+    tid = films.post(f"/api/series/{KEY}/timelines", json=doc).json()["id"]
+    free(monkeypatch, 0)
+    assert films.get(f"/api/cuts/{tid}/films").json()["no_room"] is None
+
+
+@needs_ffmpeg
+def test_a_full_disk_does_not_hide_a_movie_that_is_finished(films, github, monkeypatch):
+    tid = add(films)
+    films.post(f"/api/timelines/{tid}/render", json={}).raise_for_status()
+    films.core.worker.run_pending()
+    film = films.get("/api/jobs").json()["jobs"][0]["result"]["outputs"][0]
+    free(monkeypatch, 0)
+    # the same cut on GitHub, which this FansCut doesn't have
+    seen = films.get("/api/cuts/look", params={"url": REPO}).json()
+    assert seen["installed"] is None and seen["no_room"] is None
+    assert seen["made"] == str(Path(film).parent)
+    out = films.post("/api/cuts/make", json={"url": REPO})
+    assert out.status_code == 202, out.text
+    assert out.json()["made"] and out.json()["jobs"] == [] and len(renders(films)) == 1
+    mine = films.get(f"/api/cuts/{out.json()['id']}/films").json()
+    assert mine["made"] and mine["no_room"] is None

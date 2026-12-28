@@ -402,6 +402,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
   const cancel = (job) => act(async () => { await api(`/jobs/${enc(job.id)}/cancel`, { method: 'POST' }); reloadJobs(); });
   const e = est.data;
   const encode = e?.reasons?.some((r) => r.startsWith('re-encoded'));
+  const noRoom = e?.best?.no_room || ''; // why it doesn't fit on the disk
 
   if (rendering || syncing) {
     const job = rendering ? render : sync;
@@ -444,12 +445,13 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
         {at?.under && <div className="cutp-dim cutp-band-sub">It goes under {at.under} in Plex. {underHow(at.under)}</div>}
         {required.length > 0 && <div className="cutp-band-sub c-danger">Missing {required.map((m) => m.note || doc.sources[m.src]?.note || m.src).join(', ')}</div>}
         {weak > 0 && <div className="cutp-band-sub"><span className="state state-look">{weak} cut point{weak === 1 ? '' : 's'} to check</span> <Link to={`/cuts/${enc(id)}/build`}>Check them</Link></div>}
-        {(err || failed) && <div className="cutp-band-sub c-danger" role="alert">{err || `Last build failed: ${failed}`}</div>}
+        {noRoom && <div className="cutp-band-sub c-danger">There is not enough free space. {noRoom}{e.fast && !e.fast.no_room && <> <Link to={`/cuts/${enc(id)}/build`}>Build it in 1080p</Link></>}</div>}
+        {(err || failed) && !noRoom && <div className="cutp-band-sub c-danger" role="alert">{err || `Last build failed: ${failed}`}</div>}
       </div>
       {e && <span className="mono tiny cutp-soft">{about(e.seconds)}{e.best?.bytes ? ` · ${gb(e.best.bytes)}` : ''}</span>}
       <div className="row wrap" style={{ gap: 8 }}>
         {[film && [true, 'Build and add to Plex'], [false, film ? 'Only build' : 'Build this cut']].filter(Boolean).map(([toPlex, label], i) => (
-          <button key={label} type="button" className={`btn${i ? '' : ' btn-primary'}`} disabled={busy || working || required.length > 0} onClick={() => build(toPlex)}
+          <button key={label} type="button" className={`btn${i ? '' : ' btn-primary'}`} disabled={busy || working || required.length > 0 || Boolean(noRoom)} onClick={() => build(toPlex)}
             title={required.length ? 'A film this cut needs is not in your library' : undefined}>{label}</button>
         ))}
         <Link className="btn" to={`/cuts/${enc(id)}/arrange`}>Open editor</Link>
