@@ -17,7 +17,9 @@ export function cutTo(c) {
 // [text, status class] under a virtual movie's name.
 export function virtualState(c) {
   if (c.problems) return ['Films don’t fit together', 'state state-look'];
-  return c.served ? ['Ready to play', 'state state-ready'] : ['Getting ready', 'state state-missing'];
+  if (c.served) return ['Ready to play', 'state state-ready'];
+  // it failed or was cancelled: its page says why
+  return c.going === false ? ['Not made yet', 'state state-look'] : ['Getting ready', 'state state-missing'];
 }
 
 // A virtual movie's cover; `v` in the address changes when the cover does.

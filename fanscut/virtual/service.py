@@ -385,11 +385,13 @@ class VirtualService:
         return self.core.cfg.data_dir / "virtual" / vid
 
     # -- what the pages show --------------------------------------------------------------
-    def _job(self, vid: str, kind: str = KIND) -> dict[str, Any] | None:
+    def _job(self, vid: str, kind: str = KIND,
+             jobs: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """The newest job of this kind for this virtual movie: preparing, by default. While
-        it waits for an older one of the same movie, that one: it is what makes progress."""
+        it waits for an older one of the same movie, that one: it is what makes progress.
+        `jobs`: the newest ones, for who asks about several movies."""
         newest: dict[str, Any] | None = None
-        for j in self.core.jobs.list(limit=200):
+        for j in self.core.jobs.list(limit=200) if jobs is None else jobs:
             if j["kind"] == kind and j["payload"].get("virtual_id") == vid:
                 newest = newest or j
                 if newest["status"] != "queued":
@@ -547,8 +549,11 @@ class VirtualService:
     def rows(self) -> list[dict[str, Any]]:
         """Short rows for My cuts: no file is touched."""
         out = []
+        jobs = self.core.jobs.list(limit=200)
         for r in self.core.db.query("SELECT * FROM virtuals ORDER BY updated_at DESC"):
             doc, built = {**DEFAULTS, **json.loads(r["doc"])}, json.loads(r["built"])
+            going = any((j := self._job(r["id"], kind, jobs)) and j["status"] in (
+                "queued", "running") for kind in (POINTS if doc.get("cut") else KIND, COPIES))
             out.append({"id": r["id"], "title": r["title"], "updated_at": r["updated_at"],
                         "file": self.name(r), "series": doc.get("series", ""),
                         "films": [f["title"] for f in doc["films"]],
@@ -557,9 +562,11 @@ class VirtualService:
                         "tmdb_ids": [f["tmdb"] for f in doc["films"] if f["tmdb"]],
                         "cover_v": self._cover_name(r["title"], doc),
                         "duration": built.get("duration"), "served": bool(built.get("parts")),
-                        # of the films as they are now, not of an earlier choice
-                        "problems": len(built.get("problems", []))
-                        if built.get("choices") == _choices(r["title"], doc) else 0})
+                        "going": going,
+                        # of the films as they are now, not of an earlier choice, and not
+                        # while copies are made that solve them
+                        "problems": len(built.get("problems", [])) if not going
+                        and built.get("choices") == _choices(r["title"], doc) else 0})
         return out
 
     # -- preparing ------------------------------------------------------------------------

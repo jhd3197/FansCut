@@ -2273,7 +2273,10 @@ class Core:
             return {"action": "render", "timeline": tid,
                     "jobs": [sync["id"], render["id"]]}
         if kind == "order":
+            from .suggest import in_story_order
+
             name, movies = self._collection_movies(ref)
+            movies = in_story_order(movies) or movies
             keys = [m.plex_key for m in movies if m.plex_key]
             if not keys:
                 raise AppError("watch-order playlists need the movies in Plex")
