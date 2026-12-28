@@ -189,6 +189,7 @@ class Head:
     tracks: list[Track]
     cues: list[tuple[int, int, int, int | None]]  # (ms, track, cluster position, block offset)
     first_cluster: int
+    made_by: str = ""  # the programs that wrote the file
 
     @property
     def video(self) -> Track:
@@ -324,7 +325,9 @@ def read_head(path: str) -> Head:
     head = Head(path=path, size=st.st_size, mtime=st.st_mtime, start=start, end=end,
                 duration=struct.unpack(">f" if len(d) == 4 else ">d", d)[0],
                 tracks=[_track(raw, x) for i, x, raw in children(found[TRACKS]) if i == 0xAE],
-                cues=_cues(found.get(CUES, b"")), first_cluster=first)
+                cues=_cues(found.get(CUES, b"")), first_cluster=first,
+                made_by=b" ".join(info.get(i, b"") for i in (0x4D80, 0x5741)).decode(
+                    "utf-8", "replace"))
     if not any(t.kind == VIDEO for t in head.tracks):
         raise MkvError("the file has no video")
     if not any(c[1] == head.video.number for c in head.cues):
@@ -573,6 +576,86 @@ def read_sound(sound: Sound, index: Index, start: float, stop: float) -> list[Fr
                 data = f.read(sound.place(b) - sound.place(a))
                 out += [Frame(sound.at(a + n), packet, True, None, ms)
                         for n, packet in enumerate(sound.cut(a, data))]
+    return out
+
+
+LISTS_ALL = ("mkvmerge", "Lavf")  # these put every subtitle line in the seek index
+LINE = 2048  # bytes: most subtitle lines are shorter
+NEAR = 1 << 16  # bytes: lines this close, as those of two languages are, are read at once
+
+
+def _lines(b: bytearray, p: int, numbers: set[int], more: Callable[[int], None]
+           ) -> Iterator[tuple[int, int, Frame]]:
+    """(where it starts, track, line) of the subtitle lines from p on, as long as nothing else
+    comes; their times count from the cluster's. `more` makes b at least that long."""
+    while True:
+        more(p + 32)
+        if p + 8 > len(b):
+            return  # the end of the file
+        i, n, q = elem(b, p)
+        if i != BLOCK_GROUP or n is None:
+            return
+        j, _, x = elem(b, q)
+        track, x = vint(b, x)
+        if j != BLOCK or track not in numbers:
+            return
+        more(q + n)
+        inside = {j: (x, y) for j, x, y in _spans(b, q, q + n)}
+        if 0x9B not in inside or b[x + 2] & 6:
+            return
+        yield p, track, Frame(struct.unpack(">h", b[x:x + 2])[0],
+                              bytes(b[x + 3:inside[BLOCK][1]]), True,
+                              num(bytes(b[slice(*inside[0x9B])])))
+        p = q + n
+
+
+def read_lines(head: Head, numbers: set[int]) -> dict[int, list[Frame]] | None:
+    """Every line of these subtitle tracks, found by the film's seek index: small reads instead
+    of the whole film. None when the index may not have them all."""
+    cues = [c for c in head.cues if c[1] in numbers]
+    if (not any(x in head.made_by for x in LISTS_ALL) or {c[1] for c in cues} != numbers
+            or any(c[3] is None for c in cues)):
+        return None
+
+    def begins(cluster: int) -> int:
+        i, _, q = elem(r.at(cluster, 16), 0)
+        if i != CLUSTER:
+            raise MkvError("its seek index points to the wrong place; remux it with mkvmerge first")
+        return cluster + q
+
+    def look(group: list[tuple[int, int, int]]) -> list[tuple[int, int, Frame]]:
+        first = group[0][0]
+        b, out = bytearray(r.at(first, group[-1][0] - first + LINE)), []
+
+        def more(end: int) -> None:
+            if end > len(b):
+                b.extend(r.at(first + len(b), end - len(b) + LINE))
+
+        for at, ms, n in group:
+            base = None
+            # two lines of one moment can share an entry: the second is right behind the first
+            for start, track, f in _lines(b, at - first, numbers, more):
+                if base is None:
+                    if track != n:
+                        break
+                    base = ms - f.ms
+                out.append((track, first + start, replace(f, ms=base + f.ms)))
+            if base is None:
+                raise MkvError("an unusual block layout; remux it with mkvmerge first")
+        return out
+
+    with Reader(head.path) as r, ThreadPoolExecutor(THREADS) as ex:
+        clusters = sorted({head.start + c[2] for c in cues})
+        blocks = dict(zip(clusters, ex.map(begins, clusters), strict=True))
+        groups: list[list[tuple[int, int, int]]] = []
+        for cue in sorted((blocks[head.start + c[2]] + (c[3] or 0), c[0], c[1]) for c in cues):
+            if not groups or cue[0] - groups[-1][-1][0] > NEAR:
+                groups.append([])
+            groups[-1].append(cue)
+        found = {(n, at): f for lines in ex.map(look, groups) for n, at, f in lines}
+    out: dict[int, list[Frame]] = {n: [] for n in numbers}
+    for (n, _), f in sorted(found.items(), key=lambda x: (x[1].ms, x[0][1])):
+        out[n].append(f)
     return out
 
 

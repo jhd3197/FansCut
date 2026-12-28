@@ -5,7 +5,8 @@ import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, useLoad, usePoll } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
 import { plexStep, underHow } from '../lib/virtual.js';
-import { Crumbs, enc, hm, SRC_COLOURS } from '../components/kit.jsx';
+import { enc, hm, SRC_COLOURS } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { about, gb } from './CutDetail.jsx';
 import { Dialog, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
@@ -202,7 +203,7 @@ function Review({ tid, doc, weak, checked, onCheck, onPreview, editTo, onSaved }
   );
 }
 
-function BuildPlan({ dry, error, loading, effectcraft, plex }) {
+function BuildPlan({ dry, error, loading, effectcraft }) {
   if (error) return <ErrorBox error={error} />;
   if (!dry) return loading ? <Loading what="Planning the build" /> : null;
   const parts = dry.parts || [];
@@ -213,32 +214,20 @@ function BuildPlan({ dry, error, loading, effectcraft, plex }) {
   const fx = live.flatMap((p) => (p.segments || []).filter((s) => s.fx && Object.keys(s.fx).length));
   const fxSecs = fx.reduce((a, s) => a + (s.duration || 0), 0);
   const graded = fx.filter((s) => s.fx.video?.grade && !s.fx.speed).length;
-  const join = ['subtitles re-timed to the cut', 'a chapter per source', plex && 'Plex refreshed']
-    .filter(Boolean).join(', ');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <span className="tiny muted">Where the time goes</span>
-      {copy + encode > 0 && (
-        <div style={{ display: 'flex', height: 12, borderRadius: 3, overflow: 'hidden' }} aria-hidden="true">
-          {copy > 0 && <span style={{ flex: copy, background: 'var(--ready)' }} />}
-          {encode > 0 && <span style={{ flex: encode, background: 'var(--accent)' }} />}
-        </div>
-      )}
       <dl className="kv">
-        {copy > 0 && (<><dt><span className="c-ready">■</span> Copy</dt><dd>{fmtTime(copy)} copied as-is: fast, minutes</dd></>)}
-        {encode > 0 && (<><dt><span className="c-accent">■</span> Re-encode</dt><dd>{fmtTime(encode)} re-encoded: most of the time</dd></>)}
+        {copy > 0 && (<><dt>Copied as it is</dt><dd>{fmtTime(copy)}</dd></>)}
+        {encode > 0 && (<><dt>Made new</dt><dd>{fmtTime(encode)}</dd></>)}
         {fx.length > 0 && (
-          <><dt>Effects</dt><dd>{fx.length} segment{fx.length === 1 ? '' : 's'} ({fmtTime(fxSecs)}) with speed, fades, grades or titles
-            {graded > 0 && (effectcraft ? ` · ${graded} graded through EffectCraft` : ` · ${graded} graded with ffmpeg (EffectCraft is not set up)`)}</dd></>
+          <><dt>With effects</dt><dd>{fx.length} scene{fx.length === 1 ? '' : 's'}, {fmtTime(fxSecs)}{graded > 0 && effectcraft && `, ${graded} graded in EffectCraft`}</dd></>
         )}
-        {live.length > 0 && (<><dt>Join</dt><dd>Quick, at the end: {join}</dd></>)}
-        <dt>Runtime</dt><dd>{hm(dry.runtime / 60)} · {dry.layout === 'movie' ? 'one film' : `${live.length} episode${live.length === 1 ? '' : 's'}`}</dd>
+        <dt>Length</dt><dd>{hm(dry.runtime / 60)} · {dry.layout === 'movie' ? 'one film' : `${live.length} episode${live.length === 1 ? '' : 's'}`}</dd>
         {live.map((p) => (
           <div key={p.part} style={{ display: 'contents' }}>
-            <dt>{parts.length > 1 ? `Part ${p.part}` : 'Output'}</dt>
+            <dt>{parts.length > 1 ? `Part ${p.part}` : 'File'}</dt>
             <dd>
               <span className="mono tiny" style={{ overflowWrap: 'anywhere' }}>{p.output}</span>
-              <div className="tiny muted">{p.mode === 'copy' ? 'Copy' : 'Re-encode'} · {p.reason}</div>
             </dd>
           </div>
         ))}
@@ -258,16 +247,15 @@ function BuildPlan({ dry, error, loading, effectcraft, plex }) {
 // The graphics card: on, or what it would save. Nothing when this PC has none that works, or
 // when it saves less than a minute.
 export function CardRow({ settings, est, quality, busy, use }) {
-  if (settings.ffmpeg?.nvenc) return <li style={{ display: 'flex', gap: 10 }}><span className="c-ready" style={{ width: 56 }}>On</span><span>Your graphics card makes the picture</span></li>;
+  if (settings.ffmpeg?.nvenc) return <li style={{ display: 'flex', gap: 10 }}><span>Your graphics card makes it</span></li>;
   const now = est?.[quality]?.seconds ?? est?.best?.seconds;
   const then = est?.card?.[quality] ?? est?.card?.best;
   if (!then || now - then < 60) return null;
   const locked = settings.env_locked?.includes('ffmpeg.nvenc');
   return (
     <li style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
-      <span className="c-accent" style={{ width: 56, flex: 'none' }}>Off</span>
       <span>
-        Your graphics card can make this in {about(then)} instead of {about(now)}. The file can be a little bigger.{' '}
+        Your graphics card can make this in {about(then)} instead of {about(now)}.{' '}
         {locked ? <span className="muted">It’s turned off by the environment.</span>
           : <button type="button" className="btn btn-sm" disabled={busy} onClick={use}>Use it</button>}
       </span>
@@ -357,13 +345,13 @@ export function Build() {
   let blocker = '';
   if (required.length) blocker = `Missing ${required.map((m) => m.note || m.src).join(', ')}`;
   else if (!report) blocker = 'Find the cut points first';
-  else if (dry.data?.parts?.every((p) => p.skipped)) blocker = 'Nothing to render. Check the selected variant and skipped scenes.';
+  else if (dry.data?.parts?.every((p) => p.skipped)) blocker = 'Every scene is left out';
   else if (open.length) blocker = `Confirm the cut point${open.length === 1 ? '' : 's'} to continue`;
   else if (rendering) blocker = 'A build of this cut is already running';
 
   return (
-    <div className="page" style={{ maxWidth: 980 }}>
-      <Crumbs items={[crumb.root, [doc.title, `/cuts/${enc(id)}`, crumb.state], ['Build']]} />
+    <div className="page page-narrow">
+      <Top crumbs={[crumb.root, [doc.title, `/cuts/${enc(id)}`, crumb.state], ['Build']]} />
       <Stepper steps={steps} />
       {built && plex && !inPlex && lastRender.result.plex && (
         <p className="muted">
@@ -375,7 +363,7 @@ export function Build() {
 
       {required.length > 0 && (
         <div className="notice notice-err" role="alert">
-          <span>Your library is missing {required.map((m) => m.note || m.src).join(', ')}. Add {required.length === 1 ? 'it' : 'them'} and refresh the library, then come back.</span>
+          <span>{required.map((m) => m.note || m.src).join(', ')} {required.length === 1 ? 'is' : 'are'} not in your library.</span>
         </div>
       )}
 
@@ -384,9 +372,6 @@ export function Build() {
       {!report && (
         <section aria-labelledby="i-sync" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <h2 id="i-sync">Find cut points</h2>
-          <p style={{ margin: 0, color: 'var(--text2)', fontSize: 13 }}>
-            FansCut listens to your copies and lines up every cut point in the cut with them. Nothing is cut yet.
-          </p>
           {syncing && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <Progress value={job.progress} />
@@ -396,7 +381,7 @@ export function Build() {
           {job?.status === 'failed' && <span className="tiny c-danger">{job.message}</span>}
           <div className="row">
             <button type="button" className="btn btn-primary" onClick={runSync} disabled={busy || syncing || required.length > 0}>
-              {syncing ? 'Matching…' : 'Run sync'}
+              {syncing ? 'Matching' : 'Match them to my files'}
             </button>
           </div>
         </section>
@@ -410,7 +395,6 @@ export function Build() {
       <section aria-labelledby="i-render" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
           <h2 id="i-render">Build</h2>
-          <span className="muted" style={{ fontSize: 13 }}>Planned on this PC from your files</span>
         </div>
         {rows.length > 1 && (
           <fieldset style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -438,20 +422,18 @@ export function Build() {
                   <b style={{ fontWeight: 600 }}>{o.name}</b>
                   <span className="tiny muted">{about(o.seconds)} · {gb(o.bytes)}</span>
                   <span className="tiny" style={{ color: 'var(--text2)' }}>
-                    {q === 'best' ? 'Keeps the source picture: resolution, HDR and colour.' : 'Smaller and quicker: 1080p H.264, HDR turned into normal colour for any screen.'}
+                    {q === 'best' ? 'The picture stays as it is' : '1080p, without HDR'}
                   </span>
                 </span>
               </label>
             ))}
           </fieldset>
         )}
-        <BuildPlan dry={dry.data} error={dry.error} loading={dry.loading} plex={plex}
+        <BuildPlan dry={dry.data} error={dry.error} loading={dry.loading}
           effectcraft={Boolean(settings.data?.render?.effectcraft_cli && settings.data?.render?.effectcraft_grade)} />
         {settings.data && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--raised)', paddingTop: 14 }}>
-            <span className="tiny muted">Speed-ups</span>
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-              <li style={{ display: 'flex', gap: 10 }}><span className="c-ready" style={{ width: 56 }}>On</span><span>Reuse parts already built with the same cut points</span></li>
               <CardRow settings={settings.data} est={est.data} quality={quality} busy={busy} use={() => act(async () => {
                 await api('/settings', { method: 'PUT', body: { ffmpeg: { nvenc: true } } });
                 await Promise.all([settings.reload(), est.reload()]);
@@ -462,7 +444,7 @@ export function Build() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, borderTop: '1px solid var(--raised)', paddingTop: 14 }}>
           <label className="check">
             <input type="checkbox" checked={keepValue} onChange={(e) => setKeep(e.target.checked)} />
-            Keep the file{settings.data?.render?.ephemeral_days ? ` (otherwise it’s cleaned up after ${settings.data.render.ephemeral_days} days)` : ''}
+            Keep the file{settings.data?.render?.ephemeral_days ? ` (or it goes after ${settings.data.render.ephemeral_days} days)` : ''}
           </label>
           {film && (
             <label className="check">
@@ -484,12 +466,10 @@ export function Build() {
               When the cut changes, rebuild only the parts that changed
             </label>
           )}
-          {plex && <span className="tiny muted">Change what happens in Plex under <Link to="/settings?section=plex-out">Settings → Add to Plex</Link>.</span>}
         </div>
       </section>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center' }}>
-        <Link className="btn" to={`/cuts/${enc(id)}`} state={crumb.state}>Back</Link>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>
         <div className="row wrap">
           {blocker && <span className="muted" style={{ fontSize: 13 }}>{blocker}</span>}
           {rendering && <Link className="btn" to="/jobs">Open in Jobs</Link>}

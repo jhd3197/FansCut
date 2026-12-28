@@ -1,0 +1,164 @@
+"""One button from a cut to a finished movie: what a cut takes from each film, and adding,
+lining up and building it in one go. The page shows no scene names, so it gives nothing away."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from marcarr.common.errors import AppError, NotFoundError
+
+from . import community
+from .art import art_ref
+from .core import Core
+from .library import known
+from .render import ffmpeg
+from .timeline import recipe as tl_recipe
+
+LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
+GOING = ("queued", "running")
+
+
+class OneClick:
+    def __init__(self, core: Core):
+        self.core = core
+        self._read: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    # -- before it is made ----------------------------------------------------------------
+    def look(self, url: str) -> dict[str, Any]:
+        """What the cut in a GitHub repo takes from each film, without adding it."""
+        repo = community.parse_repo(url)
+        kept = self._read.get(repo.slug)
+        if kept and time.time() - kept[0] < LOOK_AGAIN:
+            doc = kept[1]
+        else:
+            try:
+                raw = json.loads(self.core._github().newest(repo, "fanscut.json"))
+            except ValueError as exc:
+                raise community.CommunityError("fanscut.json is not valid JSON") from exc
+            doc = tl_recipe.validate(self.core._fill_movie_durations(raw))
+            self._read[repo.slug] = (time.time(), doc)
+        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ?", (repo.slug,))
+        try:
+            key = self.core._timeline_key(doc)  # episodes are only found by their show's key
+        except AppError:
+            key = ""  # nothing of it is here
+        seen = self._view(doc, key)
+        poster = str(doc.get("poster") or "")
+        return {**seen, **self._how_long(doc, key, seen["runtime"]), "repo": repo.url,
+                "installed": row["timeline_id"] if row else None, "updated": "",
+                "poster": poster if poster.startswith("https://") else ""}
+
+    def of(self, tid: str) -> dict[str, Any]:
+        """The same for a cut that is in My cuts."""
+        doc, key, _report = self.core._timeline_ctx(tid)
+        row = self.core.db.one("SELECT repo FROM installs WHERE timeline_id = ?", (tid,))
+        when = self.core.db.one("SELECT updated_at FROM timelines WHERE id = ?", (tid,))
+        seen = self._view(doc, key)
+        return {**seen, **self._how_long(doc, key, seen["runtime"]), "installed": tid,
+                "updated": when["updated_at"] if when else "",
+                "repo": f"https://github.com/{row['repo']}" if row else None}
+
+    def _view(self, doc: dict[str, Any], key: str) -> dict[str, Any]:
+        """Each film with the stretches of it that stay: [from, to] in thousandths of the film,
+        then where that stretch starts in the movie, in thousandths of the movie. Scenes that
+        are off unless asked for are left out, as they are in the movie."""
+        files = self.core._source_files(key, doc)
+        off = self.core._toggle_state(doc, files, None, None)[0]
+        kept = [(g["src"], float(g["start"]), float(g["end"]))
+                for pi, p in enumerate(doc["parts"], 1) for si, g in enumerate(p["segments"], 1)
+                if (pi, si) not in off]
+        runtime = sum(b - a for _s, a, b in kept) or 1.0
+        stretches: dict[str, list[tuple[float, float, float]]] = {}
+        at = 0.0
+        for src, a, b in kept:
+            stretches.setdefault(src, []).append((a, b, at))
+            at += b - a
+        films = []
+        for src, segs in stretches.items():
+            s = doc["sources"][src]
+            path, length = files.get(src, (None, None))
+            whole = float(s.get("duration") or length or max(b for _a, b, _at in segs))
+            edition = s.get("edition") or ""
+            movie = (self.core.library.find_movie(s.get("tmdb"), edition=edition)
+                     if s.get("kind") == "movie" else None)
+            films.append({
+                "src": src, "title": known.called(
+                    s, s.get("title") or s.get("note") or (movie.title if movie else ""))
+                or self._listed(s.get("tmdb")) or src,
+                "edition": edition, "have": bool(path), "optional": bool(s.get("optional")),
+                "unsure": bool(path and movie and edition
+                               and edition.lower() not in
+                               f"{movie.title} {Path(path).stem}".lower()),
+                "key": movie.key if movie else None, "tmdb": s.get("tmdb"),
+                "art": art_ref(movie) if movie else None,
+                "length": round(whole), "kept": round(sum(b - a for a, b, _at in segs)),
+                "bands": [[round(a / whole * 1000, 1), round(min(b / whole, 1) * 1000, 1),
+                           round(at / runtime * 1000, 1)] for a, b, at in segs]})
+        credits = doc.get("credits") or {}
+        return {"title": doc["title"], "tagline": doc.get("tagline") or "",
+                "by": credits.get("author") or "", "parts": len(doc["parts"]),
+                "runtime": round(runtime) if kept else 0, "films": films}
+
+    def _listed(self, tmdb: int | None) -> str:
+        """What the community list calls a film that isn't here. A cut's file may only have its
+        number, and nobody can look for a film called FILM1."""
+        return next((s["title"] for e in (self.core._index() if tmdb else [])
+                     for s in e["sources"] if s.get("tmdb") == tmdb), "")
+
+    def _how_long(self, doc: dict[str, Any], key: str, runtime: float) -> dict[str, Any]:
+        """Seconds to make it, and on the graphics card when there is one that isn't used."""
+        core = self.core
+        files = [f for f, _d in core._source_files(key, doc).values() if f and Path(f).is_file()]
+        videos = []
+        for f in files:
+            try:
+                videos.append(core.prober(f).get("video") or {})
+            except Exception:  # noqa: BLE001 - an unreadable file shows up when it is made
+                continue
+        if not videos:
+            return {"seconds": None, "card": None}
+        res = core._res_class(max(int(v.get("height") or 0) for v in videos))
+        heavy = (any(v.get("hdr") not in (None, "", "SDR") for v in videos)
+                 or core.cfg.ffmpeg.video_codec == "hevc")
+        on = core.cfg.ffmpeg.nvenc
+
+        def takes(gpu: bool) -> int:
+            return round(runtime / core.encode_speed(res, heavy, gpu)[0] + 10)
+
+        card = None if on or not ffmpeg.card_works(core.cfg.ffmpeg, heavy) else takes(True)
+        return {"seconds": takes(on), "card": card}
+
+    # -- making it ------------------------------------------------------------------------
+    def make(self, url: str | None, tid: str | None, to_plex: bool) -> dict[str, Any]:
+        """Add the cut when it isn't there yet, line its films up and build it. Both are jobs,
+        so it goes on when the page is closed. One that is being made already is left alone."""
+        core = self.core
+        if url:
+            tid = core.install_cut(url)["id"]
+        if not tid:
+            raise AppError("say which cut to make")
+        row = core.db.one("SELECT title FROM timelines WHERE id = ?", (tid,))
+        if row is None:
+            raise NotFoundError(f"timeline {tid} not found")
+        jobs = self.going(tid)
+        if not jobs:
+            into_plex = to_plex and self._fits_plex(tid)
+            if not core.timeline_sync_report(tid):
+                jobs.append(core.submit_timeline_sync(tid)["id"])
+            jobs.append(core.submit_timeline_render(tid, require_sync=False,
+                                                    to_plex=into_plex)["id"])
+        return {"id": tid, "title": row["title"], "jobs": jobs}
+
+    def _fits_plex(self, tid: str) -> bool:
+        doc, _key, _report = self.core._timeline_ctx(tid)
+        return self.core.in_plex.set_up() and len(doc["parts"]) == 1
+
+    def going(self, tid: str) -> list[str]:
+        """The jobs that are making this cut now."""
+        rows = self.core.db.query("SELECT id, payload FROM jobs WHERE kind IN "
+                                  "('timeline_sync', 'timeline_render') AND status IN (?, ?)",
+                                  GOING)
+        return [r["id"] for r in rows if json.loads(r["payload"]).get("timeline_id") == tid]

@@ -1,19 +1,25 @@
-// My cuts: every cut on this machine as a poster grid, plus ways to start a new one.
+// My cuts: every cut on this machine as a poster grid.
 // A new cut is a blank recipe for one franchise; making it happens on /cuts/:id/find.
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
 import { askTo } from '../lib/agent.js';
-import { useAct, useFrom, usePoll } from '../lib/hooks.js';
-import { ArtPoster, enc, hm, Poster } from '../components/kit.jsx';
-import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
+import { useAct, usePoll } from '../lib/hooks.js';
+import { ArtPoster, enc, Poster, Search } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { Dialog, Empty, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
+import { longTime } from '../lib/jobs.js';
 import { useApi } from '../lib/store.js';
 import { sharePath } from '../lib/community.js';
+import { useUpdates } from '../lib/updates.js';
 import { coverUrl, cutTo, isTeaser, virtualState } from '../lib/virtual.js';
 import { ShareAsk } from './Community.jsx';
+import { JoinShelf } from './JoinShelf.jsx';
+import { NeedsFFmpeg } from './Start.jsx';
 import './MyCuts.css';
 
 const ACTIVE = ['queued', 'running'];
+const MANY = 12; // cuts before there is a search
 
 // Folder Plex sees: the show folder for "Show/Season 01/x.mkv", the movie folder otherwise.
 export function plexName(path) {
@@ -121,15 +127,14 @@ function NewCutDialog({ onClose }) {
 }
 
 export function MyCuts() {
-  const from = useFrom();
   const cutsQ = useApi('/cuts');
   const jobsQ = useApi('/jobs');
   const settingsQ = useApi('/settings', { quiet: true });
-  const suggQ = useApi('/suggestions', { quiet: true });
   const sharing = Boolean(useApi('/community', { quiet: true }).data?.up);
   const [doomed, setDoomed] = useState(null);
   const [starting, setStarting] = useState(false);
-  const [updates, setUpdates] = useState(null);
+  const [find, setFind] = useState('');
+  const [newer, updated] = useUpdates();
   const { act, msg, busy, clear } = useAct();
   const jobs = jobsQ.data?.jobs || [];
   const running = jobs.some((j) => ACTIVE.includes(j.status));
@@ -140,19 +145,13 @@ export function MyCuts() {
 
   const cuts = cutsQ.data.cuts || [];
   const plex = Boolean(settingsQ.data?.library?.plex?.url);
-  const upd = Object.fromEntries((updates || []).map((u) => [u.id, u]));
-  const ready = suggQ.data ? suggQ.data.suggestions.filter((s) => s.status === 'ready').length : null;
+  const upd = Object.fromEntries(newer.map((u) => [u.id, u]));
+  const shown = cuts.filter((c) => c.title.toLowerCase().includes(find.trim().toLowerCase()));
   const lastJob = (tid) => jobs.find((j) => j.kind === 'timeline_render' && j.payload?.timeline_id === tid);
 
-  const checkUpdates = () => act(async () => {
-    const r = await api('/cuts/updates');
-    setUpdates(r.installs);
-    return r.installs;
-  }, (list) => (list.some((u) => u.update) ? `${list.filter((u) => u.update).length} update(s) available`
-    : list.length ? 'Every installed cut is up to date' : 'No cuts installed from a repo yet'));
   const update = (c) => act(async () => {
     const r = await api(`/cuts/${enc(c.id)}/update`, { method: 'POST' });
-    setUpdates((u) => (u || []).map((x) => (x.id === c.id ? { ...x, update: false, installed: r.sha } : x)));
+    updated(c.id);
     await cutsQ.reload();
     return r;
   }, (r) => (r.changed ? `Updated ${c.title}${r.summary ? ` (${r.summary})` : ''}. Build it again to re-match the cut points.` : `${c.title} was already up to date`));
@@ -170,7 +169,7 @@ export function MyCuts() {
             <CutCover cut={c} />
             <span className="mycuts-name hd">{c.title}</span>
           </Link>
-          <span className="mono mycuts-facts">Playlist · {plural(c.films.length, 'film')}</span>
+          <span className="mycuts-facts">Playlist, {plural(c.films.length, 'film')}</span>
           <span className="mycuts-foot">
             <span className="state state-ready">In Plex</span>
             {plex && <MoreMenu className="btn btn-sm btn-quiet" items={[
@@ -188,7 +187,7 @@ export function MyCuts() {
             <CutCover cut={c} />
             <span className="mycuts-name hd">{c.title}</span>
           </Link>
-          <span className="mono mycuts-facts">{['Virtual', plural(c.films.length, 'film'), c.minutes ? hm(c.minutes) : null].filter(Boolean).join(' · ')}</span>
+          <span className="mycuts-facts">{['Joined', plural(c.films.length, 'film'), c.minutes ? longTime(c.minutes * 60) : null].filter(Boolean).join(', ')}</span>
           <span className="mycuts-foot">
             <span className={look}>{state}</span>
             <MoreMenu LinkAs={Link} className="btn btn-sm btn-quiet" items={[
@@ -206,20 +205,20 @@ export function MyCuts() {
     const building = job && ACTIVE.includes(job.status);
     const films = c.tmdb_ids?.length || 0;
     const eps = c.episode_ids?.length || 0;
-    const facts = [c.minutes ? `${Math.round(c.minutes)} m` : null, plural(c.segments, 'scene'),
-      films ? plural(films, 'film') : eps ? plural(eps, 'episode') : null].filter(Boolean).join(' · ');
+    const facts = [c.minutes ? longTime(c.minutes * 60) : null, plural(c.segments, 'scene'),
+      films ? plural(films, 'film') : eps ? plural(eps, 'episode') : null].filter(Boolean).join(', ');
     return (
       <li key={c.id} className="mycuts-card">
         <Link to={`/cuts/${enc(c.id)}`} className="mycuts-link">
           <CutCover cut={c} />
           <span className="mycuts-name hd">{c.title}</span>
         </Link>
-        <span className="mono mycuts-facts">{facts}</span>
+        <span className="mycuts-facts">{facts}</span>
         <span className="mycuts-foot">
           <span className={cls} title={u?.update ? u.summary || undefined : undefined}>{text}</span>
           <MoreMenu LinkAs={Link} className="btn btn-sm btn-quiet" items={[
             u?.update && ['Update', () => update(c), { disabled: busy }],
-            building ? ['Open in Jobs', { to: '/jobs' }] : ['Build', { to: `/cuts/${enc(c.id)}/build` }],
+            building ? ['See how far it is', { to: '/jobs' }] : ['Build', { to: `/cuts/${enc(c.id)}/build` }],
             plex && job?.status === 'done' && ['Open in Plex', () => act(() => openInPlex(`/cuts/${enc(c.id)}/plex`))],
             sharing && c.segments > 0 && [c.shared ? 'Shared' : 'Share', { to: sharePath('timeline', c.id) }],
             ['Delete…', () => setDoomed(c), { danger: true }],
@@ -231,59 +230,25 @@ export function MyCuts() {
 
   return (
     <div className="page mycuts">
-      <header className="mycuts-head">
-        <h1>My cuts</h1>
-        <span className="mono mycuts-count">{cuts.length}</span>
-        <Link className="btn btn-sm btn-quiet" to="/community">Community</Link>
-        <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={checkUpdates}>Check for updates</button>
-        <button type="button" className="btn btn-primary" onClick={() => setStarting(true)}>New cut</button>
-      </header>
+      <Top name="My cuts" tabs="cuts">
+        {cuts.length > MANY && <Search value={find} onChange={setFind} label="Search my cuts" />}
+        <MoreMenu label="New cut" LinkAs={Link} className="btn btn-primary" items={[
+          ['Ask your AI', { to: askTo() }],
+          ['Pick scenes', () => setStarting(true)],
+          ['Join films', { to: '/library?join=1' }],
+          ['Use a template', { to: '/new' }],
+        ]} />
+      </Top>
+      <NeedsFFmpeg />
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={jobsQ.error} onRetry={jobsQ.reload} />
       <ShareAsk />
 
-      {cuts.length > 0 ? (
-        <ul className="mycuts-grid" aria-label="Your cuts">
-          {cuts.map(card)}
-          <li className="mycuts-card">
-            <button type="button" className="mycuts-new" onClick={() => setStarting(true)}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              <span>New cut</span>
-            </button>
-          </li>
-        </ul>
-      ) : (
-        <section className="mycuts-empty" aria-label="No cuts yet">
-          <h2>No cuts yet</h2>
-          <button type="button" className="btn" onClick={() => setStarting(true)}>Make your first cut</button>
-        </section>
-      )}
+      {!cuts.length && <Empty>No cuts yet. <Link to="/community">Community</Link> has some you can add.</Empty>}
+      {cuts.length > 0 && !shown.length && <Empty>No cut is called “{find.trim()}”.</Empty>}
+      {shown.length > 0 && <ul className="mycuts-grid" aria-label="Your cuts">{shown.map(card)}</ul>}
 
-      <section aria-labelledby="mycuts-start">
-        <h2 id="mycuts-start">Start a cut</h2>
-        <div className="mycuts-ways">
-          <Link to={askTo()} state={from} className="mycuts-way is-ai">
-            <span className="lab">With your AI agent</span>
-            <span className="hd mycuts-way-name">Ask Claude Code or Codex</span>
-            <span className="mono mycuts-way-note">Copy a prompt</span>
-          </Link>
-          <button type="button" className="mycuts-way is-ai" onClick={() => setStarting(true)}>
-            <span className="lab">With AI</span>
-            <span className="hd mycuts-way-name">Ask for scenes</span>
-            <span className="mono mycuts-way-note">Pick a franchise, then ask</span>
-          </button>
-          <Link to="/library" className="mycuts-way">
-            <span className="lab">From one film</span>
-            <span className="hd mycuts-way-name">A trailer, a person, a tag</span>
-            <span className="mono mycuts-way-note">Library</span>
-          </Link>
-          <Link to="/" className="mycuts-way">
-            <span className="lab">Ready made</span>
-            <span className="hd mycuts-way-name">Browse Discover</span>
-            <span className="mono mycuts-way-note">{ready != null ? plural(ready, 'cut') : 'Discover'}</span>
-          </Link>
-        </div>
-      </section>
+      {!find && <JoinShelf title="Ready to join" most={3} />}
 
       {starting && <NewCutDialog onClose={() => setStarting(false)} />}
       {doomed && (

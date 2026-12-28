@@ -5,7 +5,8 @@ import { api } from '../lib/api.js';
 import { marathonLines } from '../lib/collectionPoster.js';
 import { useAct, useCrumbRoot, usePageTitle } from '../lib/hooks.js';
 import { CollectionPoster } from '../components/CollectionPoster.jsx';
-import { Crumbs, enc } from '../components/kit.jsx';
+import { enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 
@@ -16,15 +17,14 @@ function PosterPage({ q, root, name, to, of, note, put }) {
   const nav = useNavigate();
   const { act, msg, clear } = useAct();
   usePageTitle(name ? `Poster of ${name}` : null);
-  if (!q.data) return <div className="page">{q.error ? <><Crumbs items={[root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
+  if (!q.data) return <div className="page">{q.error ? <><Top crumbs={[root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
   const use = put && {
     label: 'Use this poster', note,
     onUse: (picture) => act(async () => { await api(put, { method: 'PUT', body: picture }); nav(to); window.scrollTo(0, 0); }),
   };
   return (
     <div className="page">
-      <Crumbs items={[root, [name, to], ['Design a poster']]} />
-      <h1 style={{ margin: 0 }}>Design a poster</h1>
+      <Top crumbs={[root, [name, to], ['Poster']]} />
       <Notice msg={msg} onClose={clear} />
       {of.films.length > 0
         ? <CollectionPoster key={of.films.map((f) => f.key).join('|')} collection={of} use={use} />
@@ -36,14 +36,14 @@ function PosterPage({ q, root, name, to, of, note, put }) {
 export function VirtualPoster() {
   const { id } = useParams();
   const q = useApi(`/virtual/${enc(id)}`);
-  const { root } = useCrumbRoot(['Virtual movies', '/virtual']);
+  const { root } = useCrumbRoot(['My cuts', '/my-cuts']);
   const v = q.data;
   return (
     <PosterPage q={q} root={root} name={v?.title} to={`/virtual/${enc(id)}`} put={`/virtual/${enc(id)}/cover`}
       of={v && { name: v.title, style: 'midnight', ...marathonLines(v.films.length),
         // a show has one poster, not one for each episode
         ...(v.series ? { films: forPoster([{ ...v.films[0], title: v.title }]), span: `${v.films.length} EPISODES` } : { films: forPoster(v.films) }) }}
-      note="Plex and Jellyfin show it once they scan the library again." />
+      note="Plex shows it after its next scan." />
   );
 }
 

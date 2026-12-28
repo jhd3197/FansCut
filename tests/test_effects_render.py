@@ -309,6 +309,134 @@ def test_a_film_is_read_once_for_all_its_subtitles(tmp_path, monkeypatch):
     assert text == {"out.eng.srt": ["hello"] * 2, "out.spa.srt": ["hola"] * 2}
 
 
+TALK = ("1\n00:00:00,500 --> 00:00:01,250\n{0} <i>one</i>\nsecond row\n\n"
+        "2\n00:00:02,000 --> 00:00:03,000\n{0} two, " + "long " * 900 + "\n\n"
+        "3\n00:00:02,000 --> 00:00:03,000\n{0} at the same time\n\n"
+        "4\n00:00:07,040 --> 00:00:08,960\n{0} four\n")
+
+
+def two_languages(tmp_path: Path, late: float = 0.0, codec: str = "srt") -> str:
+    for lang in ("eng", "spa"):
+        (tmp_path / f"{lang}.srt").write_text(TALK.format(lang), encoding="utf-8")
+    out = str(tmp_path / "film.mkv")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src(tmp_path / "plain.mkv", seconds=10),
+                    "-i", str(tmp_path / "eng.srt"), "-i", str(tmp_path / "spa.srt"),
+                    "-map", "0:v", "-map", "0:a", "-map", "1", "-map", "2", "-c:v", "copy",
+                    "-c:a", "copy", "-c:s", codec, "-output_ts_offset", str(late), out],
+                   check=True)
+    return out
+
+
+def _all(cues):
+    return {i: [(round(c.start, 3), round(c.end, 3), c.text) for c in own]
+            for i, own in cues.items()}
+
+
+@pytest.mark.parametrize(("late", "codec"), [(0.0, "srt"), (1.5, "srt"), (0.0, "ass")])
+def test_subtitle_lines_are_read_where_the_index_says(tmp_path, monkeypatch, late, codec):
+    """The same lines as from reading the whole film, also when that starts later than 0:00."""
+    film = two_languages(tmp_path, late, codec)
+    whole = subs._convert(FF, film, [2, 3], tmp_path, [])
+    assert [len(x) for x in whole.values()] == [4, 4]
+    commands = []
+    real = subs.procs.run
+    monkeypatch.setattr(subs.procs, "run", lambda c, *a, **k: commands.append(c) or real(c, *a, **k))
+    assert _all(subs.extract(FF, film, [2, 3])) == _all(whole)
+    assert not any(film in c for c in commands if "srt" in c)
+
+
+def test_two_lines_of_one_moment_can_share_an_entry(tmp_path):
+    """Older versions of ffmpeg list only the first."""
+    head = subs.mkv.read_head(two_languages(tmp_path))
+    once = {(ms, n): (ms, n, at, rel) for ms, n, at, rel in reversed(head.cues)}
+    assert len([c for c in once.values() if c[1] == 3]) == 3
+    head.cues = list(once.values())
+    assert [[f.ms for f in x] for x in subs.mkv.read_lines(head, {3, 4}).values()] == [
+        [500, 2000, 2000, 7040]] * 2
+
+
+@pytest.mark.parametrize("why", ["another program", "a track without entries", "no places",
+                                 "wrong places"])
+def test_an_index_without_all_lines_is_not_trusted(tmp_path, monkeypatch, why):
+    film = two_languages(tmp_path)
+    read_head = subs.mkv.read_head
+
+    def told(path):
+        head = read_head(path)
+        if why == "another program":
+            head.made_by = "Some Recorder 1.0"
+        elif why == "a track without entries":
+            head.cues = [c for c in head.cues if c[1] != 4]
+        else:
+            head.cues = [(ms, n, at, None if why == "no places" else (rel or 0) + 3)
+                         for ms, n, at, rel in head.cues]
+        return head
+    monkeypatch.setattr(subs.mkv, "read_head", told)
+    assert subs._picked(FF, film, [2, 3], tmp_path / "small.mkv") is None
+    assert [len(x) for x in subs.extract(FF, film, [2, 3]).values()] == [4, 4]
+
+
+def test_a_file_next_to_the_film_stands_in_for_a_track_it_does_not_have(tmp_path):
+    cue = "1\n00:00:01,000 --> 00:00:02,000\n{}\n"
+    a = src(tmp_path / "Tide Pool.mkv", srt=cue.format("inside"))
+    b = src(tmp_path / "Harbor Lights.mkv")
+    for name, text in {"Tide Pool.en.srt": "never used", "Harbor Lights.en.srt": "outside",
+                       "Harbor Lights.fr.forced.srt": "forc\u00e9", "Harbor Lights.en.hi.srt": "[wind]",
+                       "Harbor Lights.Other Cut.en.srt": "of another film"}.items():
+        (tmp_path / name).write_text(cue.format(text), encoding="utf-8")
+    (tmp_path / "Harbor Lights.es.srt").write_bytes(cue.format("a\u00f1o").encode("cp1252"))
+    (tmp_path / "Harbor Lights.de.vtt").write_text(
+        "WEBVTT\n\n00:01.000 --> 00:02.000\ndraussen\n", encoding="utf-8")
+    out = tmp_path / "Both.mkv"
+    written, warns = subs.write_sidecars(FF, [seg(a, 0.0, 3.0), seg(b, 0.0, 3.0)], out,
+                                         lambda f: ffmpeg.probe(FF, f))
+    text = {Path(w).name: [(c.text, round(c.start)) for c in
+                           subs.parse_srt(Path(w).read_text(encoding="utf-8"))] for w in written}
+    assert text == {"Both.eng.srt": [("inside", 1), ("outside", 4)],
+                    "Both.eng.sdh.srt": [("[wind]", 4)], "Both.fra.forced.srt": [("forc\u00e9", 4)],
+                    "Both.deu.srt": [("draussen", 4)]}
+    assert len(warns) == 1 and "Harbor Lights.es.srt" in warns[0]
+
+
+def test_subtitle_files_are_known_by_their_names(tmp_path):
+    for name in ("en", "pt-BR", "hi", "eng.sdh", "en.cc.forced", "2.en", "commentary"):
+        (tmp_path / f"Tide Pool.{name}.srt").write_text("", encoding="utf-8")
+    (tmp_path / "Tide Pool.srt").write_text("", encoding="utf-8")
+    assert {k: p.name for k, p in subs.beside(str(tmp_path / "Tide Pool.mkv")).items()} == {
+        ("eng", False, False): "Tide Pool.en.srt", ("por", False, False): "Tide Pool.pt-BR.srt",
+        ("hin", False, False): "Tide Pool.hi.srt", ("eng", False, True): "Tide Pool.eng.sdh.srt",
+        ("eng", True, True): "Tide Pool.en.cc.forced.srt",
+        ("und", False, False): "Tide Pool.srt"}
+    assert subs.beside(str(tmp_path / "gone" / "x.mkv")) == {}
+
+
+def test_one_language_written_two_ways_is_one_track(tmp_path):
+    clips = [src(tmp_path / f"{n}.mkv", srt=f"1\n00:00:01,000 --> 00:00:02,000\n{n}\n")
+             for n in ("first", "second")]
+    said = {clips[0]: "fre", clips[1]: "fra"}
+
+    def probe(f):
+        info = ffmpeg.probe(FF, f)
+        info["subtitle_tracks"][0]["language"] = said[f]
+        return info
+    written, _ = subs.write_sidecars(FF, [seg(c, 0.0, 3.0) for c in clips],
+                                     tmp_path / "out.mkv", probe)
+    assert [Path(w).name for w in written] == ["out.fre.srt"]
+    assert len(subs.parse_srt(Path(written[0]).read_text(encoding="utf-8"))) == 2
+
+
+def test_a_film_with_only_picture_subtitles_says_so(tmp_path):
+    a = src(tmp_path / "Tide Pool.mkv")
+    info = {"subtitle_tracks": [{"index": 2, "codec": "hdmv_pgs_subtitle", "language": "eng"}]}
+    _, warns = subs.write_sidecars(FF, [seg(a, 0.0, 3.0)], tmp_path / "out.mkv", lambda _f: info)
+    assert len(warns) == 1 and "Tide Pool.mkv only has picture subtitles" in warns[0]
+    (tmp_path / "Tide Pool.en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n",
+                                               encoding="utf-8")
+    written, warns = subs.write_sidecars(FF, [seg(a, 0.0, 3.0)], tmp_path / "out.mkv",
+                                         lambda _f: info)
+    assert [Path(w).name for w in written] == ["out.eng.srt"] and "only has" not in warns[0]
+
+
 def test_a_film_too_slow_to_read_does_not_fail_the_build(tmp_path, monkeypatch):
     slow = src(tmp_path / "slow.mkv", srt="1\n00:00:01,000 --> 00:00:02,000\nlate\n")
     good = src(tmp_path / "good.mkv", srt="1\n00:00:01,000 --> 00:00:02,000\non time\n")
@@ -319,6 +447,7 @@ def test_a_film_too_slow_to_read_does_not_fail_the_build(tmp_path, monkeypatch):
             raise subprocess.TimeoutExpired(cmd, 600)
         return real(cmd, *a, **k)
     monkeypatch.setattr(subs.procs, "run", run_)
+    monkeypatch.setattr(subs.mkv, "read_lines", lambda *_: None)  # its index doesn't have them
     written, warns = subs.write_sidecars(FF, [seg(slow, 0.0, 3.0), seg(good, 0.0, 3.0)],
                                          tmp_path / "out.mkv", lambda f: ffmpeg.probe(FF, f))
     cues = subs.parse_srt(Path(written[0]).read_text(encoding="utf-8"))

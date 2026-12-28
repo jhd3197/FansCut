@@ -94,7 +94,8 @@ describe('the community page', () => {
     const [ready, rest] = box.querySelectorAll('section');
     expect(ready.textContent).toContain('All the Tides');
     expect(ready.textContent).toContain('4 h');
-    expect(rest.textContent).toContain('You don’t have Reef');
+    expect(rest.textContent).toContain('Films missing');
+    expect(rest.textContent).toContain('Reef');
   });
 
   it('adds a cut to Plex in one press and opens it', async () => {
@@ -113,17 +114,34 @@ describe('the community page', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('puts whole cuts before teasers, what is new before what you have, and shows the stars', async () => {
+    const teaser = { made: 'scenes', teaser: true, count: 36, seconds: 122 };
+    const have = { kind: 'timeline', id: 't1' };
+    answers['/api/community'] = { up: true, on: true, asks: [], cuts: [
+      cut({ id: 'one', name: 'Low Water', ...teaser, mine: true, here: have }), cut({ id: 'two', name: 'High Water', ...teaser }),
+      cut({ here: have }),
+    ] };
+    answers['/api/catalogue'] = { cuts: [{ id: 'repo:me/shore', name: 'Shore', source: 'me/shore', tagline: '', sources: [], status: 'ready', needs: '', installed: null, stars: 3 }] };
+    await open('/community');
+    const [cuts, teasers] = box.querySelectorAll('section');
+    expect([...cuts.querySelectorAll('.comm-name')].map((x) => x.textContent)).toEqual(['Shore', 'All the Tides']);
+    expect(cuts.textContent).toContain('3 stars');
+    expect([...teasers.querySelectorAll('.comm-name')].map((x) => x.textContent)).toEqual(['High Water', 'Low Water']);
+    expect([...teasers.querySelectorAll('.btn')].map((x) => x.getAttribute('aria-label'))).toEqual(['Add: High Water']);
+  });
+
   it('says which ones are teasers', async () => {
     const teaser = { made: 'scenes', teaser: true, count: 36, seconds: 122 };
     answers['/api/community'] = { up: true, on: true, asks: [], cuts: [cut(teaser), { ...lacking, ...teaser }] };
     answers['/api/community/tides'] = cut(teaser);
     await open('/community');
     const [ready, rest] = box.querySelectorAll('section');
-    expect(ready.textContent).toContain('Teaser, 2 m');
-    expect(rest.textContent).toContain('Teaser. You don’t have Reef');
+    expect(ready.textContent).toContain('Teasers');
+    expect(ready.textContent).toContain('2 m, Ana');
+    expect(rest.textContent).toContain('ReefTeaser');
     await act(async () => root.unmount());
     await open('/community/tides');
-    expect(box.textContent).toContain('Teaser, 36 scenes, 2 m, shared by Ana');
+    expect(box.textContent).toContain('Teaser, 36 scenes · 2 m · by Ana');
   });
 
   it('says so when nobody shared yet, or nobody answers', async () => {
@@ -185,7 +203,7 @@ describe('sharing one', () => {
   it('gives the link once it is shared, and takes it down on a second press', async () => {
     answers['/api/community/mine/virtual/v1'] = mine({ shared: { id: 'tides', url: 'https://community.test/tides', size: 8000, live: true, changed: false } });
     await open('/virtual/v1/share');
-    expect(box.querySelector('h1').textContent).toBe('All the Tides is shared');
+    expect(box.querySelector('h2').textContent).toBe('All the Tides is shared');
     expect(box.querySelector('input').value).toBe('https://community.test/tides');
     await press('Take it down');
     expect(sent).toEqual([]);
@@ -204,7 +222,7 @@ describe('sharing one', () => {
     resetStore();
     answers['/api/community/mine/virtual/v1'] = mine({ shared: { id: 'tides', url: 'u', size: 8000, live: false, changed: false } });
     await open('/virtual/v1/share');
-    expect(box.querySelector('h1').textContent).toBe('All the Tides was sent');
+    expect(box.querySelector('h2').textContent).toBe('All the Tides was sent');
     expect(box.querySelector('input')).toBeNull();
   });
 

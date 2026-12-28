@@ -328,7 +328,7 @@ function FindScenes({ id, cut }) {
                   <span className="mono fnd-dim">{f.year || ''}</span>
                   <span className={`state ${busyKeys.has(f.key) ? 'state-ready' : 'state-missing'}`}>
                     {busyKeys.has(f.key) ? 'Analysing' : !f.on_disk ? 'No file on disk'
-                      : !f.indexed ? 'Not indexed' : aiReady ? 'Not tagged' : 'Not tagged: set an AI model in Settings'}
+                      : !f.indexed ? 'No scenes yet' : aiReady ? 'Not tagged' : 'Not tagged: set an AI model in Settings'}
                   </span>
                 </li>
               ))}

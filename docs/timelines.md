@@ -158,8 +158,9 @@ with BT.2020, PQ/HLG and their mastering metadata. Surround sound stays surround
 in 5.1 (7.1 is mixed down to it), when any film of the cut has it. Text subtitle tracks
 follow the cut as Plex sidecars (forced tracks stay forced). They go with what you hear:
 a line borrowed from another scene (`audio.src`) brings its subtitle, and a J-cut or L-cut
-moves it with the sound. With
-`render.effectcraft_cli` set, segment grades go through
+moves it with the sound. A film without a text track in a language gets it from a file next to
+it, named `Film.en.srt`, `Film.en.forced.srt` or `Film.en.sdh.srt`; picture subtitles (PGS,
+VobSub) can't follow a cut. With `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.
 
 ## Scenes over a sound

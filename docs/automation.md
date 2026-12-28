@@ -24,7 +24,7 @@ pressing. `automation.keep` sets the keep flag for those renders.
 It never re-renders the same cut twice: outputs are named after a hash of
 everything that shapes them, and an unchanged cut is served from the cache.
 Renders you don't mark "keep" are deleted after `render.ephemeral_days`, which
-suits a watch-and-clean-up flow. Manage the files on the Jobs page or via
+suits a watch-and-clean-up flow. Manage the files on the Activity page or via
 `/api/renders`.
 
 ## Scheduled tasks

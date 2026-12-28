@@ -1,13 +1,13 @@
-# Discover and community cuts
+# Ideas and community cuts
 
-## Discover
+## Ideas
 
-Discover (the home page) lists what your library is one click away from:
+**Ideas**, under **My cuts**, lists what you can make from the films and shows you have:
 
 - the [ready-made movies](virtual-movies.md#ready-made) you have the films for and
   haven't made yet, each with **Add to Plex**. With two or more, **Add all to Plex** makes
   and adds every one you have all films or episodes of. Those that need no converted copies
-  go first, and Virtual movies shows how far they are;
+  go first, and **Activity** shows how far they are;
 - community timeline cuts dropped into `<data_dir>/recipes`;
 - a merged film for any Plex collection you own two or more films of. A series
   whose story runs in another order than its films came out also gets a playlist in
@@ -35,10 +35,10 @@ the same shape a community cut repo publishes.
 
 ## Community cuts
 
-Discover reads the community index (`community.index_url`, an `index.json`
+FansCut reads the community index (`community.index_url`, an `index.json`
 that only links to repos) and rates each cut ready / partly ready / not
-available against your library, naming what's missing. The Community cuts
-gallery on Discover shows each index entry with its kind, the films or show
+available against your library, naming what's missing. The
+**Community** page shows each index entry with its kind, the films or show
 it needs, and the repo it comes from. When the index has no cuts yet, the
 gallery says so and points you at adding a cut by repo URL or starting from
 a template. Cuts install by repo URL at a pinned commit SHA; My cuts checks

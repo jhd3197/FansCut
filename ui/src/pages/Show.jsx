@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, seriesPath } from '../lib/api.js';
 import { useAct, useLoad, usePageTitle } from '../lib/hooks.js';
-import { ArtPoster, CutTile, Crumbs, KV, PlainPoster, Section, enc } from '../components/kit.jsx';
-import { Dialog, ErrorBox, Loading, Notice } from '../components/ui.jsx';
+import { ArtPoster, CutTile, KV, PlainPoster, Section, enc } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
+import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
 import { RecipeDialog, downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { audioSummary, showFolder, subtitleSummary } from './Episode.jsx';
 import { useApi } from '../lib/store.js';
@@ -11,7 +12,7 @@ import { SuggestionTile } from './Discover.jsx';
 import { FilmTile } from './Collection.jsx';
 
 const BLANK = (title) => ({
-  schema: 2, kind: 'timeline', title: `${title} — Timeline`,
+  schema: 2, kind: 'timeline', title: `${title}: my cut`,
   series: { title }, sources: {}, parts: [{ title: 'Part 1', segments: [] }],
 });
 
@@ -44,7 +45,6 @@ function SeasonTile({ to, season, eps }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SeasonLink to={to} season={season} eps={eps} onDisk={onDisk} missing={missing} special
           note={missingNote(eps)} />
-        <Link to="/health" className="tiny">Why this matters: see Health</Link>
       </div>
     );
   }
@@ -88,7 +88,7 @@ export function ShowPage() {
   if (view.error && !view.data) return <div className="page"><ErrorBox error={view.error} onRetry={view.reload} /></div>;
   if (!view.data) return <div className="page"><Loading /></div>;
 
-  const { series, matches, filler_sources: sources } = view.data;
+  const { series, matches } = view.data;
   const showTo = `/series/${enc(key)}`;
   const seasons = [...new Set(eps.map((e) => e.season))].sort((a, b) => (a === 0) - (b === 0) || a - b);
   const regular = seasons.filter((s) => s > 0);
@@ -98,11 +98,7 @@ export function ShowPage() {
 
   const counts = {};
   for (const e of eps) counts[e.label] = (counts[e.label] || 0) + 1;
-  const srcNames = [...new Set(Object.values(sources || {}).flatMap((s) => [s?.anifiller && 'AniFiller', s?.jikan && 'Jikan'].filter(Boolean)))];
-  const labelText = [
-    ...['canon', 'mixed', 'filler', 'unknown'].filter((l) => counts[l]).map((l) => `${counts[l]} ${l}`),
-    srcNames.length ? `filler data from ${srcNames.join(' and ')}` : 'no filler data',
-  ].join(' · ');
+  const labelText = ['canon', 'mixed', 'filler'].filter((l) => counts[l]).map((l) => `${counts[l]} ${l}`).join(', ');
 
   const info = probe.data;
   const audio = audioSummary(info?.probe);
@@ -141,67 +137,49 @@ export function ShowPage() {
   }, `Deleted “${t.title}”`);
 
   return (
-    <div className="page" style={{ gap: 30 }}>
-      <Crumbs items={[['Library', '/library'], ['Shows', '/library#shows-h'], [series.title]]} />
+    <div className="page">
+      <Top crumbs={[['Library', '/library']]} />
       <Notice msg={msg} onClose={clear} />
 
-      <div className="hero" style={{ gap: 28 }}>
-        <div style={{ width: 200, flex: 'none' }}>
-          <ArtPoster keys={series.art ? [series.art] : []} fallback={<PlainPoster title={series.title} />} />
-        </div>
-        <div className="hero-body">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <h1 className="hero-title" style={{ fontSize: 30 }}>{series.title}</h1>
-            <span className="mono muted" style={{ fontSize: 13 }}>
-              {[yearSpan(eps.filter((e) => e.season > 0), series.year), plural(regular.length, 'season'),
-                `${onDisk} of ${plural(eps.length, 'episode')}`, matchText].filter(Boolean).join(' · ')}
-            </span>
-          </div>
-          <KV rows={[
-            ['Labels', labelText],
-            ['Catalogue', (
-              <span className="row wrap">
-                <span>{matchText || <span className="muted">Not matched. Labels fall back to “unknown”.</span>}</span>
-                <Link className="btn btn-sm" to={`${showTo}/match`}>{whole ? 'Change' : 'Match to MAL / AniList'}</Link>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={autoMatch} disabled={busy}>Auto-match</button>
-              </span>
-            )],
-            ['Audio', probe.loading && !info ? <span className="muted">Reading…</span>
-              : audio ? <span className={audio.english ? '' : 'c-accent'}>{audio.text}</span> : <span className="muted">–</span>],
-            ['Subtitles', info?.probe ? subtitleSummary(info.probe) : <span className="muted">–</span>],
-            ['Folder', folder ? <span className="mono tiny">{folder}</span> : <span className="muted">No files on disk</span>],
+      <Hero title={series.title} art={<ArtPoster keys={series.art ? [series.art] : []} fallback={<PlainPoster title={series.title} />} />}
+        meta={[yearSpan(eps.filter((e) => e.season > 0), series.year), plural(regular.length, 'season'), `${onDisk} of ${plural(eps.length, 'episode')}`, labelText].filter(Boolean).join(' · ')}
+        buttons={<>
+          {seasons.length > 0 && <Link className="btn btn-primary" to={`${showTo}/season/${regular[0] ?? seasons[0]}`}>Build a cut</Link>}
+          {onDisk > 1 && <Link className="btn" to={`${showTo}/join`}>Join into one movie</Link>}
+          <MoreMenu LinkAs={Link} align="left" items={[
+            ['Find openings and endings', detectAll, { disabled: busy || !onDisk }],
+            ['Cut file', () => setDialog('recipe')],
+            [whole ? 'Change the anime it matches' : 'Match it to an anime', { to: `${showTo}/match` }],
+            !whole && ['Match it by itself', autoMatch, { disabled: busy }],
           ]} />
-          <div className="row wrap">
-            {regular.length || seasons.length ? (
-              <Link className="btn btn-primary" to={`${showTo}/season/${regular[0] ?? seasons[0]}`}>Build a cut</Link>
-            ) : null}
-            <button type="button" className="btn" onClick={detectAll} disabled={busy || !onDisk}
-              title="Fingerprint the audio of every season to find openings, endings and recaps">Detect openings and endings</button>
-            <button type="button" className="btn" onClick={() => setDialog('recipe')}>Cut file</button>
-            {onDisk > 1 && <Link className="btn" to={`${showTo}/join`}>Join into one movie</Link>}
-          </div>
-        </div>
-      </div>
+        </>}>
+        <KV rows={[
+          matchText && ['Matched to', matchText],
+          audio && ['Audio', <span key="a" className={audio.english ? '' : 'c-accent'}>{audio.text}</span>],
+          info?.probe && ['Subtitles', subtitleSummary(info.probe)],
+          folder && ['Folder', folder],
+        ]} />
+      </Hero>
 
       <Section id="s-seasons" title="Seasons" count={seasons.length}>
-        {seasons.length === 0 ? <p className="muted" style={{ margin: 0 }}>No episodes found for this show.</p> : (
+        {seasons.length === 0 ? <p className="muted" style={{ margin: 0 }}>No episodes yet.</p> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
             {seasons.map((s) => <SeasonTile key={s} to={`${showTo}/season/${s}`} season={s} eps={eps.filter((e) => e.season === s)} />)}
           </div>
         )}
       </Section>
 
-      <Section id="s-cuts" title="Cuts and playlists for this show" count={timelines.length + ideas.length} end={(
+      <Section id="s-cuts" title="Cuts" count={timelines.length + ideas.length} end={(
         <span className="row">
-          <button type="button" className="btn btn-sm" onClick={() => file.current.click()} disabled={busy}>Import timeline</button>
-          <button type="button" className="btn btn-sm" onClick={() => create(BLANK(series.title))} disabled={busy}>New timeline</button>
+          <button type="button" className="btn btn-sm" onClick={() => file.current.click()} disabled={busy}>Open a cut file</button>
+          <button type="button" className="btn btn-sm" onClick={() => create(BLANK(series.title))} disabled={busy}>New cut</button>
           <input ref={file} type="file" accept="application/json,.json" hidden onChange={onFile} data-testid="timeline-file" />
         </span>
       )}>
         {tls.error && <ErrorBox error={tls.error} onRetry={tls.reload} />}
         {!tls.data && !tls.error && <Loading />}
         {tls.data && timelines.length === 0 && ideas.length === 0 && (
-          <p className="muted" style={{ margin: 0 }}>No timelines yet. A timeline is a reordered or merged cut of this show, kept as a cut file. Import one or start a new one.</p>
+          <p className="muted" style={{ margin: 0 }}>No cuts yet.</p>
         )}
         {timelines.length + ideas.length > 0 && (
           <div className="shelf">
@@ -231,8 +209,8 @@ export function ShowPage() {
 
       {dialog === 'recipe' && <RecipeDialog series={series} onClose={() => setDialog(null)} onImported={view.reload} />}
       {dialog?.del && (
-        <Dialog title="Delete timeline" onClose={() => setDialog(null)}>
-          <p style={{ margin: 0 }}>Delete “{dialog.del.title}”? Rendered files stay; the cut and its sync data go.</p>
+        <Dialog title="Delete this cut" onClose={() => setDialog(null)}>
+          <p style={{ margin: 0 }}>Delete “{dialog.del.title}”? Files you built stay.</p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setDialog(null)}>Keep it</button>
             <button type="button" className="btn btn-danger" onClick={() => deleteTl(dialog.del)} disabled={busy}>Delete</button>

@@ -33,6 +33,8 @@ from .. import procs
 from ..config import Config
 from ..models import Movie, Series
 from ..render import ffmpeg
+from ..render.subs import beside
+from ..virtual.check import language_code
 from . import known, scan
 
 Finding = dict[str, Any]
@@ -175,8 +177,8 @@ def check_movie_file(path: str, title: str, year: int | None, info: dict[str, An
     if k and k.get("forced_subs"):
         subs = info.get("subtitle_tracks") or []
         forced = [s for s in subs if s.get("forced")]
-        side = Path(path).with_suffix("")
-        sidecar = any(Path(f"{side}.{sub_lang}.forced.{e}").is_file() for e in ("srt", "ass"))
+        sidecar = any(lang == language_code(sub_lang) and only_forced
+                      for lang, only_forced, _ in beside(path))
         if not sidecar and not any((s.get("language") or "") == sub_lang for s in forced):
             found = ", ".join(sorted({lang_name(s.get("language", "")) for s in forced}))
             out.append(finding("languages", "warn", path, title,
@@ -184,7 +186,7 @@ def check_movie_file(path: str, title: str, year: int | None, info: dict[str, An
                                "foreign-language lines"
                                + (f" (forced tracks found: {found})" if found else ""),
                                f"mux in a forced {lang_name(sub_lang)} track, or put "
-                               f"'{side.name}.{sub_lang}.forced.srt' next to the file"))
+                               f"'{Path(path).stem}.{sub_lang}.forced.srt' next to the file"))
     return out, edition
 
 

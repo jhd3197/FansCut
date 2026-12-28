@@ -1,0 +1,67 @@
+/* The dark green of an old cinema, as on the poster this page was drawn around. */
+.make { --focus: #F2A236; --g: #0B3D3C; --c: #F7E6BE; --m: #C4D3C0; position: relative; overflow: hidden; background: var(--g); color: var(--c); font-size: 17px; line-height: 1.45; }
+.make::before { content: ''; position: absolute; top: -150px; right: -190px; width: 760px; height: 760px; border-radius: 50%; background: #114C4A; }
+.make-in { position: relative; width: 100%; max-width: 1240px; padding: 14px 48px 56px; }
+.make a:not(.cta), .make a:not(.cta):hover { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
+.make a:not(.cta):hover { text-decoration-thickness: 2px; }
+.make a:not(.cta):focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.make .crumbs { min-height: 44px; font-size: 15px; color: var(--c); }
+.make .crumbs * { color: inherit; }
+.make .cta { --b: var(--c); --t: var(--g); }
+.make-top { display: flex; flex-wrap: wrap; align-items: center; gap: 28px 56px; margin-top: 8px; }
+.make-main { flex: 999 1 420px; min-width: 0; }
+.make-h1 { margin: 0 0 0 -.015em; font: 800 clamp(44px, 5.4vw, 72px)/.96 var(--display); letter-spacing: -.035em; text-wrap: balance; overflow-wrap: anywhere; }
+.make-h1.is-l { font-size: clamp(56px, 8vw, 112px); line-height: .9; }
+.make-h1.is-xl { font-size: clamp(104px, 15vw, 196px); line-height: .86; }
+.make-tag { margin: 20px 0 0; max-width: 27em; font-size: 20px; line-height: 1.4; text-wrap: pretty; }
+.make-now { margin-top: 28px; min-height: 176px; }
+.make-go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+.make-go p { flex: 1 1 220px; margin: 0; font-size: 16px; }
+.make-checks { display: flex; flex-wrap: wrap; gap: 2px 28px; margin-top: 16px; }
+.make-check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 16px; cursor: pointer; }
+.make-check input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--focus); cursor: pointer; }
+.make-check input:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.make-big { margin: 0; font: 700 38px/1.05 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-wrap: balance; }
+.make-p { margin: 10px 0 0; max-width: 34em; }
+.make-p + .cta { margin-top: 20px; }
+.make-p + .make-go { margin-top: 20px; }
+.make-path { overflow-wrap: anywhere; }
+.make .is-look { color: #FFBE98; }
+.make-acts { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 16px; }
+.make-acts .cta:only-child { flex-grow: 0; }
+.make-newer { margin-top: 18px; }
+.make-newer .txt { font-size: inherit; }
+.make-poster { flex: 0 1 320px; width: 320px; max-width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; }
+
+.make-from { margin-top: 36px; }
+.make-from-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin-bottom: 14px; }
+.make-from h2 { font: 700 26px/1.1 var(--display); letter-spacing: -.02em; }
+.make-from-head span, .make-by { font-size: 15px; color: var(--m); }
+.make-from ul { list-style: none; margin: 0; padding: 0; }
+.make-film { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 0; border-top: 1px solid #1F5553; }
+.make-film-name { flex: 1 1 300px; min-width: 0; display: flex; align-items: center; gap: 16px; line-height: 1.3; }
+.make-film-name > div { min-width: 0; }
+.make-film-name b { display: block; font-weight: 600; }
+.make-film-name > div span { font-size: 15px; color: var(--m); }
+.make-film-art { flex: none; width: 48px; }
+.make-film-art .pst { border-radius: 5px; box-shadow: none; }
+.make-film-art.is-gone { opacity: .45; }
+.make-film-takes { flex: 3 1 260px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 15px; color: var(--m); font-variant-numeric: tabular-nums; }
+.make-film-takes svg { flex: 1 1 220px; min-width: 0; height: 18px; border-radius: 4px; background: #072B2B; }
+.make-film-takes b { color: var(--c); font-weight: 600; }
+.make-film-takes > span { flex: none; }
+.make-by { margin: 14px 0 0; }
+
+.make-none { max-width: 760px; gap: 18px; font-size: 17px; }
+.make-none p { margin: 0; }
+.make-none .cta { align-self: flex-start; }
+
+@media (max-width: 760px) {
+  .make-in { padding: 6px 20px 40px; }
+  .make::before { width: 460px; height: 460px; top: -120px; right: -200px; }
+  .make-poster { order: -1; flex: none; width: 168px; }
+  .make-top { gap: 20px; }
+  .make-h1.is-xl { font-size: clamp(88px, 30vw, 132px); }
+  .make-big { font-size: 32px; }
+  .make-film-takes { flex-basis: 100%; }
+}

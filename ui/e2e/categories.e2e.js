@@ -3,7 +3,7 @@ import { test, expect } from './fixtures.js';
 test('a category: films in and out, its own poster, and one of your own', async ({ page }) => {
   await page.goto('/categories');
   await expect(page.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible();
-  await expect(page.getByText('Set up Plex or Jellyfin in')).toBeVisible(); // neither is there in this run
+  await expect(page.getByRole('link', { name: 'Connect Plex or Jellyfin' })).toBeVisible(); // neither is there in this run
   await page.getByLabel('Find a category').fill('pix');
   await page.getByRole('link', { name: /^Pixar\s*3 films/ }).click();
 
@@ -26,8 +26,9 @@ test('a category: films in and out, its own poster, and one of your own', async 
   await expect(page.getByRole('button', { name: 'Back to the collage' })).toHaveCount(0);
 
   await page.goto('/categories');
-  await page.getByLabel('Name of a new category').fill('Rainy days');
-  await page.getByRole('button', { name: 'Make a category' }).click();
+  await page.getByRole('button', { name: 'New category' }).click();
+  await page.getByLabel('Name of the new category').fill('Rainy days');
+  await page.getByRole('button', { name: 'Make it' }).click();
   await expect(page.getByRole('heading', { name: 'Rainy days', level: 1 })).toBeVisible();
   await page.getByLabel('Find a film to add').fill('two');
   await page.getByRole('button', { name: /^Add Tide Pool Two/ }).click();

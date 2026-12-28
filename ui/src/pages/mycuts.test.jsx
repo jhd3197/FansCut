@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     const path = String(url).split('?')[0];
     asked.push(path);
-    const body = path === '/api/cuts' ? { cuts, renders: [] } : path === '/api/jobs' ? { jobs: [] } : path === '/api/suggestions' ? { suggestions: [] } : {};
+    const body = path === '/api/cuts' ? { cuts, renders: [] } : path === '/api/jobs' ? { jobs: [] } : path === '/api/suggestions' ? { suggestions: [] } : path === '/api/virtual/sets' ? { sets: [] } : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
   box = document.createElement('div');

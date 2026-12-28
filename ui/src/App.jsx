@@ -1,9 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useParams } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { api, AUTH_EVENT } from './lib/api.js';
+import { cheerFor } from './lib/crowd.js';
 import { usePoll } from './lib/hooks.js';
+import { GOING } from './lib/jobs.js';
 import { sourceSummary } from './lib/labels.js';
-import logoWhite from './brand/logo-white.svg';
+import { CrowdMoment } from './components/Crowd.jsx';
+import { Menu, PhoneMenu } from './components/Menu.jsx';
+import { First } from './pages/First.jsx';
+import { Home } from './pages/Home.jsx';
+import { CutPage, OfferPage } from './pages/Make.jsx';
 import { Discover } from './pages/Discover.jsx';
 import { LibraryPage } from './pages/LibraryPage.jsx';
 import { CollectionPage } from './pages/Collection.jsx';
@@ -17,7 +23,6 @@ import { EpisodePage } from './pages/Episode.jsx';
 import { CutDetail, CutPosterRedirect } from './pages/CutDetail.jsx';
 import { CutScenes } from './pages/CutScenes.jsx';
 import { LibraryTag, LibraryTags } from './pages/LibraryTags.jsx';
-import { SuggestionPage } from './pages/Suggestion.jsx';
 import { AskAI } from './pages/AskAI.jsx';
 import { NewCutPage } from './pages/NewCut.jsx';
 import { MatchPage } from './pages/Match.jsx';
@@ -25,9 +30,9 @@ import { MyCuts } from './pages/MyCuts.jsx';
 import { Community, CommunityCut, SharePage } from './pages/Community.jsx';
 import { Jobs } from './pages/Jobs.jsx';
 import { Health } from './pages/Health.jsx';
-import { Settings } from './pages/Settings.jsx';
+import { SettingsPage } from './pages/SettingsHome.jsx';
 import { Empty, Loading } from './components/ui.jsx';
-import { ErrorBoundary, LoadingBar, MobileNav, StatusChecker, Toasts } from './components/shell.jsx';
+import { ErrorBoundary, LoadingBar, StatusChecker, Toasts } from './components/shell.jsx';
 import { Logs } from './pages/Logs.jsx';
 import { t } from './i18n/index.js';
 
@@ -52,66 +57,25 @@ const CategoryPage = lazy(() => import('./pages/Categories.jsx').then((m) => ({ 
 const Find = lazy(() => import('./pages/Find.jsx').then((m) => ({ default: m.Find })));
 import { useApi } from './lib/store.js';
 
-// The white horizontal logo on the dark sidebar.
-function Logo() {
-  return <img src={logoWhite} alt="FansCut" width="107" height="26" />;
-}
-
-// Nav counts: ready suggestions, cuts, running jobs, open health findings.
-function useCounts() {
-  const sugg = useApi('/suggestions', { quiet: true });
-  const cuts = useApi('/cuts', { quiet: true });
-  const health = useApi('/library/check/last', { quiet: true });
+// How much is being made, for the menu. The crowd cheers for what got done, whoever started it.
+function useRunning() {
   const jobs = useApi('/jobs', { quiet: true });
   usePoll(jobs.reload, 5000, true);
-  const running = (jobs.data?.jobs || []).filter((j) => j.status === 'running' || j.status === 'queued').length;
-  const s = health.data?.summary;
-  return {
-    discover: sugg.data ? sugg.data.suggestions.filter((x) => x.status === 'ready').length : null,
-    cuts: cuts.data ? cuts.data.cuts.length : null,
-    jobs: running ? t('nav.running', { n: running }) : null,
-    health: s ? (s.error + s.warn) || null : null,
-  };
+  const list = jobs.data?.jobs;
+  useEffect(() => { if (list) cheerFor(list); }, [list]);
+  return (list || []).filter((j) => GOING.includes(j.status)).length;
 }
 
-function navItems(n) {
-  return [
-    ['/', t('nav.discover'), n.discover, true],
-    ['/library', t('nav.library')],
-    ['/sets', t('nav.sets')],
-    ['/virtual', t('nav.virtual')],
-    ['/categories', t('nav.categories')],
-    ['/my-cuts', t('nav.myCuts'), n.cuts],
-    ['/jobs', t('nav.jobs'), n.jobs],
-    ['/health', t('nav.health'), n.health],
-    ['/settings', t('nav.settings')],
-  ];
-}
-
-function Nav({ items }) {
-  const { pathname } = useLocation();
+// A FansCut that has no films to read asks for them first, on the pages somebody new lands on.
+// Its page stays until it says it is done: connecting the films is only its first step.
+function useFirst(where) {
   const settings = useApi('/settings', { quiet: true });
-  const src = sourceSummary(settings.data);
-  return (
-    <nav className="side" aria-label="Main">
-      <Link to="/" className="brand" aria-label="FansCut home"><Logo /></Link>
-      <div className="nav">
-        {items.map(([to, name, count, accent]) => (
-          <NavLink key={to} to={to} end={to === '/'}
-            className={to === '/' && pathname.startsWith('/discover/') ? 'active' : undefined}>
-            <span>{name}</span>
-            {count != null && <span className={`count${accent ? ' count-accent' : ''}`}>{count}</span>}
-          </NavLink>
-        ))}
-      </div>
-      <div className="side-foot">
-        {src && <span title="Library source">{src.label}</span>}
-        {src?.root && <span className="mono" title={src.root} style={{ fontSize: 11 }}>{src.root}</span>}
-        <Link to="/logs" className="muted">{t('nav.logs')}</Link>
-        <a href="/docs" target="_blank" rel="noreferrer" className="muted">{t('nav.apiDocs')}</a>
-      </div>
-    </nav>
-  );
+  const [step, setStep] = useState(null); // 'open' | 'done'
+  const asks = /^\/(discover|community|my-cuts|$)/.test(where);
+  const none = sourceSummary(settings.data)?.on === 0;
+  if (asks && none && !step) setStep('open');
+  if (!asks && step === 'open') setStep(null); // off to the settings, to do it by hand
+  return { wait: asks && !settings.data && !settings.error, first: asks && step === 'open', done: () => setStep('done') };
 }
 
 // Old bookmarks keep working.
@@ -163,16 +127,17 @@ export function App() {
     window.addEventListener(AUTH_EVENT, on);
     return () => window.removeEventListener(AUTH_EVENT, on);
   }, []);
-  const counts = useCounts();
-  const items = navItems(counts);
+  const running = useRunning();
   const where = useLocation().pathname;
+  const { wait, first, done } = useFirst(where);
   useEffect(() => {
     // detail pages set their own (the movie or show name); these are the fixed ones
-    const fixed = { '/': 'Discover', '/library': 'Library', '/sets': 'Sets', '/my-cuts': 'My cuts', '/jobs': 'Jobs',
+    const fixed = { '/': 'My cuts', '/discover': 'Ideas', '/library': 'Library', '/sets': 'Sets', '/categories': 'Categories', '/virtual': 'Join a series', '/my-cuts': 'My cuts', '/jobs': 'Activity',
       '/health': 'Health', '/settings': 'Settings', '/logs': 'Logs' };
-    if (fixed[where]) document.title = `${fixed[where]} · FansCut`;
-  }, [where]);
+    if (fixed[where] && !first) document.title = `${fixed[where]} · FansCut`;
+  }, [where, first]);
   if (locked) return <KeyGate />;
+  if (first) return <ErrorBoundary resetKey={where}><First onDone={done} /><Toasts /></ErrorBoundary>;
   // The editor is full screen, like an NLE: no app sidebar (its bar has a Home link).
   if (/^\/cuts\/[^/]+\/(arrange|find|advanced)\/?$/.test(where)) {
     return (
@@ -186,6 +151,7 @@ export function App() {
             </Suspense>
           </ErrorBoundary>
         </main>
+        <CrowdMoment />
         <Toasts />
       </div>
     );
@@ -193,14 +159,15 @@ export function App() {
   return (
     <div className="shell">
       <LoadingBar />
-      <Nav items={items} />
+      <Menu running={running} />
       <main className="main">
         <StatusChecker />
         <ErrorBoundary resetKey={where}>
         <Suspense fallback={<div className="page"><Loading /></div>}>
-        <Routes>
-          <Route path="/" element={<Discover />} />
-          <Route path="/discover/:id" element={<SuggestionPage />} />
+        {wait ? <div className="page"><Loading /></div> : <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/discover" element={<Discover />} />
+          <Route path="/discover/:id" element={<OfferPage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/library/tags" element={<LibraryTags />} />
           <Route path="/library/tags/:tag" element={<LibraryTag />} />
@@ -218,7 +185,8 @@ export function App() {
           <Route path="/series/:key/join" element={<JoinShow />} />
           <Route path="/series/:key/cut" element={<OldCut />} />
           <Route path="/series/:key/timelines/:tid" element={<OldTimeline />} />
-          <Route path="/cuts/:id" element={<CutDetail />} />
+          <Route path="/cuts/:id" element={<CutPage />} />
+          <Route path="/cuts/:id/change" element={<CutDetail />} />
           <Route path="/cuts/:id/build" element={<Build />} />
           <Route path="/cuts/:id/poster" element={<CutPosterRedirect />} />
           <Route path="/cuts/:id/scenes" element={<CutScenes />} />
@@ -245,15 +213,15 @@ export function App() {
           <Route path="/ask-ai" element={<AskAI />} />
           <Route path="/jobs" element={<Jobs />} />
           <Route path="/health" element={<Health />} />
-          <Route path="/settings" element={<Settings />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/logs" element={<Logs />} />
           <Route path="*" element={<Empty>{t('shell.notFound')} <Link to="/">{t('shell.backHome')}</Link></Empty>} />
-        </Routes>
+        </Routes>}
         </Suspense>
         </ErrorBoundary>
       </main>
-      <MobileNav items={items
-        .map(([to, name, count]) => [to, to === '/virtual' ? t('nav.virtualShort') : name, count])} />
+      <PhoneMenu running={running} />
+      <CrowdMoment />
       <Toasts />
     </div>
   );

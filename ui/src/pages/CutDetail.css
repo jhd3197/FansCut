@@ -1,21 +1,17 @@
 /* The cut page (v2 CutPage board): poster and details beside the preview, build band, film groups. */
-.cutp { max-width: 1180px; flex-direction: row; flex-wrap: wrap; gap: 28px 32px; align-items: flex-start; }
-.cutp-side { flex: 1 1 240px; max-width: 300px; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 26px; }
-.cutp-side > .btn { width: 100%; }
+.cutp { display: flex; flex-wrap: wrap; gap: 28px 32px; align-items: flex-start; }
+.cutp-side { flex: 1 1 240px; max-width: 300px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .cutp-poster { display: block; width: 100%; aspect-ratio: 2 / 3; height: auto; object-fit: cover; border-radius: 10px; background: var(--raised); }
 .cutp-dl { margin: 10px 0 0; display: flex; flex-direction: column; gap: 12px; }
 .cutp-dl dd { margin: 3px 0 0; font-size: 13px; overflow-wrap: anywhere; }
 
 .cutp-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; }
-.cutp-kicker { margin-top: 14px; color: var(--sky); }
-.cutp-title { margin: 4px 0 0; font: 700 40px/1.1 var(--display); text-wrap: balance; }
-.cutp-meta { margin-top: 8px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
-.cutp-franchise { font-size: 15px; font-weight: 600; }
+.cutp-title { margin: 0; text-wrap: balance; }
+.cutp-meta { margin-top: 8px; }
 .cutp-dim { color: var(--dim); }
 .cutp-soft { color: var(--soft); }
 
 .cutp-player { position: relative; margin-top: 20px; }
-.cutp-badge { position: absolute; right: 12px; top: 12px; z-index: 3; pointer-events: none; }
 
 .cutp-band { margin-top: 14px; background: var(--panel); padding: 16px 18px; }
 .cutp-band-hd { font-size: 17px; font-weight: 600; }
@@ -26,13 +22,8 @@
 .cutp-done { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--sky); color: var(--on-sky); }
 
 .cutp-notes { margin-top: 30px; }
-.cutp-notes h2 { font-size: 18px; }
 .cutp-notes ul { display: grid; gap: 6px; max-width: 68ch; margin: 10px 0 0; padding-left: 18px; list-style: disc; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.cutp-build { margin-top: 30px; }
-.cutp-build-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding-bottom: 10px; }
-.cutp-build-head h2 { font-size: 18px; }
-.cutp-find { margin-left: auto; font-size: 13px; }
-.cutp-find + .cutp-find { margin-left: 6px; }
+.cutp-build { margin-top: 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .cutp-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px 16px; align-items: start; }
 .cutp-groups .film-group { background: var(--panel); }
 .cutp-group-name { display: block; font-size: 14px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -66,3 +57,8 @@
 .cutp-frames button[aria-checked=true] { border-color: var(--sky); }
 .cutp-frames img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cutp-dlg-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .cutp-side { flex: 1 1 100%; max-width: none; flex-direction: row; }
+  .cutp-side .cutp-poster { flex: none; width: 112px; }
+  .cutp-dl { margin: 0; min-width: 0; }
+}

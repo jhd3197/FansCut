@@ -38,14 +38,14 @@ FansCut 0.1.11 for Windows and Linux can't build a cut: the build stops with "Un
    [install guide](docs/install.md) has the steps for Windows, macOS, Linux and Docker. On Windows, they choose
    **Install for me only**. Ask before you download or install anything.
 3. **Show it the films.** It finds Plex, Radarr and Sonarr on the same computer by itself. For a plain folder it is
-   **Settings**, then **Sources**. Every film or show needs a folder of its own in there. On a server or NAS,
+   **Settings**, then **All**, then **Sources**. Every film or show needs a folder of its own in there. On a server or NAS,
    use its address in place of `localhost`: the [Docker guide](docs/docker.md#network-and-access) says how to open it
    for other computers.
 4. **Then pick the guide that fits:**
 
 | They want | Read |
 |---|---|
-| A cut from a link, such as `github.com/somebody/their-cut` | The `AGENTS.md` or README in that repository, and [Discover](docs/discover.md). In FansCut: **Discover**, then **Add by repo URL**. |
+| A cut from a link, such as `github.com/somebody/their-cut` | The `AGENTS.md` or README in that repository, and [adding a shared cut](docs/community.md#add-a-shared-cut). In FansCut: **Community**, then paste the link into the search. |
 | A cut of their own | `http://127.0.0.1:6464/agent.md`, if their FansCut has that page. Otherwise [timeline cuts](docs/timelines.md). |
 | A show without filler, openings and recaps | [Filler data](docs/filler-data.md) and [trimming](docs/trimming.md). Only anime has ready lists of filler episodes. For other shows, they pick the episodes. |
 | A series of films as one movie | [Virtual movies](docs/virtual-movies.md) |
@@ -54,7 +54,7 @@ FansCut 0.1.11 for Windows and Linux can't build a cut: the build stops with "Un
 
 If you can run commands on that computer, everything in the app is also an API. It takes and answers JSON.
 `http://127.0.0.1:6464/openapi.json` has the full list. A call that answers 401 needs the API key in an
-`X-Api-Key` header. The person finds it in **Settings**, then **Automation**, in the webhook address. Long work is a job: the answer has an `id`, and `GET /api/jobs/ID` has the
+`X-Api-Key` header. The person finds it in **Settings**, then **All**, then **Automation**, in the webhook address. Long work is a job: the answer has an `id`, and `GET /api/jobs/ID` has the
 `status` (`queued`, `running`, `done`, `failed` or `cancelled`) and a `message`.
 
 If you can't run commands there, tell the person what to click, one step at a time.

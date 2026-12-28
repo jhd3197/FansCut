@@ -5,10 +5,10 @@
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { ArtPoster, CutTile, Crumbs, PlainPoster, enc, hm } from '../components/kit.jsx';
+import { ArtPoster, CutTile, PlainPoster, enc, hm } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { SuggestionTile, TimelineTile } from './Discover.jsx';
 import { FilmTile, ShowTile } from './Collection.jsx';
-import { movieTag } from './LibraryPage.jsx';
 import { personTo } from '../components/ScenePlayer.jsx';
 import { isCutTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
 import { Label } from '../components/v2.jsx';
@@ -60,15 +60,15 @@ function Health({ findings }) {
   const seen = new Set();
   const bad = findings.filter((f) => (f.severity === 'error' || f.severity === 'warn')
     && !seen.has(f.message) && seen.add(f.message));
-  if (!bad.length) return <span className="film-ok">No problems found</span>;
+  if (!bad.length) return null;
   return (
     <span className="stack" style={{ gap: 4 }}>
       {bad.map((f, i) => (
         <span key={i} className={f.severity === 'error' ? 'c-danger' : 'c-warn'}>
-          {f.message}{f.fix ? <span className="muted"> — {f.fix}</span> : null}
+          {f.message}{f.fix ? <span className="muted"> {f.fix}</span> : null}
         </span>
       ))}
-      <Link to="/health" className="tiny">Open library health</Link>
+      <Link to="/health" className="tiny">See Health</Link>
     </span>
   );
 }
@@ -78,7 +78,6 @@ function UsedBy({ m }) {
   const ids = new Map(m.cuts.filter((c) => c.kind !== 'virtual').map((c) => [c.title, c.id]));
   return (
     <span>
-      This copy is the source for{' '}
       {m.source_for.map((t, i) => (
         <span key={t}>{i > 0 && ', '}{ids.has(t) ? <Link to={`/cuts/${enc(ids.get(t))}`}>{t}</Link> : t}</span>
       ))}
@@ -90,26 +89,26 @@ function PlexButton({ m }) {
   const settings = useApi('/settings', { quiet: true });
   const { act, busy } = useAct();
   const plex = Boolean(settings.data?.library?.plex?.url);
-  const why = !plex ? 'Plex is not set up in Settings' : !m.on_disk ? 'No file on disk' : undefined;
-  return (
+  const why = !m.on_disk ? 'No file on disk' : undefined;
+  return plex && (
     <button type="button" className="btn" disabled={busy || Boolean(why)} title={why}
       onClick={() => act(() => openInPlex(`/movies/${enc(m.key)}/plex`))}>Play in Plex</button>
   );
 }
 
-// Crumbs, poster, title, meta line, the buttons and the facts. `full`: every fact (analysed).
-function FilmHead({ m, badge, buttons, full }) {
+// The way back, poster, title, meta line, the buttons and the facts. `full`: every fact (analysed).
+function FilmHead({ m, buttons, full }) {
   const p = m.probe;
   const minutes = m.minutes ?? (p?.duration ? p.duration / 60 : null);
-  const meta = [m.year, minutes ? hm(minutes) : null, m.edition, m.tmdb_id ? `TMDB ${m.tmdb_id}` : null].filter(Boolean).join(' · ');
+  const meta = [m.year, minutes ? hm(minutes) : null, m.edition].filter(Boolean).join(' · ');
   const subs = p?.subtitle_tracks || [];
+  const bad = m.findings.some((x) => x.severity === 'error' || x.severity === 'warn');
   const facts = [
     full && p && ['Video', videoLine(p.video)],
     full && p && ['Audio', audioLine(p.audio_tracks)],
     full && p && subs.length > 0 && ['Subtitles', subsLine(subs)],
-    full && ['Health', m.file && !p && !m.findings.length
-      ? <span className="c-warn">Could not read the file</span> : <Health findings={m.findings} />],
-    m.source_for?.length > 0 && ['Used by', <UsedBy key="u" m={m} />],
+    full && (bad || (m.file && !p)) && ['Look at', bad ? <Health findings={m.findings} /> : <span className="c-warn">Could not read the file</span>],
+    !full && m.source_for?.length > 0 && ['Used by', <UsedBy key="u" m={m} />],
     m.other_versions?.length > 0 && ['Other versions', (
       <span key="v" className="row wrap" style={{ gap: 10 }}>
         {m.other_versions.map((v) => (
@@ -120,27 +119,16 @@ function FilmHead({ m, badge, buttons, full }) {
     ['File', m.file ? <span className="mono film-file">{m.file}</span> : <span className="c-warn">No file on disk</span>, true],
   ].filter(Boolean);
   return (
-    <header className="film-head">
-      <Crumbs items={[['Library', '/library'], ['Movies', '/library#movies-h'], [m.title]]} />
-      <div className="film-hero">
-        <div className="film-poster-art" title={movieTag(m)}>
-          <ArtPoster keys={m.art ? [m.art] : []} fallback={<PlainPoster title={m.title} />} />
-        </div>
-        <div className="film-hero-body">
-          <h1 className="film-title">{m.title}</h1>
-          <div className="film-meta">
-            <span className="mono">{meta}</span>
-            {badge}
-          </div>
-          <div className="film-buttons">{buttons}</div>
-          <dl className="film-facts">
-            {facts.map(([k, v, wide]) => (
-              <div key={k} className={wide ? 'wide' : undefined}><dt className="lab">{k}</dt><dd>{v}</dd></div>
-            ))}
-          </dl>
-        </div>
-      </div>
-    </header>
+    <>
+      <Top crumbs={[['Library', '/library']]} />
+      <Hero title={m.title} meta={meta} buttons={buttons} art={<ArtPoster keys={m.art ? [m.art] : []} fallback={<PlainPoster title={m.title} />} />}>
+        <dl className="film-facts">
+          {facts.map(([k, v, wide]) => (
+            <div key={k} className={wide ? 'wide' : undefined}><dt className="lab">{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
+      </Hero>
+    </>
   );
 }
 
@@ -219,19 +207,19 @@ function MakeSection({ film, castTop, tagTop, names }) {
   const off = busy || making || Boolean(why);
   return (
     <section id="make" className="film-section" aria-labelledby="make-h">
-      <h2 id="make-h">Make something from this film</h2>
+      <h2 id="make-h">Make something from it</h2>
       <div className="film-make">
         <div className="film-make-card is-ai">
-          <div><Label className="lab film-ai">Made by AI</Label><h3 className="hd">A trailer</h3></div>
+          <h3>A trailer</h3>
           <div><button type="button" className="btn" disabled={off} title={why}
             onClick={() => act(async () => { const r = await createTrailer({ ...film, franchises: film.franchises || (film.collections || []).map((c) => c.name) }); nav(`/cuts/${enc(r.id)}/find`); })}>Make a trailer</button></div>
         </div>
         <div className="film-make-card is-ai">
-          <div><Label className="lab film-ai">With your AI agent</Label><h3 className="hd">A teaser, or your own idea</h3></div>
-          <div><Link className="btn" to={askTo({ film: film?.key })} state={from}>Get the prompt</Link></div>
+          <h3>A teaser, or your own idea</h3>
+          <div><Link className="btn" to={askTo({ film: film?.key })} state={from}>Ask your AI</Link></div>
         </div>
         <div className="film-make-card">
-          <h3 className="hd">Every scene with one person</h3>
+          <h3>One person’s scenes</h3>
           <div className="tags-row">
             {castTop.length ? castTop.map((c) => (
               <button key={c.name} type="button" className="fchip" disabled={off} title={why}
@@ -240,7 +228,7 @@ function MakeSection({ film, castTop, tagTop, names }) {
           </div>
         </div>
         <div className="film-make-card">
-          <h3 className="hd">Every scene with one tag</h3>
+          <h3>One tag’s scenes</h3>
           <div className="tags-row">
             {tagTop.length ? tagTop.map((t) => (
               <button key={t.tag} type="button" className="fchip" disabled={off} title={why}
@@ -249,7 +237,7 @@ function MakeSection({ film, castTop, tagTop, names }) {
           </div>
         </div>
         <div className="film-make-card is-blank">
-          <h3 className="hd">A blank cut</h3>
+          <h3>An empty cut</h3>
           <div><button type="button" className="btn" disabled={off} title={why} onClick={() => make()}>New cut</button></div>
         </div>
       </div>
@@ -301,11 +289,10 @@ function Inside({ m, ov, names, pick, setPick, castRows, tagRows }) {
   return (
     <section className="box film-inside" aria-labelledby="inside-h">
       <div className="film-inside-head">
-        <h2 id="inside-h">Inside this film</h2>
+        <h2 id="inside-h">Inside it</h2>
         <span className="mono dim">{plural(scenes.length, 'scene')} · {plural(tagRows.length, 'tag')} · {castRows.length} cast</span>
         <span className="grow" />
         {pick && <span className="mono film-match">{pick.label}: {lit.size} of {scenes.length} scenes</span>}
-        <Link className="btn btn-sm" to={`/movies/${enc(m.key)}/scenes`}>Scenes and tags</Link>
       </div>
 
       <div>
@@ -408,7 +395,6 @@ function FilmAnalysed({ m, sugg }) {
       <FilmHead m={m} full buttons={(
         <>
           <Link className="btn btn-primary" to={`/movies/${enc(m.key)}/scenes`}>Scenes and tags</Link>
-          <a className="btn" href="#make">Make something from it</a>
           <PlexButton m={m} />
         </>
       )} />
@@ -422,7 +408,7 @@ function FilmAnalysed({ m, sugg }) {
 
       {made > 0 && (
         <section className="film-section" aria-labelledby="made-h">
-          <div className="film-section-head"><h2 id="made-h">Made with this film</h2><span className="mono dim">{made}</span></div>
+          <div className="film-section-head"><h2 id="made-h">Made with it</h2><span className="mono dim">{made}</span></div>
           <div className="film-grid">
             {m.cuts.map((c) => (c.kind === 'virtual' ? <TimelineTile key={c.id} c={c} /> : (
               <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="CUT"
@@ -444,11 +430,11 @@ function Collections({ m, status }) {
   return m.collection_films.map((c, i) => (
     <section key={c.name} className="film-section" aria-labelledby={`coll-${i}`}>
       <div className="film-section-head">
-        <h2 id={`coll-${i}`}>In the collection: {c.name}</h2>
+        <h2 id={`coll-${i}`}>{c.name}</h2>
         <span className="mono dim">{c.films.length}</span>
         <span className="grow" />
         {status?.(c)}
-        <Link to={`/collections/${encodeURIComponent(c.id || c.name)}`} className="tiny">Open collection</Link>
+        <Link to={`/collections/${encodeURIComponent(c.id || c.name)}`} >Open collection</Link>
       </div>
       <div className="film-grid film-grid-sm">
         {c.films.map((f) => (
@@ -464,13 +450,12 @@ function Collections({ m, status }) {
 
 // -- not analysed yet -------------------------------------------------------------------------
 const STEPS = {
-  shots: ['Shots', 'Where each shot and scene starts'],
-  faces: ['Faces', 'Which main characters are on screen'],
-  speech: ['Speech', 'Where people talk and where it is quiet'],
-  tags: ['Tags', 'What happens in each scene'],
+  shots: 'Scenes',
+  faces: 'Faces',
+  speech: 'Speech',
+  tags: 'Tags',
 };
 const ACTIVE = new Set(['queued', 'running']);
-const NEEDS = ['Scenes with one tag', 'Scenes with one person', 'Join checks in Arrange', 'Making a cut from it'];
 
 // The whole analysis as one number: each step a quarter, a running one by its job.
 function overall(steps) {
@@ -492,7 +477,7 @@ function stepAction(s, by, an) {
   const shots = by.shots?.state === 'done';
   if (!an.on_disk) return { why: 'No file on disk' };
   if (an.alone && s.id !== 'shots') return null; // the rest is Marcarr's
-  if (s.id === 'shots' && s.state !== 'done') return { label: 'Index', path: '/scenes/index', body: { key: an.key } };
+  if (s.id === 'shots' && s.state !== 'done') return { label: 'Find them', path: '/scenes/index', body: { key: an.key } };
   if (s.id === 'speech' && s.state !== 'done') {
     return shots ? { label: 'Transcribe', path: '/scenes/index', body: { key: an.key, transcribe: true } } : { why: 'Read with the shots' };
   }
@@ -517,8 +502,7 @@ function FilmNew({ m, an, reload }) {
   const now = steps.find((s) => s.state === 'running') || active[0];
   // without Marcarr, the scenes and the lines are all there is to find
   const found = an.alone && shotsDone;
-  const title = running ? `Analysing: ${STEPS[now.id][0].toLowerCase()}` : found ? 'Scenes and lines found' : 'Not analysed yet';
-  const needs = found ? NEEDS.slice(0, 2) : NEEDS;
+  const title = running ? `Analysing: ${STEPS[now.id].toLowerCase()}` : found ? 'Scenes and lines found' : 'Not analysed yet';
   const ovq = useApi(shotsDone ? `/scenes/film?${qs({ key: m.key, lines: 'false' })}` : null, { quiet: true });
   const scenes = ovq.data?.index?.scenes || [];
 
@@ -534,7 +518,6 @@ function FilmNew({ m, an, reload }) {
   return (
     <>
       <FilmHead m={m}
-        badge={<span className={`film-badge ${running ? 'is-run' : found ? 'is-ok' : 'is-no'}`}>{running ? 'Analysing' : found ? 'Scenes found' : 'Not analysed'}</span>}
         buttons={(
           <>
             {!running && !found && <button type="button" className="btn btn-primary" disabled={busy || Boolean(startWhy)} title={startWhy} onClick={start}>Analyse this film</button>}
@@ -558,7 +541,7 @@ function FilmNew({ m, an, reload }) {
 
         {scenes.length > 0 ? (
           <SceneMap scenes={scenes} duration={ovq.data.index.duration} label="Every scene in the film, start to end." />
-        ) : (
+        ) : running && (
           <div className="film-strip" role="img" aria-label="The scene strip, empty until the film is indexed">
             <div style={{ width: `${pct}%` }} />
           </div>
@@ -572,13 +555,12 @@ function FilmNew({ m, an, reload }) {
               <li key={s.id} className={`film-step is-${s.state}`}>
                 <span className="film-step-n mono" aria-hidden="true">{done ? '✓' : i + 1}</span>
                 <span className="film-step-body">
-                  <b>{STEPS[s.id][0]}</b>
-                  <span className="dim">{STEPS[s.id][1]}</span>
+                  <b>{STEPS[s.id]}</b>
                   <span className={`film-step-state${s.state === 'failed' ? ' c-danger' : ''}`}>
-                    {stateText(s)}{s.detail ? ` · ${s.detail}` : ''}
+                    {(!['done', 'running', 'queued'].includes(s.state) && s.detail) || stateText(s)}
                   </span>
                   {a && !ACTIVE.has(s.state) && (a.path
-                    ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => run(a)}>{a.label}</button>
+                    ? <button type="button" className="btn" disabled={busy} onClick={() => run(a)}>{a.label}</button>
                     : null)}
                 </span>
               </li>
@@ -586,12 +568,6 @@ function FilmNew({ m, an, reload }) {
           })}
         </ol>
 
-        <div>
-          <Label>{found ? 'Needs Marcarr' : 'Needs analysis first'}</Label>
-          <div className="tags-row film-needs">
-            {needs.map((n) => <span key={n}>{n}</span>)}
-          </div>
-        </div>
       </section>
 
       <Collections m={m} status={(c) => <AnalyseAll c={c} />} />
@@ -636,7 +612,7 @@ export function MoviePage() {
   const busy = Boolean(an?.steps?.some((s) => ACTIVE.has(s.state)));
   usePoll(anq.reload, 3000, busy);
 
-  const crumbs = <Crumbs items={[['Library', '/library'], ['Movies', '/library#movies-h'], [m?.title || key]]} />;
+  const crumbs = <Top crumbs={[['Library', '/library'], [m?.title || key]]} />;
   if (error && !m) return <div className="page">{crumbs}<ErrorBox error={error} onRetry={reload} /></div>;
   if (loading || !m) return <div className="page"><Loading what="Reading the file" /></div>;
   if (anq.error && !an) return <div className="page film">{crumbs}<ErrorBox error={anq.error} onRetry={anq.reload} /></div>;

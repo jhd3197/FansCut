@@ -1,0 +1,19 @@
+/* On the blue first page it is ink; in Settings it is a panel. */
+.conn { --pick: var(--raised); --pick-on: var(--hover); --pick-t: var(--porcelain); display: flex; flex-direction: column; gap: 10px; }
+.conn-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; width: 100%; min-height: 60px; padding: 18px 22px; border: 0; border-radius: 11px; background: var(--pick); color: var(--pick-t); font: 500 16px/1.35 var(--font); text-align: left; cursor: pointer; }
+.conn-pick:hover:not(:disabled), .conn-pick[aria-expanded=true] { background: var(--pick-on); }
+.conn-pick:disabled { opacity: .7; cursor: progress; }
+.conn-pick:focus-visible { outline: 3px solid var(--focus, var(--sky-text)); outline-offset: 3px; }
+.conn-pick b { flex: 1 1 160px; font: 700 21px/1.2 var(--display); letter-spacing: -.01em; }
+.conn-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0; padding: 16px 0 14px; font-size: 17px; }
+.conn-form p { flex: 1 1 100%; margin: 0; }
+.conn-form fieldset { flex: 1 1 100%; display: flex; gap: 24px; margin: 0; padding: 0; border: 0; }
+.conn-form fieldset label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.conn-form input[type=radio] { width: 20px; height: 20px; margin: 0; accent-color: currentColor; }
+.conn-text { flex: 1 1 260px; min-width: 0; }
+.conn-text label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 16px; }
+.conn-text input { width: 100%; min-height: 54px; padding: 0 16px; border: 2px solid var(--field-line, #6E8E9C); border-radius: 11px; background: var(--field, var(--deep)); color: var(--field-t, var(--porcelain)); font: 500 17px/1.2 var(--font); }
+.conn-text input::placeholder { color: var(--field-ph, #8FA9B5); }
+.conn-text input:focus-visible { outline: 3px solid var(--focus, var(--sky-text)); outline-offset: 2px; }
+.conn-error { margin: 0; font-size: 17px; font-weight: 600; }
+.conn-error:empty { display: none; }
