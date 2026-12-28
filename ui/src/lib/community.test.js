@@ -10,6 +10,7 @@ describe('words for shared cuts', () => {
     expect(whatOf(cut)).toBe('2 films in one');
     expect(whatOf({ made: 'joined', count: 61, sources: [{ title: 'Harbor Lights', episodes: 61 }] })).toBe('61 episodes in one');
     expect(whatOf({ made: 'scenes', count: 1, sources: [] })).toBe('1 scene');
+    expect(whatOf({ made: 'scenes', teaser: true, count: 36, sources: [] })).toBe('Teaser, 36 scenes');
     expect([20, 3540, 3600, 67020].map(lengthOf)).toEqual(['1 m', '59 m', '1 h', '18 h 37 m']);
     expect(sizeOf(8123)).toBe('8 KB');
   });
@@ -23,6 +24,7 @@ describe('words for shared cuts', () => {
   it('finds a cut by its name, its maker or a film in it', () => {
     expect(['tides', 'ANA', 'pool two', '', 'ana break'].map((q) => fits(cut, q))).toEqual([true, true, true, true, true]);
     expect(fits(cut, 'ana storm')).toBe(false);
+    expect([fits(cut, 'teaser'), fits({ ...cut, teaser: true }, 'teaser')]).toEqual([false, true]);
   });
 
   it('says where each film starts and stops', () => {
@@ -46,7 +48,7 @@ describe('words for shared cuts', () => {
   });
 
   it('shows a cut from a GitHub repo in the same list', () => {
-    const row = fromRepo({ id: 'repo:me/took', name: 'Took', source: 'me/took', tagline: 'One film', sources: [], status: 'partly', missing: [{ src: 'Tide Pool' }], installed: null, poster: '' });
+    const row = fromRepo({ id: 'repo:me/took', name: 'Took', source: 'me/took', tagline: 'One film', sources: [], status: 'partly', needs: 'You don’t have Tide Pool', installed: null, poster: '' });
     expect([row.by, row.needs, row.to, row.here]).toEqual(['me', 'You don’t have Tide Pool', '/discover/repo%3Ame%2Ftook', null]);
   });
 });

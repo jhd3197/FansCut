@@ -141,6 +141,70 @@ data folder, and every virtual movie can use them. A copy is deleted when no
 virtual movie has that film any more, or when its file is replaced. HDR pictures
 can't be converted.
 
+## A better picture
+
+Your graphics card can make a better copy of every film or episode. **Make it look
+better** on the movie's page opens a page with three steps. Turn on what you want:
+
+- **Clean up** takes away noise and the blocks of a small file.
+- **Sharper** draws the picture again, larger and cleaner.
+- **HDR colours** makes bright parts brighter and colours richer, for a TV with HDR.
+
+They run in that order and make one copy. The page shows one picture before and after;
+drag across it to compare. With more than one step on, you can also look at each of them
+alone. HDR only shows on a screen with HDR.
+
+### The tools
+
+The steps are done by tools that FansCut doesn't come with. The page has a button for
+each one that works on your computer, and says how large it is. FansCut checks that the
+file is the right one before it uses it, and keeps it in `sharpen` in its data folder.
+
+| Tool | Steps | Works on |
+| --- | --- | --- |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) | Sharper | Graphics cards with Vulkan. The button is for Windows; for Linux and macOS the page shows how to do it by hand |
+| [NVIDIA's video effects](https://pypi.org/project/nvidia-vfx/) | All three | Windows with an NVIDIA RTX card and driver 570.65 or newer. It belongs to NVIDIA and has NVIDIA's licence |
+
+Neither works in the Docker image.
+
+For drawn shows, **Animation** has the cleanest lines. **Animation, bolder** is stronger
+and slower. For films with actors, **Real people, fast** looks natural, **Real people,
+crisp** has harder edges, and **Real people** shows the most detail but takes many times
+longer.
+
+You can add models for Real-ESRGAN. Each is a `.param` and a `.bin` file with the same
+name; put both anywhere in the `sharpen` folder. FansCut takes how many times larger a
+model draws from its name, such as `x2`, and else expects 4 times.
+
+### How large it gets
+
+Many files were stretched from a smaller one, a DVD for example. FansCut measures how
+much detail there really is and draws from that, which looks cleaner. You can choose
+another size. With **Sharper** on, files with up to 720 lines of detail become 1440 lines
+high, larger ones 2160. Without it, the picture keeps its size.
+
+### Making the copies
+
+FansCut makes one copy after the other. On a fast graphics card each step takes about as
+long as the films run, so one step takes a day for a long show and three take three. You
+can close FansCut: it goes on the next time it starts, with the film it was at. Until
+every copy is made, the movie plays from the films' own files, because one movie has one
+kind of picture. Then it changes over by itself. **Originals** and **Better copies** on
+the page change between the two, and the copies stay.
+
+The films' own files stay as they are. The sound is copied as it is, and so are the
+subtitles. Without HDR the colours stay those of the film: models shift them a little,
+and FansCut puts them back. Each copy is compared with its film before it is used.
+Blended joins and intermissions work with HDR copies too.
+
+The page says how much room the copies need. They are in `virtual/sharper` in FansCut's
+data folder, or in another folder you pick on the page. A copy is deleted when no virtual
+movie has that film any more, or when its file is replaced. Copies made with other steps
+stay until you delete them on the page.
+
+Films that are HDR already can't get a better copy, and films larger than 1080p can't be
+drawn sharper.
+
 ## When the sound is in another format
 
 One 4K film has E-AC3 sound, the next DTS, the third TrueHD, or one has AAC in 5.1
@@ -304,7 +368,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/virtual` | List them |
+| `GET /api/virtual` | List them. `served`: it can be played; `going`: it is being made |
 | `POST /api/virtual` | Make one: `{"collection": "tmdb-1241"}` or `{"title": "…", "movies": ["…"]}`, or a show with `{"series": "…", "seasons": [1, 2]}`. `"copies": true` first makes copies of the films that don't fit |
 | `GET /api/virtual/{id}` | Films, settings, state and problems |
 | `PUT /api/virtual/{id}` | Change `title`, `films`, `credits_seconds`, `intermission`, `intermission_seconds`, `style` or `cover` |
@@ -318,6 +382,11 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `POST /api/virtual/{id}/prepare` | Check the films again |
 | `GET /api/virtual/{id}/joins/{n}/preview` | The seconds around where film `n` follows the one before it, as an MP4 |
 | `POST /api/virtual/{id}/copies` | Make copies of the films that don't fit; `{"films": ["…"]}` for some of them. Each film's `fix` has the size |
+| `GET /api/virtual/{id}/sharper` | Its better copies: the steps and what can do them, how many are made, and how large they get. `?way=` (once for each step) and `?detail=` ask about another choice |
+| `PUT /api/virtual/{id}/sharper` | `{"on": true, "ways": ["…"], "detail": 480}` makes the copies that are missing and then plays them; `{"on": false}` stops that and plays the films' own files |
+| `GET /api/virtual/{id}/sharper/look?way=&stage=` | One picture after so many steps; `stage=0` is the film's own. `&film=` counts from 0 and `&t=` is in seconds |
+| `DELETE /api/virtual/{id}/sharper` | Delete the better copies that no virtual movie uses |
+| `POST /api/picture-tools/{id}` | Download one of the tools for a better picture |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
 | `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "stag"}` |
 | `GET /api/virtual/ready` | The ready-made cuts that your library has something for. `of`: what your library calls the films or the show. `copies`: as for the film series, once they were `checked` |
@@ -326,5 +395,6 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/virtual/drive/` | The folder that `rclone` mounts |
 | `POST /api/virtual/{id}/plex` | Add it to Plex, or show Plex the newest version; `{"folder": "…"}` when Plex runs elsewhere |
 | `GET /api/virtual/{id}/plex` | Whether it is in Plex, and what is still needed |
-| `GET /api/virtual/plex` | What Add to Plex needs, and whether the drive is on |
+| `GET /api/virtual/plex` | What Add to Plex needs, whether the drive is on, and how far the `movies` on their way are |
+| `POST /api/virtual/plex` | Add every ready-made movie you have all of; `{"folder": "…"}` as above. `added` and `failed` say which |
 | `DELETE /api/virtual/plex/drive` | Turn the drive off |

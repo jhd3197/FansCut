@@ -17,6 +17,7 @@ from marcarr.common.errors import NotFoundError
 
 from .art import art_ref
 from .library import check, known
+from .posters import FilmPosters
 
 if TYPE_CHECKING:
     from .core import Core
@@ -363,12 +364,14 @@ def episode(core: Core, key: str, episode_id: str) -> dict[str, Any]:
 def all_cuts(core: Core) -> dict[str, Any]:
     """Every timeline plus every render: the "My cuts" list."""
     cuts = []
+    posters = FilmPosters(core.library)
     installs = {i["timeline_id"]: f"https://github.com/{i['repo']}"
                 for i in core.db.query("SELECT timeline_id, repo FROM installs")}
     for r in core.db.query("SELECT * FROM timelines ORDER BY updated_at DESC"):
         doc = json.loads(r["doc"])
         srcs = doc.get("sources", {})
         seconds = sum(s["end"] - s["start"] for p in doc["parts"] for s in p["segments"])
+        own = core.posters.current(r["id"])
         cuts.append({
             "kind": "timeline", "id": r["id"], "series_key": r["series_key"],
             "title": r["title"], "parts": len(doc["parts"]),
@@ -380,6 +383,8 @@ def all_cuts(core: Core) -> dict[str, Any]:
             "version": doc.get("version") or doc.get("credits", {}).get("version", ""),
             "category": doc.get("category", ""), "tagline": doc.get("tagline", ""),
             "repo": installs.get(r["id"], ""),
+            "poster": str(own.stat().st_mtime_ns) if own else "",
+            "art": [] if own else posters.of_cut(doc, r["series_key"]),
             "synced": core.db.one("SELECT 1 FROM timeline_syncs WHERE timeline_id = ?",
                                   (r["id"],)) is not None})
     # watch-order playlists FansCut made in Plex (nothing rendered)
@@ -388,6 +393,7 @@ def all_cuts(core: Core) -> dict[str, Any]:
         cuts.append({"kind": "playlist", "id": f"playlist:{p['rating_key']}",
                      "playlist_id": p["rating_key"], "suggestion": p["ref"],
                      "title": p["title"], "films": films, "parts": 1, "segments": len(films),
+                     "art": posters.of_playlist(p["detail"]),
                      "minutes": None, "tmdb_ids": [], "episode_ids": [], "series_key": "",
                      "updated_at": p["created_at"], "synced": True})
     # films joined on the fly (fanscut/virtual): nothing rendered either
@@ -396,8 +402,8 @@ def all_cuts(core: Core) -> dict[str, Any]:
                      "keys": v["keys"], "parts": 1, "segments": len(v["films"]),
                      "minutes": round(v["duration"] / 60) if v["duration"] else None,
                      "tmdb_ids": v["tmdb_ids"], "episode_ids": [], "series_key": v["series"],
-                     "served": v["served"], "problems": v["problems"], "cover_v": v["cover_v"],
-                     "updated_at": v["updated_at"], "synced": True})
+                     "served": v["served"], "going": v["going"], "problems": v["problems"],
+                     "cover_v": v["cover_v"], "updated_at": v["updated_at"], "synced": True})
     shared = core.shares.refs()  # {"virtual:<id>": its id in the community}
     for c in cuts:
         c["shared"] = shared.get(f"{c['kind']}:{c['id']}", "")

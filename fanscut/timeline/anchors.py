@@ -359,7 +359,8 @@ def frames_moved(ff: FFmpegCfg, path: str, fps: float, about: int, reach: int,
                     wrong[n] = float(_popcount(np.bitwise_xor(got[:m], want[:m])).mean())
         except AppError:
             continue
-        n = min(wrong, key=lambda n: wrong[n], default=about)
+        # black fits all of them alike: then it is where the sound says
+        n = min(wrong, key=lambda n: (wrong[n], abs(n - about)), default=about)
         if wrong and wrong[n] <= VIDEO_DIST_MAX:
             others = [w for m, w in wrong.items() if m != n]
             best.append((n, min(others) - wrong[n] if others else 0.0))

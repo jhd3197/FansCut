@@ -10,7 +10,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterator
 from email.utils import formatdate
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
@@ -60,6 +60,13 @@ class FilmBody(BaseModel):
 
 class CopiesBody(BaseModel):
     films: list[str] = Field(default_factory=list, max_length=MAX_FILMS)  # by id; empty = all
+
+
+class SharperBody(BaseModel):
+    on: bool | None = None  # make the copies that are missing, and play them once all are made
+    # what is done to the picture, by id; None = as it was, or what FansCut suggests
+    ways: list[str] | None = Field(default=None, max_length=8)
+    detail: int = Field(default=0, ge=0, le=4320)  # lines of real detail; 0 = as it was, or found
 
 
 class ChangeBody(BaseModel):
@@ -271,6 +278,50 @@ def make_virtual_copies(core: CoreDep, vid: str, body: CopiesBody) -> dict[str, 
     """Make copies of the films that don't fit the others, in the background: each film's
     `fix` says how much room one takes. Then the movie is prepared again with them."""
     return core.virtual.submit_copies(vid, body.films)
+
+
+# "" among them = nothing is picked, where none at all is what is saved
+Ways = Annotated[list[str] | None, Query(max_length=8)]
+
+
+@router.get("/virtual/{vid}/sharper")
+def get_sharper(core: CoreDep, vid: str, way: Ways = None,
+                detail: int = Query(default=0, ge=0, le=4320)) -> dict[str, Any]:
+    """Its better copies: how many are made, the steps there are with the ways to do each, and
+    how large the copies get with the saved choice or with these ways (`way`, several times)
+    and `detail`."""
+    return core.virtual.sharper.view(vid, None if way is None else [*filter(None, way)], detail)
+
+
+@router.put("/virtual/{vid}/sharper")
+def change_sharper(core: CoreDep, vid: str, body: SharperBody) -> dict[str, Any]:
+    """Make better copies of its films in the background and play them once every film has
+    one, or stop that and play the films' own files. Copies that were made stay."""
+    return core.virtual.sharper.change(vid, body.on, body.ways, body.detail)
+
+
+@router.get("/virtual/{vid}/sharper/look", dependencies=FRAME_LIMIT)
+def look_at_sharper(core: CoreDep, vid: str, way: Ways = None, film: int = Query(default=0, ge=0),
+                    t: float = Query(default=0, ge=0), stage: int = Query(default=0, ge=0, le=8),
+                    detail: int = Query(default=0, ge=0, le=4320)) -> FileResponse:
+    """A picture of its film `film` (0 = the first) at `t` seconds: as it is with `stage` 0,
+    and as it is after so many of the steps. In HDR it is a PNG."""
+    path = core.virtual.sharper.look(vid, film, t, [*filter(None, way or [])], detail, stage)
+    return FileResponse(path, media_type=f"image/{'png' if path.suffix == '.png' else 'jpeg'}",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/picture-tools/{name}")
+def get_picture_tool(core: CoreDep, name: str) -> dict[str, Any]:
+    """Download a tool that makes pictures better from where its makers keep it. Only the very
+    file FansCut was tested with is used."""
+    return core.virtual.sharper.get_tool(name)
+
+
+@router.delete("/virtual/{vid}/sharper")
+def delete_sharper(core: CoreDep, vid: str) -> dict[str, Any]:
+    """Delete the better copies of its films that no virtual movie uses."""
+    return core.virtual.sharper.tidy(vid)
 
 
 @router.delete("/virtual/{vid}")

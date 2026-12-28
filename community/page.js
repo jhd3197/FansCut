@@ -7,10 +7,10 @@ export function length(seconds) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
-export function what({ made, count, sources, seconds }) {
+export function what({ made, type, count, sources, seconds }) {
   const show = sources.some((s) => s.episodes);
   const n = made === 'scenes' ? plural(count, 'scene') : show ? plural(count, 'episode') : plural(count, 'film');
-  return `${n}${made === 'scenes' ? '' : ' in one'}, ${length(seconds)}`;
+  return `${type === 'teaser' ? 'Teaser, ' : ''}${n}${made === 'scenes' ? '' : ' in one'}, ${length(seconds)}`;
 }
 
 const need = (s) => esc(s.title + (s.episodes ? `, ${plural(s.episodes, 'episode')}` : s.edition ? `, ${s.edition}` : '') + (s.optional ? ' (only for one version)' : ''));

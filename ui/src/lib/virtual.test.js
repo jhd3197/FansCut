@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, mountCommand, moved, needsCopies, nudged, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, startTimes, toCheck, wingetCommand, withSuggested } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, lookUrl, mountCommand, moved, needsCopies, nudged, pickedSteps, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, sharperLine, sharperStep, shortPath, startTimes, toCheck, virtualState, wayQuery, wingetCommand, withSuggested, withWay } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -218,5 +218,61 @@ describe('a show as one movie', () => {
     expect(placeOf(films, 'S01E02')).toBe(1);
     expect(placeOf(films, 'S00E01')).toBe(3);
     expect(placeOf([...films, ep('S00E02')], 'S02E02')).toBe(3);
+  });
+});
+
+describe('better copies', () => {
+  const s = (over) => ({ on: false, made: 0, of: 61, playing: false, job: null, ...over });
+  const job = (status, message = '') => ({ status, message });
+
+  it('knows where they stand', () => {
+    expect(sharperStep(undefined)).toBe('');
+    expect(sharperStep(s())).toBe('none');
+    expect(sharperStep(s({ made: 12 }))).toBe('partly');
+    expect(sharperStep(s({ made: 61 }))).toBe('made');
+    expect(sharperStep(s({ made: 61, playing: true }))).toBe('leaving'); // it is prepared without them
+    expect(sharperStep(s({ on: true, made: 12, job: job('running') }))).toBe('making');
+    expect(sharperStep(s({ on: true, job: job('failed') }))).toBe('failed');
+    expect(sharperStep(s({ on: true, made: 12 }))).toBe('waiting');
+    expect(sharperStep(s({ on: true, made: 61 }))).toBe('ready');
+    expect(sharperStep(s({ on: true, made: 61, playing: true }))).toBe('playing');
+  });
+
+  it('says so', () => {
+    expect(sharperLine(s())).toBe('');
+    expect(sharperLine(s({ made: 12 }))).toBe('12 of 61 better copies made');
+    expect(sharperLine(s({ on: true, job: job('running', 'S01E02 · 2 of 61') }))).toBe('S01E02 · 2 of 61');
+    expect(sharperLine(s({ on: true, job: job('queued') }))).toBe('Waiting to start');
+    expect(sharperLine(s({ on: true, made: 61, playing: true }))).toBe(''); // the switch shows it
+    expect(copies(1, 'better ')).toBe('1 better copy');
+    expect(copies(3)).toBe('3 copies');
+    expect(shortPath('C:\\Users\\me\\FansCut\\data\\virtual\\sharper')).toBe('C:\\…\\virtual\\sharper');
+    expect(shortPath('/srv/fanscut/data/virtual/sharper')).toBe('/…/virtual/sharper');
+    expect(shortPath('D:\\copies')).toBe('D:\\copies');
+  });
+
+  it('swaps what does a step', () => {
+    const steps = [{ id: 'clean', ways: [{ id: 'a' }, { id: 'b' }] }, { id: 'sharper', ways: [{ id: 'c' }] }];
+    expect(withWay(steps, ['c'], 'clean', 'b')).toEqual(['b', 'c']);
+    expect(withWay(steps, ['a', 'c'], 'clean', 'b')).toEqual(['b', 'c']);
+    expect(withWay(steps, ['a', 'c'], 'sharper', '')).toEqual(['a']);
+    expect(pickedSteps(steps, ['c']).map((x) => [x.id, x.way.id])).toEqual([['sharper', 'c']]);
+  });
+
+  it('asks for a picture', () => {
+    expect(lookUrl('a1', { ways: ['soft', 'my model'], detail: 480, film: 2, t: 90, stage: 1 }))
+      .toBe('/api/virtual/a1/sharper/look?way=soft&way=my+model&detail=480&film=2&t=90&stage=1');
+    expect(wayQuery([], undefined)).toBe('way=&detail=0'); // nothing is picked, which is said too
+  });
+});
+
+describe('virtualState', () => {
+  const says = (c) => virtualState({ served: false, going: false, problems: 0, ...c })[0];
+  it('says how a movie is doing', () => {
+    expect(says({ served: true })).toBe('Ready to play');
+    expect(says({ going: true })).toBe('Getting ready');
+    expect(says({ problems: 1 })).toBe('Films don’t fit together');
+    expect(says({})).toBe('Not made yet');
+    expect(says({ served: true, going: true })).toBe('Ready to play'); // the last version plays meanwhile
   });
 });

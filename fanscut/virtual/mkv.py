@@ -689,6 +689,9 @@ def _with_params(h: bytes, codec: str, nals: bytes, width: int, own: bool = Fals
 
 
 # -- starting in the middle -----------------------------------------------------------
+JUST_AFTER = 60  # ms, a frame and a half: a start found in another release can be a frame early
+
+
 def _pictures(frame: bytes, codec: str, width: int) -> Iterator[tuple[int, int]]:
     """(where its header byte is, NAL type) of each slice in a frame, or in its first bytes."""
     p = 0
@@ -726,11 +729,13 @@ def _opens(r: Reader, video: Track, blocks: int, key: int) -> bool:
 
 def start_point(head: Head, index: Index, at: float) -> int:
     """The last moment (ms) at or before `at` where playing can start: a cluster that opens
-    with a picture that needs no other. 0 = the film's beginning. For `Part.start`."""
+    with a picture that needs no other. 0 = the film's beginning. For `Part.start`.
+
+    One just after `at` will do: the one before it can be seconds earlier, in another shot."""
     with Reader(head.path) as r:
         for offset, ms, blocks, _ in reversed(index.clusters[1:]):
             keys = index.keys.get(offset)
-            if keys and keys[0][0] <= at and _opens(r, head.video, blocks, keys[0][1]):
+            if keys and keys[0][0] <= at + JUST_AFTER and _opens(r, head.video, blocks, keys[0][1]):
                 return ms
     return 0
 
@@ -917,6 +922,9 @@ class Layout:
                 raise MkvError("its seek index misses the first frame; "
                                "remux it with mkvmerge first")
             base = first[1] if part.start and first else 0  # times count from here
+            if not n and part.start and first:
+                # its first picture can play just before its cluster, but not before 0:00
+                shift = max(0, base - part.index.keys[first[0]][0][0])
             for k, (offset, ms, blocks, end) in enumerate(part.index.clusters):
                 if ms < part.start:
                     continue

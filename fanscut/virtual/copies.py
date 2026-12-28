@@ -23,6 +23,7 @@ from ..config import FFmpegCfg
 from ..render import ffmpeg
 from . import cards, mkv
 from .check import LANGUAGE_NONE, Area, Film, check, language_code, pace, window
+from .errors import CopyError
 from .sounds import CODECS
 
 if TYPE_CHECKING:
@@ -39,10 +40,6 @@ SAME_LENGTH = 1.0  # seconds
 # before, but at least this many bits for each pixel.
 MORE = 1.5
 LEAST = {mkv.AVC: 0.08, mkv.HEVC: 0.05}
-
-
-class CopyError(Exception):
-    """Why a copy can't be made, or did not come out right."""
 
 
 @dataclass

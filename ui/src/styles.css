@@ -140,7 +140,7 @@ h3 { font-size: 14px; margin: 0; }
 .tile-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .tile-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .tile:hover .pst { transform: translateY(-3px); box-shadow: var(--shadow-hover); }
-.pst { container-type: inline-size; position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; box-shadow: var(--shadow); background: var(--poster); }
+.pst { display: block; container-type: inline-size; position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; box-shadow: var(--shadow); background: var(--poster); }
 .pst-wide { aspect-ratio: 16 / 9; }
 .pst svg, .pst img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pst .ptag { position: absolute; top: 12px; left: 12px; right: 12px; font: 500 10px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }

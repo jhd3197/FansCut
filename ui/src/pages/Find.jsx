@@ -60,8 +60,10 @@ export function useCutDoc(id) {
   return { ...tl, doc: local || base, change, saving };
 }
 
-// A trailer is a cut whose category says so (made from a film's page).
-export const isTrailer = (doc) => /trailer/i.test(doc?.category || '');
+// A trailer is a cut whose category says so (made from a film's page). A teaser added from the
+// community is one too, when it is from one film: that step picks shots from a single film.
+export const isTrailer = (doc) => /trailer/i.test(doc?.category || '')
+  || (/teaser/i.test(doc?.category || '') && Object.keys(doc.sources || {}).length === 1);
 
 // The bar over both editor steps: home, the cut's name, the steps, what is in it, Arrange.
 export function EditorBar({ id, kind, title, step, what, note }) {

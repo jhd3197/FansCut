@@ -19,6 +19,7 @@ from tests.test_virtual_show import path_of, view
 
 pytestmark = needs_ffmpeg
 SHOW = "folder:Harbor Lights"
+FRAME = 0.045  # one of 24 in a second, and a bit
 
 
 def sound(path: Path, n: int, seconds: int) -> Path:
@@ -107,9 +108,9 @@ def test_a_shared_movie_finds_the_same_places_in_other_files(cfg, files, tmp_pat
         assert v["state"] == "ready", v["problems"]
         assert v["title"] == "One long night" and v["series"] == SHOW
         found = [(f.get("start"), f["credits"]) for f in v["films"]]
-        assert found[0] == (None, pytest.approx(33, abs=0.15))
-        assert found[1] == (pytest.approx(11, abs=0.15), pytest.approx(34.5, abs=0.15))
-        assert found[2][0] == pytest.approx(14.75, abs=0.15)
+        assert found[0] == (None, pytest.approx(33, abs=FRAME))
+        assert found[1] == (pytest.approx(11, abs=FRAME), pytest.approx(34.5, abs=FRAME))
+        assert found[2][0] == pytest.approx(14.75, abs=FRAME)
         assert [f["join"] for f in v["films"]] == ["", "cut", "straight"]
         assert not any(f["suggested"]["look"] for f in v["films"])
         # the same file with the same places again: exactly where they were
@@ -182,16 +183,30 @@ def test_what_a_virtual_movie_cannot_play_is_refused(cfg, files, tmp_path):
         assert a.get("/api/virtual").json()["virtual"] == []
 
 
-def test_a_place_found_in_the_same_release_is_exact(monkeypatch):
-    """Fingerprints are a fifth of a second coarse: the cut file's own time is better."""
+def test_each_place_is_looked_at_again_for_the_frame(monkeypatch):
+    """A match is a tenth of a second coarse. The film can also be longer in between, so a start
+    says nothing about the end, unless the end was not found."""
     cut = sharing.read(cut_of())
-    seg = cut["parts"][0]["segments"][1] | {"anchors": {"start": {"a": "a1:"}, "end": {"a": "a1:"}}}
-    offs = iter((-0.2, 0.1, -0.2, 0.1, -3.0, -3.1))
-    monkeypatch.setattr(sharing.anchors, "find_in_file", lambda _c, _f, _p, t, _a: {
-        "offset": next(offs), "confidence": 0.9})
-    assert sharing.find(None, None, cut, seg, "x", 40.02) == ({"start": 5, "end": 30}, True)
-    assert sharing.find(None, None, cut, seg, "x", 41.5) == ({"start": 4.8, "end": 30}, True)
-    assert sharing.find(None, None, cut, seg, "x", 37.0) == ({"start": 2.0, "end": 26.9}, True)
+    seg = cut["parts"][0]["segments"][1] | {"anchors": {"start": {"a": "s"}, "end": {"a": "e"}}}
+    frame = {5: 2.04, 30: 7.96}
+    looked = []
+
+    def settle(_c, _f, _p, rec, marks):
+        looked.append(marks)
+        by = frame[rec["boundaries"][0]["t"]]
+        return {"boundaries": [b | {"corrected": b["t"] + by} for b in rec["boundaries"]]}, None
+
+    def found(start, end):
+        offs = {5: start, 30: end}
+        monkeypatch.setattr(sharing.anchors, "find_in_file", lambda _c, _f, _p, t, _a: {
+            "offset": offs[t], "confidence": 0.9, "method": "audio"})
+        looked.clear()
+        return sharing.find(None, None, cut, seg, "x", 50)
+    monkeypatch.setattr(sharing.anchors, "settle", settle)
+    assert found(2.1, 7.9) == ({"start": 7.04, "end": 37.96}, True)
+    assert looked == [[{"a": "s"}], [{"a": "e"}]]
+    assert found(2.1, None) == ({"start": 7.04, "end": 32.04}, False)
+    assert looked == [[{"a": "s"}, {"a": "e"}]]
 
 
 def test_films_are_named_by_their_tmdb_id():

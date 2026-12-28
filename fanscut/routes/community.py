@@ -18,6 +18,7 @@ class ShareBody(BaseModel):
     name: str = Field(max_length=200)
     by: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=2000)
+    teaser: bool | None = None  # None: as the cut says, or as it was shared before
 
 
 @router.get("")
@@ -37,7 +38,7 @@ def share_view(core: CoreDep, kind: Kind, xid: str) -> dict[str, Any]:
              dependencies=[Depends(rate_limit("share", 10, 60))])
 def share(core: CoreDep, kind: Kind, xid: str, body: ShareBody) -> dict[str, Any]:
     """Share it, or send its changes. A job reads its fingerprints first."""
-    core.shares.submit(kind, xid, body.name, body.by, body.note)
+    core.shares.submit(kind, xid, body.name, body.by, body.note, body.teaser)
     return core.shares.view(kind, xid)
 
 

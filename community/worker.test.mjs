@@ -73,6 +73,18 @@ test('anything else is refused', () => {
   assert.throws(() => read({ cut: TIDES, made: 'joined', email: 'x' }), /unknown field/);
 });
 
+test('a teaser says so, in the list and on its page', async () => {
+  const { ask, share } = service();
+  const made = await share({ cut: FULL, made: 'scenes', type: 'teaser' });
+  assert.deepEqual([made.status, made.doc.type], [201, 'teaser']);
+  assert.equal((await ask('GET', '/index.json')).doc.cuts[0].type, 'teaser');
+  assert.match((await ask('GET', `/${made.doc.id}`)).words, /Teaser, 4 scenes/);
+  const again = await share({ cut: FULL, made: 'scenes' }); // no teaser any more
+  assert.ok(!('type' in again.doc));
+  assert.throws(() => read({ cut: FULL, made: 'scenes', type: 'advert' }), /one of/);
+  assert.throws(() => read({ cut: TIDES, made: 'joined', type: 'teaser' }), /not a teaser/);
+});
+
 test('names of films with a dot in them are fine', () => {
   for (const name of ['Monsters, Inc.', 'E.T. the Extra-Terrestrial', 'S.W.A.T.', 'Mr. & Mrs. Smith', 'Rocky, 1 to 6...']) {
     assert.equal(read({ cut: { ...TIDES, title: name }, made: 'joined' }).entry.name, name);

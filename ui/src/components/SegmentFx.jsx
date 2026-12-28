@@ -91,6 +91,13 @@ export function SegmentFx({ seg, set, first }) {
             <>
               <dt>Title for</dt>
               <dd><Num label="Title seconds" value={seg.title.duration} min={0.5} max={10} step={0.5} unit="s" onChange={(v) => set('title.duration', v ?? 3)} /></dd>
+              <dt>Where</dt>
+              <dd>
+                <select className="sel" aria-label="Where the title shows" value={seg.title.place || ''} onChange={(e) => set('title.place', e.target.value)}>
+                  <option value="">In the corner</option>
+                  <option value="end">End, on black</option>
+                </select>
+              </dd>
             </>
           )}
         </dl>

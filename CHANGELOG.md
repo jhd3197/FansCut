@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.1.11
+
+The page of a community cut shows the cut's own poster and the films it is made from, each
+with whether you have it. It says when a cut needs an Extended version and your file's name
+doesn't tell which one it is. **Add this cut** puts it in My cuts, where you see it before you
+build it. A cut you have already added opens from there, with **Get the new version** when its
+maker changed it. A FansCut without any films asks where they are, where it used to say that you
+own none of them.
+
+The poster a cut comes with is now shown on the cut and in My cuts too, and it is one of the
+choices under **New poster**. Before, only the built film had it.
+
+Posters are there at once. A poster that only Plex has was fetched while you looked at the
+page, a few at a time, so tiles stayed empty for seconds. FansCut now gets them ahead of time,
+starting when it starts, and makes the covers of your categories then too.
+
+A cut or a playlist without a poster of its own shows the posters of its films in My cuts and
+on its page, like on Discover, instead of a drawing. A category's cover has all of its films
+again: the ones whose poster came from Radarr were left out.
+
+**End titles.** A scene's title can now stand on black: the picture fades out and the words
+come up large in the middle, while the music goes on. In the full editor choose **End, on
+black** under the title. The small title in the corner stays as it was, except in HDR films,
+where it was as bright as the TV can go and is now a normal white.
+
+A scene cut can be shared as a **teaser**. The community list and its page say so, and you
+find them all by searching for "teaser".
+
+Clearing a title in the full editor no longer keeps the cut from being saved.
+
+The films in a virtual movie can get a better picture. Turn on what they need: clean up,
+sharper, or HDR colours. You see an example first, then one button makes a copy of every
+film on your graphics card, and the movie plays those once all of them are made. The
+films' own files stay as they are. The steps are done by Real-ESRGAN or by NVIDIA's own
+effects for RTX cards; FansCut downloads them when you press the button.
+See `docs/virtual-movies.md`.
+
+Ready-made and shared movies now join at the exact frame in other releases of the films
+too. A film's start or end could be up to five frames off there, so a bit of the wrong shot
+showed at a join; a film could even start a few seconds early for it.
+
+Where a scene ends on black, **Sync** no longer moves the cut two frames too early.
+
+A virtual movie whose first film starts partway in always has a time for its first picture.
+In some files it had none, and ffmpeg warned about it when it copied the movie.
+
+While FansCut makes the copies a virtual movie needs, its tile says **Getting ready**. It
+said the films don't fit together, in red, as if **Add to Plex** had failed. One that could
+not be made says so, instead of getting ready forever.
+
+Discover offers a film series once, as a merged movie. It had a second card, **Story
+order**, that played the same films in the same order. That card is now only there for
+series whose story runs in another order than the films came out, and it follows the story.
+A playlist of any other series is one press away on the series' own page: **Play in order**.
+
 ## 0.1.10
 
 The first page now gets a new FansCut going. The ready-made movies you have the films for

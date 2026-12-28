@@ -17,7 +17,9 @@ export function cutTo(c) {
 // [text, status class] under a virtual movie's name.
 export function virtualState(c) {
   if (c.problems) return ['Films don’t fit together', 'state state-look'];
-  return c.served ? ['Ready to play', 'state state-ready'] : ['Getting ready', 'state state-missing'];
+  if (c.served) return ['Ready to play', 'state state-ready'];
+  // it failed or was cancelled: its page says why
+  return c.going === false ? ['Not made yet', 'state state-look'] : ['Getting ready', 'state state-missing'];
 }
 
 // A virtual movie's cover; `v` in the address changes when the cover does.
@@ -263,6 +265,50 @@ export function plexStep(s) {
   if (['queued', 'running'].includes(s.job?.status)) return 'adding';
   if (s.added) return s.old ? 'old' : 'added';
   return s.job?.status === 'failed' ? 'failed' : 'new';
+}
+
+// Where it stands with its better copies: '' (not known yet), 'none', 'partly' and 'made' (off,
+// with some or all of them there), 'making', 'failed', 'waiting' (some are missing and nobody is
+// at it), 'ready' (all are there and it is being prepared), 'playing', or 'leaving'.
+export function sharperStep(s) {
+  if (!s) return '';
+  if (!s.on) return s.playing ? 'leaving' : !s.made ? 'none' : s.made < s.of ? 'partly' : 'made';
+  if (['queued', 'running'].includes(s.job?.status)) return 'making';
+  if (s.job?.status === 'failed') return 'failed';
+  if (s.made < s.of) return 'waiting';
+  return s.playing ? 'playing' : 'ready';
+}
+
+export const copies = (n, what = '') => `${n} ${what}${n === 1 ? 'copy' : 'copies'}`;
+
+// For the steps with a line of their own; the switch says the others.
+export function sharperLine(s) {
+  const some = `${s.made} of ${s.of} better copies made`;
+  return {
+    partly: some, waiting: some, making: s.job?.message || 'Waiting to start', failed: s.job?.message || 'It failed',
+  }[sharperStep(s)] || '';
+}
+
+// "C:\…\virtual\sharper": where a folder is, without all that is between.
+export function shortPath(path) {
+  const by = path.includes('\\') ? '\\' : '/';
+  const all = path.split(by);
+  return all.length > 5 ? [all[0], '…', ...all.slice(-2)].join(by) : path;
+}
+
+// Moments of a film to look at, as shares of its length: none near its credits.
+export const MOMENTS = [0.3, 0.55, 0.42, 0.7, 0.18, 0.62];
+// What is picked, for an address: nothing is said too, since leaving it out means what is saved.
+export const wayQuery = (ways, detail) => new URLSearchParams([...(ways.length ? ways : ['']).map((w) => ['way', w]), ['detail', String(detail || 0)]]).toString();
+// A picture after so many steps; 0 is the film's own.
+export const lookUrl = (id, { ways, detail, film, t, stage }) => `/api/virtual/${encodeURIComponent(id)}/sharper/look?${wayQuery(ways, detail)}&film=${film}&t=${t}&stage=${stage}`;
+
+// The picked ways of a page's steps, step by step in the order they run.
+export const pickedSteps = (steps, ways) => steps.map((x) => ({ ...x, way: x.ways.find((w) => ways.includes(w.id)) })).filter((x) => x.way);
+// Another way for one step, or none (`id` empty).
+export function withWay(steps, ways, step, id) {
+  const now = steps.map((x) => (x.id === step ? id : x.ways.find((w) => ways.includes(w.id))?.id));
+  return now.filter(Boolean);
 }
 
 export const wingetCommand = (id) => `winget install --exact --id ${id}`;

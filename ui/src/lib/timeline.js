@@ -160,6 +160,7 @@ export function setFx(seg, path, value) {
   const neutral = value == null || value === '' || Number.isNaN(value) || NEUTRAL[path] === value
     || (path === 'transition.type' && value === 'cut');
   if (path === 'transition.type' && neutral) { delete seg.transition; return seg; }
+  if (path === 'title.text' && neutral) { delete seg.title; return seg; } // no title without words
   if (path === 'j_cut' && !neutral) delete seg.l_cut;
   if (path === 'l_cut' && !neutral) delete seg.j_cut;
   const chain = [seg];
@@ -180,6 +181,14 @@ export function setFx(seg, path, value) {
   return seg;
 }
 
+// When a segment's title shows, in seconds after the segment starts: an end title takes its
+// last seconds, after the picture faded (fanscut/render/effects.py).
+export function titleAt(seg, length) {
+  if (seg.title.place !== 'end') return { at: 0, seconds: Math.min(seg.title.duration, length) };
+  const seconds = Math.min(seg.title.duration, length - Math.min(seg.video?.fade_out || 1, length / 2));
+  return { at: length - seconds, seconds };
+}
+
 // The effect names on a segment, for the fx column and clip badges.
 export function fxList(seg) {
   const out = [];
@@ -192,7 +201,7 @@ export function fxList(seg) {
   if (seg.video?.crop) out.push('crop');
   if (seg.video?.fade_in || seg.video?.fade_out) out.push('fade');
   if (seg.video?.mirror) out.push('mirror');
-  if (seg.title) out.push('title');
+  if (seg.title) out.push(seg.title.place === 'end' ? 'end title' : 'title');
   if (seg.audio?.src) out.push('music');
   else if (seg.audio) out.push('audio');
   return out;

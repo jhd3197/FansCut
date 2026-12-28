@@ -163,17 +163,47 @@ def test_title_card(tmp_path):
     titled = render(tmp_path, [seg(big, 1, 4, title={"text": "Sixty years later",
                                                             "duration": 2})], "titled.mkv")
     assert duration(titled) == pytest.approx(3.0, abs=0.1)
-    def gray(p: Path, t: float) -> np.ndarray:
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(p),
-                              "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-                             capture_output=True, check=True).stdout
-        return np.frombuffer(raw, np.uint8).reshape(360, 640).astype(int)
-
     band = (slice(295, 335), slice(20, 400))  # where the caption sits
     shown = np.abs(gray(titled, 1.0)[band] - gray(plain, 1.0)[band])
     gone = np.abs(gray(titled, 2.6)[band] - gray(plain, 2.6)[band])
     assert (shown > 60).sum() > 20  # white glyphs over the picture
     assert (gone > 60).sum() < 5  # after its 2 s the card is gone
+
+
+def gray(p: Path, t: float, w: int = 640, h: int = 360, fmt: str = "gray") -> np.ndarray:
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(p), "-frames:v", "1",
+                          "-f", "rawvideo", "-pix_fmt", fmt, "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, "<u2" if "10" in fmt else np.uint8)[:w * h].reshape(h, w).astype(int)
+
+
+def test_end_title_stands_on_black_while_the_sound_goes_on(tmp_path):
+    big = src(tmp_path / "big.mkv", size="640x360")
+    end = {"text": "Harbor Lights, 100%", "duration": 2, "place": "end"}
+    plain = render(tmp_path, [seg(big, 1, 4, hold=2)], "plain.mkv")
+    out = render(tmp_path, [seg(big, 1, 4, hold=2, title=end, _audio_file=big,
+                                audio={"src": "S", "start": 2.0})], "end.mkv")
+    assert duration(out) == pytest.approx(5.0, abs=0.1)  # no longer than without
+    assert np.abs(gray(out, 1.5) - gray(plain, 1.5)).mean() < 2  # the scene is untouched
+    card = gray(out, 4.0)
+    rows, cols = np.nonzero(card > 150)
+    assert len(rows) > 200
+    assert abs(cols.min() + cols.max() - 640) < 12 and abs(rows.min() + rows.max() - 360) < 30
+    card[rows.min() - 4:rows.max() + 5, cols.min() - 4:cols.max() + 5] = 0
+    assert card.max() < 24  # the picture is gone
+    assert gray(out, 3.02).max() < 60  # and was before the title came
+    assert np.abs(pcm(out)[int(3.5 * 48000):int(4.8 * 48000)]).max() > 0.05
+
+
+@pytest.mark.parametrize(("text", "end"), [("W" * 80, 3), ("Tide Pool", 1.6)])
+def test_end_title_fits_the_picture_and_a_short_scene(tmp_path, text, end):
+    big = src(tmp_path / "big.mkv", seconds=4, size="640x360")
+    out = render(tmp_path, [seg(big, 1, end, title={"text": text, "duration": 10,
+                                                    "place": "end"})])
+    assert duration(out) == pytest.approx(end - 1, abs=0.1)
+    cols = np.nonzero(gray(out, (end - 1) * 0.75) > 60)[1]  # it has the second half
+    # room at both sides, less than planned: letters this small are rounded to whole pixels
+    assert len(cols) and cols.min() > 16 and cols.max() < 624
 
 
 def test_subtitles_follow_the_cut(tmp_path):
@@ -312,7 +342,8 @@ def test_hdr10_survives_an_edited_render(tmp_path, monkeypatch, open_pixels, con
         "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
         "-c:a", "aac", "-shortest", str(hdr)], check=True)
     cut = CutPlan([seg(str(hdr), 0.5, 2, video={"grade": {"saturation": 0.9}}),
-                   seg(str(hdr), 2.5, 4)], [], [], 0, 3, CutOptions())
+                   seg(str(hdr), 2.5, 4, title={"text": "Harbor Lights", "duration": 0.6,
+                                                "place": "end"})], [], [], 0, 3, CutOptions())
     out, work = tmp_path / f"graded.{container}", tmp_path / "w"
     work.mkdir()
     rp = plan.build_plan(cut, FF, out, work, lambda f: ffmpeg.probe(FF, f),
@@ -325,6 +356,8 @@ def test_hdr10_survives_an_edited_render(tmp_path, monkeypatch, open_pixels, con
     info = ffmpeg.probe(FF, str(out))["video"]
     assert info["color_transfer"] == "smpte2084" and info["color_primaries"] == "bt2020"
     assert info["pix_fmt"] == "yuv420p10le"
+    white = gray(out, 2.7, 256, 144, "gray10le").max() / 1023  # 203 nits, not all it can do
+    assert white == pytest.approx(0.58, abs=0.06)
     assert "master-display=G(13250,34500)" in ffmpeg.hdr10_params(FF, str(out))
 
 
@@ -333,7 +366,8 @@ def test_hdr10_survives_an_edited_render(tmp_path, monkeypatch, open_pixels, con
     {"video": {"grade": {"exposure": 5}}}, {"video": {"filter": "eq"}},
     {"transition": {"type": "wipe"}}, {"j_cut": 0.5, "l_cut": 0.5},
     {"audio": {"src": "NOPE"}}, {"audio": {"start": 3}}, {"title": {"text": "a\nb"}},
-    {"title": {"text": "x" * 81}}, {"audio": {"src": "S01E01", "file": "/etc/passwd"}},
+    {"title": {"text": "x" * 81}}, {"title": {"text": "x", "place": "top"}},
+    {"audio": {"src": "S01E01", "file": "/etc/passwd"}},
 ])
 def test_bounds_are_tight(bad):
     with pytest.raises(effects.EffectError):
