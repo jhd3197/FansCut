@@ -38,7 +38,7 @@ from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
 from .library.service import Library, same_show, tmdb_of
-from .models import LABELS, TRIM_KINDS, Episode
+from .models import LABELS, TRIM_KINDS, Episode, Movie, Series
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
@@ -158,7 +158,7 @@ class Core:
             "sweep_renders": ("Delete renders not marked keep, past their days",
                               lambda _c: self.sweep_renders()),
             "library_refresh": ("Re-list Sonarr, Radarr, Plex and folders in the background",
-                                lambda _c: self.library.warm()),
+                                self._refresh_library),
             "fillers_refresh": ("Download the latest AniFiller data",
                                 lambda _c: self.refresh_fillers()),
             "cut_updates": ("Look for updates to installed community cuts",
@@ -168,6 +168,14 @@ class Core:
             "library_check": ("Check the whole library for problems (Health page)",
                               lambda _c: self.library_check()),
         }, lambda: self.cfg.schedule.model_dump())
+
+    def _refresh_library(self, stop: threading.Event) -> dict[str, int]:
+        """List the library again, then get the posters pages will ask for, so none of them
+        has to wait for Plex. The first round starts with FansCut."""
+        listed = self.library.warm()
+        movies, series = self.library.list_movies()[0], self.library.list_series()[0]
+        return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
+                "covers": self.categories.draw(stop)}
 
     def prune(self) -> dict[str, Any]:
         """Housekeeping: expired art and the oldest past the size cap, finished jobs
@@ -1249,9 +1257,8 @@ class Core:
         """The cut's own poster (downloaded at install) beats a frame grab."""
         import shutil
 
-        row = self.db.one("SELECT poster FROM installs WHERE timeline_id = ?", (tid,))
-        src = Path(row["poster"]) if row and row["poster"] else None
-        if not src or not src.is_file():
+        src = self.posters.own(tid)
+        if not src:
             return None
         dst = show_dir / f"poster{src.suffix}"
         shutil.copyfile(src, dst)
@@ -1865,22 +1872,29 @@ class Core:
 
         movies, _ = self.library.list_movies()
         series, _ = self.library.list_series()
-        tmdb = {n for m in movies if m.file and (n := tmdb_of(m))}
+        films: dict[int, list[Movie]] = {}
+        for m in movies:
+            if m.file and (n := tmdb_of(m)):
+                films.setdefault(n, []).append(m)
         genres_of = {m.tmdb_id: m.genres for m in movies if m.tmdb_id and m.genres}
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
-        tvdb = {s.tvdb_id for s in series if s.tvdb_id}
+        shows = {s.tvdb_id: s for s in series if s.tvdb_id}
         installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
             "SELECT repo, timeline_id FROM installs")}
         out = []
         for e in self._index():
-            status, missing = community.availability(e, tmdb, tvdb)
+            sources, art = self._sources_here(e["sources"], films, shows)
+            status, missing = community.availability(e, set(films), set(shows))
+            needs = community.lacking(sources)
+            if needs and status == "ready":  # only some of a show's episodes
+                status = "partly"
             out.append({"id": f"repo:{e['slug']}", "kind": "community", "poster_kind": e["kind"],
                         "name": e["name"], "title": e["name"], "category": e["category"],
                         "tagline": e["tagline"],
-                        "status": status, "missing": missing, "repo": e["repo"],
-                        "source": e["slug"], "poster": e["poster"],
+                        "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
+                        "source": e["slug"], "poster": e["poster"], "art": art,
                         "installed": installed.get(e["slug"]),
-                        "sources": e["sources"],
+                        "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
                         "tmdb_ids": [x["tmdb"] for x in e["sources"] if x.get("tmdb")],
                         "genres": suggest.rank_genres(
@@ -1892,6 +1906,28 @@ class Core:
                         "detail": {"sources": len(e["sources"]), "variants": e["variants"],
                                    "repo": e["repo"], "slug": e["slug"], "kind": e["kind"]}})
         return {"index": self.cfg.community.index_url, "cuts": out}
+
+    def _sources_here(self, sources: list[dict[str, Any]], films: dict[int, list[Movie]],
+                      shows: dict[int, Series]) -> tuple[list[dict[str, Any]], list[str]]:
+        """The films and shows a listed cut needs, each with what this library has for it, and
+        the artwork of those. `unsure`: no copy here says it is the edition the cut is made for."""
+        out, art = [], []
+        for s in sources:
+            copies = films.get(s.get("tmdb", 0), [])
+            edition = str(s.get("edition") or "").lower()
+            right = [m for m in copies
+                     if edition in f"{m.title} {Path(m.file or '').stem}".lower()]
+            show = shows.get(s.get("tvdb", 0))
+            film = next(iter(right or copies), None)
+            hit = film or show
+            have = int(hit is not None)  # films; or how many of the episodes
+            if show and s.get("episodes"):
+                have = min(show.episode_count, s["episodes"])
+            out.append({**s, "title": hit.title if hit else s["title"], "have": have,
+                        "key": hit.key if hit else None, "unsure": bool(copies and not right)})
+            if hit:
+                art.append(art_ref(hit))
+        return out, art
 
     def install_cut(self, url: str, ref: str | None = None) -> dict[str, Any]:
         """Fetch fanscut.json from a cut repo at its branch head and install or update it."""

@@ -331,6 +331,16 @@ class Categories:
         return self._cover(c, [here[t] for t in c.all if t in here],
                            self._made_in(c, self._made()))
 
+    def draw(self, stop: threading.Event) -> int:
+        """Make the covers that are not there yet, so the page has them at once."""
+        drawn = 0
+        for c in self.view()["categories"]:
+            if stop.is_set():
+                break
+            if not self._kept_cover(c["id"], c["cover_v"])[0]:
+                drawn += self.cover(c["id"], c["cover_v"]) is not None
+        return drawn
+
     def _cover(self, c: Category, films: list[Movie], made: list[dict[str, Any]]) -> Path | None:
         name = self._cover_name(c, films, made)
         with self._drawing:

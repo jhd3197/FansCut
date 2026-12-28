@@ -49,8 +49,7 @@ export const enough = (c) => (c.made === 'joined'
 // A cut that lives in a GitHub repo (GET /catalogue), as a row of the community page.
 export const fromRepo = (c) => ({
   id: c.id, repo: true, name: c.name, by: c.source.split('/')[0], note: c.tagline, made: 'scenes',
-  count: 0, seconds: 0, sources: c.sources, art: [], poster: c.poster, status: c.status,
-  needs: c.missing.length ? `You don’t have ${c.missing.slice(0, 2).map((m) => m.src).join(' or ')}${c.missing.length > 2 ? ` and ${c.missing.length - 2} more` : ''}` : '',
+  count: 0, seconds: 0, sources: c.sources, art: c.art || [], poster: c.poster, status: c.status, needs: c.needs,
   mine: false, here: c.installed ? { kind: 'timeline', id: c.installed } : null,
   to: `/discover/${encodeURIComponent(c.id)}`,
 });

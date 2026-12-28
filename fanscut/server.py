@@ -160,6 +160,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
             core.worker.start()
             core.virtual.sharper.resume()
             core.scheduler.start()
+            core.scheduler.run("library_refresh")
             core.in_plex.drive.revive()
             core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
