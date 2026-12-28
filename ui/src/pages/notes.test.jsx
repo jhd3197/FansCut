@@ -18,17 +18,17 @@ const cut = () => ({
     { src: 'M901', start: 50, end: 80 },
   ] }],
 });
-let doc; let sent; let synced; let box; let root;
+let doc; let sent; let synced; let films; let box; let root;
 
 beforeEach(() => {
   resetStore();
-  doc = cut(); sent = []; synced = true;
+  doc = cut(); sent = []; synced = true; films = { films: [] };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const path = String(url);
     if (init.method === 'PUT') { doc = JSON.parse(init.body); sent.push(doc); }
     const answer = /\/timelines\/t1$/.test(path) ? { id: 't1', title: doc.title, series_key: '', synced, missing: [], doc }
       : path.endsWith('/sync') ? { synced: false }
-        : path.endsWith('/films') ? { films: [] }
+        : path.endsWith('/films') ? await films
           : path.includes('/jobs') ? { jobs: [] } : {};
     return new Response(JSON.stringify(answer), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -67,6 +67,17 @@ it('shows the notes on the cut and what is said about each scene', async () => {
   expect(first.textContent).toContain('Starts later: no shout.');
   expect(first.getAttribute('aria-label')).toBe('Preview Tide Pool from 0:05. The harbour. Starts later: no shout.');
   expect(second.querySelector('.cutp-scene').textContent).toBe('0:50 to 1:20');
+});
+
+it('says a film is missing only once it knows your films', async () => {
+  let answer;
+  films = new Promise((r) => { answer = r; });
+  await open(CutDetail);
+  const sub = () => box.querySelector('.cutp-group-sub').textContent;
+  expect(sub()).toBe('1:30 long');
+  await act(async () => answer({ films: [] }));
+  await settle();
+  expect(sub()).toBe('Not in your library · 1:30 long');
 });
 
 it('says nothing about notes on a cut that has none', async () => {

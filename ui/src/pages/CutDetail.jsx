@@ -460,7 +460,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
 
 // -- in this build: the scenes grouped by film ---------------------------------------
 
-function FilmGroups({ id, doc, segs, filmOf, colour, current, onPick }) {
+function FilmGroups({ id, doc, segs, filmOf, known, colour, current, onPick }) {
   const groups = [];
   for (const s of segs) {
     let g = groups.find((x) => x.src === s.seg.src);
@@ -474,7 +474,7 @@ function FilmGroups({ id, doc, segs, filmOf, colour, current, onPick }) {
         const film = filmOf[g.src];
         const s = doc.sources[g.src] || {};
         const name = film?.title || s.note || g.src;
-        const sub = [film ? 'Owned' : 'Not in your library', film?.year, s.edition, (film?.duration || s.duration) ? `${hms(film?.duration || s.duration)} long` : null]
+        const sub = [film ? 'Owned' : known && 'Not in your library', film?.year, s.edition, (film?.duration || s.duration) ? `${hms(film?.duration || s.duration)} long` : null]
           .filter(Boolean).join(' · ');
         return (
           <div key={g.src} className="film-group" style={{ '--film': colour[g.src] }}>
@@ -594,7 +594,7 @@ export function CutDetail() {
         <section className="cutp-build" aria-labelledby="cutp-in">
           <h2 id="cutp-in">Its scenes</h2>
           {segs.length > 0
-            ? <FilmGroups id={id} doc={doc} segs={segs} filmOf={filmOf} colour={colour} current={n}
+            ? <FilmGroups id={id} doc={doc} segs={segs} filmOf={filmOf} known={Boolean(films.data)} colour={colour} current={n}
               onPick={(k) => { setScene(String(k)); player.current?.seekSegment(k, false); }} />
             : <p className="cutp-dim" style={{ margin: 0 }}>No scenes yet. <Link to={`/cuts/${enc(id)}/find`}>Find scenes</Link></p>}
         </section>
