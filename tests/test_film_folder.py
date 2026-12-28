@@ -1,11 +1,14 @@
 """Reading a plain folder of films or shows: what is found, what it is called, how it fails."""
 
 import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from fanscut.library import scan
+from fanscut.library.service import Library
 
 
 def put(root: Path, *files: str) -> None:
@@ -76,3 +79,26 @@ def test_a_folder_that_is_gone_is_empty(tmp_path):
     assert scan._videos(tmp_path / "gone") == []
     put(tmp_path, "film.mkv")
     assert scan._videos(tmp_path / "film.mkv") == []
+
+
+def test_episodes_are_measured_at_once_and_a_broken_one_hides_nothing(tmp_path, cfg):
+    put(tmp_path, *(f"Harbor Lights/Harbor Lights S01E{n:02}.mkv" for n in range(1, 21)))
+    together, inside, lock = [], 0, threading.Lock()
+
+    def prober(path):
+        nonlocal inside
+        with lock:
+            inside += 1
+            together.append(inside)
+        time.sleep(0.02)
+        with lock:
+            inside -= 1
+        if "E07" in path:
+            raise OSError("not a video")
+        return {"duration": float(path[-6:-4])}
+
+    cfg.library.folder.path = str(tmp_path)
+    found = Library(cfg, prober).episodes("folder:Harbor Lights")
+    assert [e.number for e in found] == list(range(1, 21))
+    assert [e.duration for e in found] == [None if n == 7 else float(n) for n in range(1, 21)]
+    assert 1 < max(together) <= scan.READERS

@@ -48,10 +48,11 @@ In a big library the lists on Discover, My cuts and Virtual movies are ready soo
 
 **Films from a plain folder** are listed much sooner, above all when the folder is on another
 computer: 1,360 films on a network drive took 47 seconds and take 6 now. Every time you save a
-setting, FansCut reads the folder again. The community list now also knows these films by their
-title and year; it used to say you didn't have them, unless the folder's name had an id in it.
-FansCut also reads the id where Jellyfin wants it, as in `Harbor Lights (2010) [tmdbid-555]`, and
-leaves an IMDb id out of the film's title.
+setting, FansCut reads the folder again. The first time it opens a show it measures every
+episode, which took a minute for 66 episodes there and takes 16 seconds now. The community list
+now also knows films from a folder by their title and year; it used to say you didn't have them,
+unless the folder's name had an id in it. FansCut also reads the id where Jellyfin wants it, as
+in `Harbor Lights (2010) [tmdbid-555]`, and leaves an IMDb id out of the film's title.
 
 Sharing a long film no longer fails at the end with "The community can't be reached right now".
 Reading the places where it is cut can take many minutes, and FansCut then sent it over a

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
@@ -324,13 +325,18 @@ class Library:
             eps = self._sonarr_episodes(ident)
         else:
             eps = self._plex_episodes(ident)
-        for e in eps:
-            if e.file and e.duration is None and self.prober and Path(e.file).is_file():
-                try:
-                    e.duration = self.prober(e.file).get("duration") or None
-                except Exception:  # noqa: BLE001 - one unreadable file must not hide the series
-                    e.duration = None
+        if todo := [e for e in eps if e.file and e.duration is None and self.prober]:
+            with ThreadPoolExecutor(scan.READERS) as pool:  # a second or more for each file
+                list(pool.map(self._measure, todo))
         return sorted(eps, key=lambda e: (e.season, e.number))
+
+    def _measure(self, e: Episode) -> None:
+        """Fills in how long an episode is. One that can't be read must not hide the series."""
+        try:
+            if e.file and self.prober and Path(e.file).is_file():
+                e.duration = self.prober(e.file).get("duration") or None
+        except Exception:  # noqa: BLE001 - see above
+            e.duration = None
 
     def _sonarr_episodes(self, ident: str) -> list[Episode]:
         client = self.sonarr()
