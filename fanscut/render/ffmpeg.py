@@ -21,6 +21,7 @@ from .. import procs
 from ..config import FFmpegCfg
 
 STDERR_TAIL = 6
+NEW_OPTIONS = 59  # libavutil's number in FFmpeg 7.0
 
 
 def _tail(text: str) -> str:
@@ -65,6 +66,29 @@ def _card_works(binary: str, hevc: bool) -> bool:
     except FFmpegError:
         return False
     return True
+
+
+@functools.lru_cache(maxsize=8)
+def _libavutil(binary: str) -> int:
+    said = run_capture([binary, "-version"], timeout=120).decode("utf-8", "replace")
+    found = re.search(r"^libavutil\s+(\d+)", said, re.MULTILINE)
+    return int(found[1]) if found else NEW_OPTIONS
+
+
+def graph_option(cfg: FFmpegCfg) -> str:
+    """The option that reads a filter graph from a file: FFmpeg 7 got a new one, FFmpeg 9 lost
+    the old one. Goes by libavutil's number, because builds from git don't say their own."""
+    try:
+        new = _libavutil(cfg.binary) >= NEW_OPTIONS
+    except FFmpegError:
+        new = True
+    return "-/filter_complex" if new else "-filter_complex_script"
+
+
+def forget() -> None:
+    """Another FFmpeg is there now: find out again what it can do."""
+    _card_works.cache_clear()
+    _libavutil.cache_clear()
 
 
 def card_works(cfg: FFmpegCfg, hevc: bool = False) -> bool:
