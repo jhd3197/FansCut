@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/fanscut-hero.png" />
-    <img src="docs/screenshots/fanscut-hero.gif" width="100%" alt="FansCut — Filler-free copies for your Plex library. Your originals stay untouched." />
+    <img src="docs/screenshots/fanscut-hero.gif" width="100%" alt="FansCut. Filler-free copies for your Plex library. Your originals stay untouched." />
   </picture>
 </p>
 
 <h1 align="center">FansCut</h1>
 
-<p align="center"><strong>Make a filler-free copy of a show, a chronological edit, or a supercut for Plex.</strong></p>
+<p align="center"><strong>Make your own cut of a film or show, or watch one somebody shared.</strong></p>
 
 <p align="center">
   <a href="https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml"><img src="https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml/badge.svg" alt="Backend CI" /></a>
@@ -19,6 +19,7 @@
 
 <p align="center">
   <strong><a href="#quick-start">Quick start</a></strong> ·
+  <a href="#what-you-need">What you need</a> ·
   <a href="#your-first-cut">Your first cut</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#community-cuts">Community cuts</a> ·
@@ -26,9 +27,35 @@
   <a href="docs/index.md">Docs</a>
 </p>
 
-**FansCut is a self-hosted video editor for media you already own.** Pick the episodes you want, trim repeated intros and recaps, and watch the season as one file with a chapter per episode. FansCut writes a separate copy to your output folder. **Your originals stay untouched.**
+**FansCut is a free app that makes your own version of the films and shows you already have.** It runs on your computer or server and opens in the browser. Choose what stays, or add a cut somebody shared, and FansCut makes it from your own files. It comes with no films and downloads none. **Your originals stay untouched.**
 
-Want to follow one character across several movies? Pull scenes from different films into the same timeline, drag them into order, and play the joins to hear where a line gets cut short.
+## What you can make
+
+| You want | How it works |
+| --- | --- |
+| A show without filler | Pick the episodes that stay and [trim](docs/trimming.md) repeated openings, endings and recaps. For anime, FansCut can load [which episodes are filler](docs/filler-data.md). The season becomes one file with a chapter per episode. |
+| A cut somebody else made | [Add it](docs/discover.md) from the community list or from its GitHub link. It holds only times, so you need the same films or episodes. |
+| A teaser, or any idea you have | Ask your own AI agent. FansCut gives you [a prompt to copy](docs/ask-ai.md) into Claude Code or Codex. The agent finds the scenes, makes the cut and shows it to you. |
+| A chronological rewatch | [Arrange scenes](docs/timelines.md) from several episodes or movies into a new order. Save alternate versions with optional scenes. |
+| A character or theme compilation | Connect [Marcarr](https://github.com/jhd3197/Marcarr) to [find and tag scenes](docs/scene-tagging.md) across films, then build a cut from a tag. |
+| A Plex watch order | Turn a collection into a [playlist](docs/discover.md) without rendering another video. |
+| A whole series as one movie | [Join the films](docs/virtual-movies.md) with intermissions. Your player reads the original files, so nothing is rendered or copied. One button adds it to Plex. |
+| Magic night, heist night, Christmas | [Categories](docs/categories.md): FansCut's own film lists, kept as collections in Plex and Jellyfin with a poster. |
+| An edit from written notes | With an optional model configured, [turn notes into a draft](docs/ai-cuts.md) and review the proposed ranges. |
+| A cut that follows new episodes | Use the [Sonarr webhook](docs/automation.md) to queue detection and rendering when an episode arrives. |
+
+## What you need
+
+| | What it takes |
+| --- | --- |
+| Films and shows | Your own video files, such as MKV or MP4. Discs and streaming apps don't work. |
+| Computer | Windows, macOS or Linux, or a server or NAS with Docker. The downloads have Python and FFmpeg inside. |
+| Free space | As much as the file you make. A cut that jumps between many scenes needs twice that while it builds. A joined series needs almost none. |
+| Graphics card | Not needed, but an NVIDIA card makes builds several times faster. [Better picture](docs/virtual-movies.md#a-better-picture) needs a card, and some of its steps an NVIDIA RTX card on Windows. |
+| Plex, Jellyfin, Radarr, Sonarr | Not needed. FansCut connects to them if you have them. A joined series in Plex also needs [rclone](docs/virtual-movies.md#watch-it-in-plex), and WinFsp on Windows. FansCut gets them with a button. |
+| AI model | Not needed. Only [drafts from notes](docs/ai-cuts.md) and [automatic scene tags](docs/scene-tagging.md) use one. |
+
+**Using an AI agent?** Give Claude Code, Codex or any other the link to this page, or to a cut you want, and ask it to help you. [AGENTS.md](AGENTS.md) tells it how FansCut works.
 
 <a href="docs/screenshots/08-arrange.png"><img src="docs/screenshots/frames/arrange.webp" width="100%" alt="Arrange editor showing nine scenes from three films, a preview, and a warning where a cut interrupts dialogue" /></a>
 
@@ -99,19 +126,6 @@ A [cut file](docs/cut-files.md) shares your edit decisions without sharing the v
 Open **Discover** to see which sources you have and which are missing. You can also choose **Add by repo URL** to install a [community cut](docs/discover.md). Check the sync report before rendering, especially if you own a different edition.
 
 Made something good? FansCut asks if you want to [share it with the community](docs/community.md), and anyone with the same films can add it with one button.
-
-## More ways to edit
-
-| What you want to make | How to do it |
-| --- | --- |
-| A chronological rewatch | [Arrange scenes](docs/timelines.md) from several episodes or movies into a new order. Save alternate versions with optional scenes. |
-| A character or theme compilation | Connect [Marcarr](https://github.com/jhd3197/Marcarr) to [find and tag scenes](docs/scene-tagging.md) across films, then build a cut from a tag. |
-| A Plex watch order | Turn a collection into a [playlist](docs/discover.md) without rendering another video. |
-| A whole series as one movie | [Join the films](docs/virtual-movies.md) with intermissions. Your player reads the original files, so nothing is rendered or copied. One button adds it to Plex. |
-| Magic night, heist night, Christmas | [Categories](docs/categories.md): FansCut's own film lists, kept as collections in Plex and Jellyfin with a poster. |
-| A teaser, or any idea you have | Ask your own AI agent. FansCut gives you [a prompt to copy](docs/ask-ai.md) into Claude Code or Codex; the agent finds the scenes, makes the cut and shows it to you. |
-| An edit from written notes | With an optional model configured, [turn notes into a draft](docs/ai-cuts.md) and review the proposed ranges. |
-| A cut that follows new episodes | Use the [Sonarr webhook](docs/automation.md) to queue detection and rendering when an episode arrives. |
 
 ## Build from source
 

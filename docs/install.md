@@ -3,6 +3,8 @@
 FansCut runs from a ready-made download, as a Docker container or from source.
 All three serve the web UI and the API on port `6464`.
 
+Before you start, see [what you need](https://github.com/jhd3197/FansCut#what-you-need).
+
 ## Downloads
 
 The [latest release](https://github.com/jhd3197/FansCut/releases/latest) has a
