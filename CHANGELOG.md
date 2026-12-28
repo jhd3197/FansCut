@@ -12,6 +12,12 @@ find them all by searching for "teaser".
 
 Clearing a title in the full editor no longer keeps the cut from being saved.
 
+Ready-made and shared movies now join at the exact frame in other releases of the films
+too. A film's start or end could be up to five frames off there, so a bit of the wrong shot
+showed at a join; a film could even start a few seconds early for it.
+
+Where a scene ends on black, **Sync** no longer moves the cut two frames too early.
+
 ## 0.1.10
 
 The first page now gets a new FansCut going. The ready-made movies you have the films for
