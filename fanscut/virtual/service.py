@@ -190,7 +190,7 @@ class VirtualService:
         self.drawings = drawings.Drawings(core)
         self.converted = converting.Copies(core)
         self.soundtracks = soundtracks.Soundtracks(core)
-        self.sharper = Sharper(core, self)
+        self.sharper = Sharper(core)
 
     # -- saved choices ----------------------------------------------------------------
     def _row(self, vid: str) -> dict[str, Any]:

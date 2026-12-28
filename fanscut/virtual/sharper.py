@@ -36,7 +36,6 @@ from .tools import ways as ways_of
 
 if TYPE_CHECKING:
     from ..core import Core
-    from .service import VirtualService
 
 log = logging.getLogger("fanscut.virtual")
 
@@ -109,9 +108,8 @@ class Sharper(Copies):
 
     NAME = "sharper"
 
-    def __init__(self, core: Core, virtual: VirtualService):
+    def __init__(self, core: Core):
         super().__init__(core)
-        self.virtual = virtual
         self.closing = False  # FansCut stops: a job that ends now goes on at the next start
         self._looking = threading.Lock()
         self._open: sharpen.Open | None = None  # the tools, while somebody looks at pictures
@@ -192,7 +190,7 @@ class Sharper(Copies):
     def tidy(self, vid: str) -> dict[str, Any]:
         """Delete the copies of its films that nothing uses."""
         gone = size = 0
-        for path in self._unused({ident(f) for f in self.virtual._row(vid)["doc"]["films"]}):
+        for path in self._unused({ident(f) for f in self.core.virtual._row(vid)["doc"]["films"]}):
             try:
                 much = path.stat().st_size
                 path.unlink()
@@ -206,8 +204,8 @@ class Sharper(Copies):
     # -- what comes out ----------------------------------------------------------------------
     def _look(self, film: Own) -> tuple[int, Fraction]:
         """(lines of real detail in a film, how wide its pixels are)."""
-        source = self.virtual._source(film.title, film.path)
-        found = json.loads(self.virtual._known(film.path, "detail-1", lambda: json.dumps({
+        source = self.core.virtual._source(film.title, film.path)
+        found = json.loads(self.core.virtual._known(film.path, "detail-1", lambda: json.dumps({
             "seen": sharpen.detail(self.core.cfg.ffmpeg, source),
             "pixels": str(sharpen.pixels(self.core.cfg.ffmpeg, source))}).encode()))
         return sharpen.real(source.shape, found["seen"]), Fraction(found["pixels"])
@@ -222,7 +220,7 @@ class Sharper(Copies):
     def _plan(self, films: list[Own], film: Own, ways: Sequence[Way], detail: int
               ) -> tuple[Source, sharpen.Plan]:
         # they fit together, so the first one's pixels are the others' too
-        source = self.virtual._source(film.title, film.path)
+        source = self.core.virtual._source(film.title, film.path)
         return source, sharpen.plan(source, ways, detail, film.trim, self._look(films[0])[1])
 
     @staticmethod
@@ -237,7 +235,7 @@ class Sharper(Copies):
         return {**want.said(), "of": len(films),
                 "made": len(self.made(films, want, False)) if want.ways else 0,
                 "playing": self.playing(row),
-                "job": self.virtual._going(row["id"], KIND) if want.on else None}
+                "job": self.core.virtual._going(row["id"], KIND) if want.on else None}
 
     @staticmethod
     def playing(row: dict[str, Any]) -> bool:
@@ -248,7 +246,7 @@ class Sharper(Copies):
              ) -> dict[str, Any]:
         """All there is to choose, and what it comes to. `ways` and `detail`: with these, in
         place of the ones that are saved."""
-        row = self.virtual._row(vid)
+        row = self.core.virtual._row(vid)
         want, films, there = choice(row["doc"]), own(row), self.ways()
         names = want.ways if ways is None else tuple(ways)
         if ways is None and not {w.id for w in there} >= {*names}:
@@ -258,7 +256,7 @@ class Sharper(Copies):
         picked = self._picked(names, there)
         out: dict[str, Any] = {
             **self.brief(row), "title": row["title"], "series": row["doc"].get("series", ""),
-            "preparing": self.virtual.coming(vid), "why": "", "measured": 0,
+            "preparing": self.core.virtual.coming(vid), "why": "", "measured": 0,
             "details": [], "from": None, "size": 0, "ways": [w.id for w in picked],
             "steps": [{"id": s.id, "name": s.name, "about": s.about, "ways": [
                 {"id": w.id, "name": w.name, "about": w.about, "fast": w.fast,
@@ -277,7 +275,7 @@ class Sharper(Copies):
             return out
         larger = any(w.step == "sharper" for w in picked)
         try:
-            source = self.virtual._source(films[0].title, films[0].path)
+            source = self.core.virtual._source(films[0].title, films[0].path)
             out["from"] = source.shape
             sharpen.plan(source, picked, 0, films[0].trim)  # can it be done at all?
             lines, measured, asked = [0], 0, 0
@@ -358,7 +356,7 @@ class Sharper(Copies):
     def look(self, vid: str, n: int, at: float, ways: Sequence[str], detail: int, stage: int
              ) -> Path:
         """A picture of film `n`: `stage` 0 is the film's own, 1 is after the first step."""
-        films = own(self.virtual._row(vid))
+        films = own(self.core.virtual._row(vid))
         if not 0 <= n < len(films):
             raise NotFoundError("this movie has no such film")
         picked = self._picked(ways, self.ways())
@@ -417,7 +415,7 @@ class Sharper(Copies):
     def change(self, vid: str, on: bool | None = None, ways: Sequence[str] | None = None,
                detail: int = 0) -> dict[str, Any]:
         """Make and play them, or not. Copies that were made stay when it is turned off."""
-        row = self.virtual._row(vid)
+        row = self.core.virtual._row(vid)
         was = choice(row["doc"])
         now = Choice(was.on if on is None else on, was.ways if ways is None else tuple(ways),
                      detail or was.detail)
@@ -432,13 +430,13 @@ class Sharper(Copies):
                         and j["payload"].get("virtual_id") == vid:
                     self.core.worker.cancel(j["id"])
         if now.on:
-            row, films = self.virtual._row(vid), own(row)
+            row, films = self.core.virtual._row(vid), own(row)
             if len(self.made(films, now)) < len(films):
                 self._submit(row, now)
             elif now != was or not self.playing(row):
-                self.virtual.submit(vid)
+                self.core.virtual.submit(vid)
         elif self.playing(row):
-            self.virtual.submit(vid)
+            self.core.virtual.submit(vid)
         return self.view(vid)
 
     def _possible(self, vid: str, row: dict[str, Any], want: Choice) -> Choice:
@@ -459,7 +457,7 @@ class Sharper(Copies):
 
     def _save(self, vid: str, want: Choice) -> None:
         with self.core.db.transaction():
-            doc = self.virtual._row(vid)["doc"]
+            doc = self.core.virtual._row(vid)["doc"]
             self.core.db.execute("UPDATE virtuals SET doc = ? WHERE id = ?",
                                  (dumps({**doc, "sharper": want.said()}), vid))
 
@@ -471,11 +469,11 @@ class Sharper(Copies):
     def carry_on(self, vid: str) -> None:
         """After its films were prepared: one of them may be new. Not after a job that failed
         or was stopped: that is for the user to start again."""
-        row = self.virtual._row(vid)
+        row = self.core.virtual._row(vid)
         want, films = choice(row["doc"]), own(row)
         if not want.on or len(self.made(films, want)) == len(films) or not self.ways():
             return
-        job = self.virtual._job(vid, KIND)
+        job = self.core.virtual._job(vid, KIND)
         if job is None or job["status"] == "done":
             self._submit(row, want)
 
@@ -483,9 +481,9 @@ class Sharper(Copies):
         """At FansCut's start: go on with what it was making when it stopped. A job without a
         phase never began: it was cancelled while it waited."""
         for r in self.core.db.query("SELECT id FROM virtuals"):
-            row = self.virtual._row(r["id"])
+            row = self.core.virtual._row(r["id"])
             want, films = choice(row["doc"]), own(row)
-            job = self.virtual._job(r["id"], KIND) if want.on else None
+            job = self.core.virtual._job(r["id"], KIND) if want.on else None
             if job and job["status"] == "cancelled" and job.get("phase") \
                     and len(self.made(films, want, False)) < len(films):
                 self._submit(row, want)
@@ -494,7 +492,7 @@ class Sharper(Copies):
         """Make the copies that are missing, then have the movie prepared with them."""
         vid = payload["virtual_id"]
         mine = Choice(True, tuple(payload.get("ways") or ()), payload.get("detail", 0))
-        with self.virtual._cleaned(vid):
+        with self.core.virtual._cleaned(vid):
             try:
                 return self._run(vid, mine, ctx)
             except JobCancelled:
@@ -506,8 +504,8 @@ class Sharper(Copies):
         if self.closing or self.core.db.one("SELECT id FROM virtuals WHERE id = ?",
                                             (vid,)) is None:
             return
-        want = choice(self.virtual._row(vid)["doc"])
-        next_ = self.virtual._job(vid, KIND)
+        want = choice(self.core.virtual._row(vid)["doc"])
+        next_ = self.core.virtual._job(vid, KIND)
         if want == mine and not (next_ and next_["status"] == "queued"):
             self._save(vid, replace(mine, on=False))
 
@@ -518,7 +516,7 @@ class Sharper(Copies):
         began, drawn = time.monotonic(), 0.0  # seconds of film
         while True:
             ctx.check()
-            row = self.virtual._row(vid)  # it can change while this takes hours
+            row = self.core.virtual._row(vid)  # it can change while this takes hours
             want, films = choice(row["doc"]), own(row)
             if want != mine:
                 return {"message": "It was changed meanwhile"}
@@ -554,7 +552,7 @@ class Sharper(Copies):
         if len(made) < len(films):  # they were made, and don't count: a file changed meanwhile
             raise AppError("a film's file changed while its copy was made")
         if not self.playing(row) or any(tried):
-            self.virtual.submit(vid)
+            self.core.virtual.submit(vid)
         return {"message": f"All {len(films)} have a better picture now", "made": len(tried)}
 
     def _make(self, films: list[Own], film: Own, want: Choice, tick: Callable[[float], None],

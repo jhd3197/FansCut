@@ -26,8 +26,8 @@ def get(session: requests.Session, offer: Offer, folder: Path, tick: Callable[[f
     if shutil.disk_usage(folder).free < offer.size * ROOM:
         raise AppError(f"there is not enough free space in {folder}: it needs "
                        f"{offer.size * ROOM / 1e9:.1f} GB")
-    part, new, old, there = (*(folder / f".{offer.id}.{x}" for x in ("part", "new", "old")),
-                             folder / offer.id)
+    there, part = folder / offer.id, folder / f".{offer.id}.part"
+    new, old = folder / f".{offer.id}.new", folder / f".{offer.id}.old"
     try:
         _download(session, offer, part, tick, cancel)
         shutil.rmtree(new, ignore_errors=True)

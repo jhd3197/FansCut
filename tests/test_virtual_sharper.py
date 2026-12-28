@@ -572,13 +572,15 @@ def test_another_model_makes_other_copies(ready, tmp_path):
     now = turn(ready, v, on=None, ways=["warm"])
     assert now["made"] == 0 and now["on"] and now["playing"]  # the ones before play meanwhile
     assert now["unused"]["count"] == 0  # and so they stay
-    assert ready.delete(url(v)).json()["deleted"] == 0
+    gone = ready.delete(url(v)).json()
+    assert gone["deleted"] == 0
     v = view(ready, v)
     assert (v["sharper"]["ways"], v["sharper"]["made"], v["sharper"]["playing"]) == (
         ["warm"], 3, True)
     seen = ready.get(url(v)).json()
     assert seen["unused"]["count"] == 3 and len(files(ready)) == 12
-    assert ready.delete(url(v)).json() == {"deleted": 3, "size": seen["unused"]["size"]}
+    gone = ready.delete(url(v)).json()
+    assert gone == {"deleted": 3, "size": seen["unused"]["size"]}
     assert not set(files(ready)) & set(first) and len(files(ready)) == 6
     assert view(ready, v)["state"] == "ready"
 
