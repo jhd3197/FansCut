@@ -80,6 +80,12 @@ describe('laying scenes over a sound', () => {
     expect(Object.keys(segs[2]).sort()).toEqual(['audio', 'end', 'src', 'start', 'video']);
     expect(segs[0].anchors).toBeUndefined();
   });
+
+  it('leaves an end title at the end', () => {
+    const title = { text: 'A', duration: 2, place: 'end' };
+    const { segs } = layScene([{ ...song()[0], title }], 0, 10, 5, { src: 'TWO', start: 500 });
+    expect(segs.map((s) => s.title)).toEqual([undefined, undefined, title]);
+  });
 });
 
 describe('changing a scene that lies over a sound', () => {

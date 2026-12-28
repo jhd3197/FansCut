@@ -10,9 +10,9 @@ export function lengthOf(seconds) {
   return m < 60 ? `${m} m` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} m` : ''}`;
 }
 
-// "8 films in one", "61 episodes in one", "11 scenes".
+// "8 films in one", "61 episodes in one", "11 scenes", "Teaser, 36 scenes".
 export function whatOf(c) {
-  if (c.made === 'scenes') return plural(c.count, 'scene');
+  if (c.made === 'scenes') return `${c.teaser ? 'Teaser, ' : ''}${plural(c.count, 'scene')}`;
   return `${plural(c.count, c.sources.some((s) => s.episodes) ? 'episode' : 'film')} in one`;
 }
 
@@ -25,10 +25,10 @@ export function askOf(a) {
   return [`${a.title} ${a.plays ? 'plays in Plex' : 'is built'}.`, `${who} can add it in one press. Your files stay here.`];
 }
 
-// Whether a search fits a cut: its name, who shared it, its note, or a film in it.
+// Whether a search fits a cut: its name, who shared it, its note, a film in it, or "teaser".
 export function fits(c, q) {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const all = [c.name, c.by, c.note, ...c.sources.map((s) => s.title)].join(' ').toLowerCase();
+  const all = [c.name, c.by, c.note, c.teaser ? 'teaser' : '', ...c.sources.map((s) => s.title)].join(' ').toLowerCase();
   return words.every((w) => all.includes(w));
 }
 

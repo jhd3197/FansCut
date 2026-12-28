@@ -20,7 +20,8 @@
        "j_cut": 0.4, "title": {"text": "Sixty years later", "duration": 3.0}},
       {"src": "S01E02", "start": 10.0, "end": 20.0, "l_cut": 0.3, "transition": {"type": "dissolve", "duration": 0.5}},
       {"src": "M603", "start": 100.0, "end": 200.0, "transition": {"type": "join", "style": "intermission"}},
-      {"src": "TP", "start": 1.0, "end": 9.0, "when": "tide"}
+      {"src": "TP", "start": 1.0, "end": 9.0, "when": "tide",
+       "title": {"text": "Harbor Lights", "duration": 4.0, "place": "end"}}
     ]}
   ],
   "toggles": [{"id": "tide", "label": "With the tide pool", "default": false, "needs": ["TP"]}],

@@ -37,6 +37,8 @@
 .comm-two { display: flex; flex-wrap: wrap; gap: 28px 40px; align-items: flex-start; }
 .comm-form { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .comm-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.comm-form .comm-tick { flex-direction: row; align-items: center; align-self: flex-start; gap: 10px; cursor: pointer; }
+.comm-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--sky); cursor: pointer; }
 .comm-form .inp { height: 42px; font-size: 15px; font-weight: 400; }
 .comm-form textarea.inp { height: auto; padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .comm-form .btn { height: 42px; padding: 0 18px; font-size: 14px; }
@@ -56,5 +58,5 @@
 @media (max-width: 760px) {
   .comm-head .search { flex: 1 1 100%; margin-left: 0; }
   .comm .btn, .comm-ask .btn { min-height: 44px; }
-  .comm-link .inp { height: 44px; }
+  .comm-link .inp, .comm-form .comm-tick { height: 44px; }
 }

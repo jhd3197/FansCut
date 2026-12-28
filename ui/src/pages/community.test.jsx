@@ -113,6 +113,19 @@ describe('the community page', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('says which ones are teasers', async () => {
+    const teaser = { made: 'scenes', teaser: true, count: 36, seconds: 122 };
+    answers['/api/community'] = { up: true, on: true, asks: [], cuts: [cut(teaser), { ...lacking, ...teaser }] };
+    answers['/api/community/tides'] = cut(teaser);
+    await open('/community');
+    const [ready, rest] = box.querySelectorAll('section');
+    expect(ready.textContent).toContain('Teaser, 2 m');
+    expect(rest.textContent).toContain('Teaser. You don’t have Reef');
+    await act(async () => root.unmount());
+    await open('/community/tides');
+    expect(box.textContent).toContain('Teaser, 36 scenes, 2 m, shared by Ana');
+  });
+
   it('says so when nobody shared yet, or nobody answers', async () => {
     answers['/api/community'] = { up: true, on: true, cuts: [], asks: [] };
     await open('/community');
@@ -157,6 +170,16 @@ describe('sharing one', () => {
     await press('Share with the community');
     expect(sent[0]).toEqual(['POST', '/api/community/mine/virtual/v1', { name: 'All the Tides', note: '', by: 'Ana' }]);
     expect(box.querySelector('[role=progressbar]').getAttribute('aria-valuenow')).toBe('40');
+  });
+
+  it('lets a scene cut be a teaser, ticked when it says so itself', async () => {
+    answers['/api/community/mine/timeline/t1'] = mine({ kind: 'timeline', id: 't1', teaser: true });
+    await open('/cuts/t1/share');
+    const tick = box.querySelector('input[type=checkbox]');
+    expect(tick.checked).toBe(true);
+    await act(async () => tick.click());
+    await press('Share with the community');
+    expect(sent[0][2]).toEqual({ name: 'All the Tides', note: '', by: 'Ana', teaser: false });
   });
 
   it('gives the link once it is shared, and takes it down on a second press', async () => {

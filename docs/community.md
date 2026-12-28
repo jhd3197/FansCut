@@ -11,7 +11,8 @@ it. **Not now** ends the question for that cut. You can still share it later fro
 (More, Share), from the cut's page, or under **Share it** on a virtual movie's page.
 
 The share page has a name, a few words on what makes it good, and a name for you, which can
-stay empty. Next to it is what people get. FansCut then reads a fingerprint of each place
+stay empty. A scene cut can also be a teaser, and says so in the list. The box is ticked
+already for a trailer you made from a film's page. Next to it is what people get. FansCut then reads a fingerprint of each place
 from your files, about a minute for a long show, and sends the cut. You get a link to pass
 on.
 
@@ -21,7 +22,7 @@ What is sent:
 - the times, the order, and how scenes are joined
 - short fingerprints of the picture and sound at those times, so the cut also fits another
   release
-- the name, the note, and your name if you gave one
+- the name, the note, your name if you gave one, and whether it is a teaser
 
 What isn't: the films, the cover, file and folder names, your notes on the cut and its
 scenes, links, and anything about your Plex. Links in the name or the note are refused.
@@ -69,5 +70,5 @@ more when you open a link to a cut it doesn't know yet. The service is in this r
 | `POST /api/community/{id}/add` | Make it from your files |
 | `DELETE /api/community/{id}` | Take your own one down |
 | `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |
-| `POST /api/community/mine/{kind}/{id}` | Share it, or send its changes: `{"name": "", "note": "", "by": ""}` |
+| `POST /api/community/mine/{kind}/{id}` | Share it, or send its changes: `{"name": "", "note": "", "by": "", "teaser": false}` |
 | `POST /api/community/mine/{kind}/{id}/later` | Don't ask about it again |

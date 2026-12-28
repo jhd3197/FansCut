@@ -9,7 +9,7 @@ import { TimeInput } from '../components/TimeInput.jsx';
 import { fmtDuration, fmtTime } from '../lib/time.js';
 import { heard, isCovered, keepLength, moveOverSound, segLength, setEdge, soundRun, soundRuns, takeOff } from '../lib/sound.js';
 import {
-  flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts, toNotes, toSave,
+  flatSegments, fxList, moveItem, recipeIssues, rulerTicks, segmentSync, setFx, sourceJoins, syncCounts, titleAt, toNotes, toSave,
 } from '../lib/timeline.js';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice, Progress, StatusTag } from '../components/ui.jsx';
 import { enc } from '../components/kit.jsx';
@@ -390,7 +390,7 @@ export function TimelineEdit() {
   };
   const lane = (id) => !hiddenLanes[id];
   const toggleLane = (id) => setHiddenLanes((h) => ({ ...h, [id]: !h[id] }));
-  const titled = flat.segs.filter((x) => x.seg.title);
+  const titled = flat.segs.filter((x) => x.seg.title).map((x) => ({ ...x, card: titleAt(x.seg, x.dur) }));
   const under = doc.parts.flatMap((p, pi) => soundRuns(p.segments).map((run) => {
     const [first, last] = [run.from, run.to].map((si) => flat.segs.find((x) => x.pi === pi && x.si === si));
     return { ...run, pi, at: first.at, dur: last.at + last.dur - first.at, n: first.n, to_n: last.n };
@@ -852,7 +852,7 @@ export function TimelineEdit() {
                         <button key={`t${x.pi}-${x.si}`} type="button" className="mark" onClick={() => select(x.pi, x.si)}
                           title={`Title card on segment ${x.n}: “${x.seg.title.text}” for ${x.seg.title.duration} s`}
                           style={{ all: 'unset', cursor: 'pointer', position: 'absolute', top: 7, bottom: 7, borderRadius: 3, padding: '0 5px', fontSize: 11, lineHeight: '20px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', color: '#141414',
-                            left: `${pct(x.at)}%`, width: `max(40px, ${pct(Math.min(x.seg.title.duration, x.dur))}%)`, background: '#E6D3A3' }}>
+                            left: `${pct(x.at + x.card.at)}%`, width: `max(40px, ${pct(x.card.seconds)}%)`, background: '#E6D3A3' }}>
                           T {x.seg.title.text}
                         </button>
                       ))}

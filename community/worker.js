@@ -4,7 +4,7 @@
 //   GET    /index.json       every shared cut: {schema: 1, cuts: [entry]}
 //   GET    /cuts/<id>.json   one cut file
 //   GET    /<id>             a page about it, for people. The website's, when SITE says where that is
-//   POST   /cuts             share one, or change it: {cut, made, by, note}
+//   POST   /cuts             share one, or change it: {cut, made, by, note, type}
 //   DELETE /cuts/<id>        take it down
 //
 // There are no accounts. The FansCut that shares a cut makes up a key and sends it along

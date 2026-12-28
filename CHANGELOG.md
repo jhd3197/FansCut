@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**End titles.** A scene's title can now stand on black: the picture fades out and the words
+come up large in the middle, while the music goes on. In the full editor choose **End, on
+black** under the title. The small title in the corner stays as it was, except in HDR films,
+where it was as bright as the TV can go and is now a normal white.
+
+A scene cut can be shared as a **teaser**. The community list and its page say so, and you
+find them all by searching for "teaser".
+
+Clearing a title in the full editor no longer keeps the cut from being saved.
+
 ## 0.1.10
 
 The first page now gets a new FansCut going. The ready-made movies you have the films for

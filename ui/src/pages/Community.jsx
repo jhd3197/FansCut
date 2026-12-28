@@ -88,7 +88,7 @@ function Card({ c, adding }) {
         <Link to={to(c)} state={from} className="comm-name">{c.name}</Link>
         {c.note && <p className="comm-note">{c.note}</p>}
         <div className="comm-foot">
-          <span className="comm-dim">{byline(c)}{byline(c) && c.seconds > 0 && <br />}{c.seconds > 0 && lengthOf(c.seconds)}</span>
+          <span className="comm-dim">{byline(c)}{byline(c) && c.seconds > 0 && <br />}{c.teaser && 'Teaser, '}{c.seconds > 0 && lengthOf(c.seconds)}</span>
           <Do c={c} adding={adding} />
         </div>
       </div>
@@ -136,7 +136,7 @@ export function Community() {
           <ul className="comm-rows">
             {lacking.map((c) => (
               <li key={c.id}>
-                <span><b>{c.name}</b><span className="comm-dim">{c.needs}</span></span>
+                <span><b>{c.name}</b><span className="comm-dim">{c.teaser && 'Teaser. '}{c.needs}</span></span>
                 {c.here ? <Do c={c} adding={adding} /> : <Link className="btn" to={to(c)} state={from} aria-label={`Look at ${c.name}`}>Look</Link>}
               </li>
             ))}
@@ -235,12 +235,14 @@ function Form({ v, send, busy, onCancel }) {
   const [name, setName] = useState(v.name);
   const [note, setNote] = useState(v.note);
   const [by, setBy] = useState(v.by);
-  const submit = (e) => { e.preventDefault(); send({ name, note, by }); };
+  const [teaser, setTeaser] = useState(Boolean(v.teaser));
+  const submit = (e) => { e.preventDefault(); send({ name, note, by, ...(v.kind === 'timeline' && { teaser }) }); };
   return (
     <form className="comm-form" onSubmit={submit}>
       <label>Name of the cut<input className="inp" value={name} maxLength={80} required onChange={(e) => setName(e.target.value)} /></label>
       <label>What makes it good<textarea className="inp" rows={3} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></label>
       <label>Shared by<input className="inp" value={by} maxLength={40} placeholder="Your name or a nickname" autoComplete="nickname" onChange={(e) => setBy(e.target.value)} /></label>
+      {v.kind === 'timeline' && <label className="comm-tick"><input type="checkbox" checked={teaser} onChange={(e) => setTeaser(e.target.checked)} />It’s a teaser</label>}
       <div className="row">
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>{v.shared ? 'Share the changes' : 'Share with the community'}</button>
         {onCancel}

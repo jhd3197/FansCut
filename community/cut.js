@@ -68,7 +68,7 @@ const segment = shape({ src, start: num(0, DAY), end: num(0, DAY) }, {
   transition: shape({ type: oneOf('dissolve', 'dip', 'fade', 'join') }, { duration: num(0.04, 5), style: oneOf('best', 'blend', 'cut', 'intermission') }),
   j_cut: num(0, 5),
   l_cut: num(0, 5),
-  title: shape({ text: text(80), duration: num(0.5, 10) }),
+  title: shape({ text: text(80), duration: num(0.5, 10) }, { place: oneOf('end') }),
 });
 
 const cutFile = shape({
@@ -104,11 +104,13 @@ export function checkCut(raw, made) {
 
 // -- what the list says about it ----------------------------------------------------------
 
-const about = shape({ cut: (v) => v, made: oneOf('joined', 'scenes') }, { by: text(40, { empty: true }), note: text(300, { empty: true }) });
+// `type` is only there for a teaser: a FansCut that doesn't know it still lists the cut.
+const about = shape({ cut: (v) => v, made: oneOf('joined', 'scenes') }, { by: text(40, { empty: true }), note: text(300, { empty: true }), type: oneOf('teaser') });
 
 // {cut, entry} of what was sent, or Refused.
 export function read(body) {
-  const { by = '', note = '', made, cut: raw } = about(body, 'share');
+  const { by = '', note = '', made, type, cut: raw } = about(body, 'share');
+  if (type && made === 'joined') no('share.type', 'films joined into one are not a teaser');
   const cut = checkCut(raw, made);
   const segments = segmentsOf(cut);
   const used = new Set(segments.flatMap((s) => [s.src, s.audio?.src]).filter(Boolean));
@@ -124,7 +126,7 @@ export function read(body) {
   return {
     cut,
     entry: {
-      name: cut.title, by, note, made,
+      name: cut.title, by, note, made, ...(type && { type }),
       count: segments.length,
       seconds: Math.round(segments.reduce((n, s) => n + (s.end - s.start) / (s.speed || 1) + (s.hold || 0), 0)),
       sources: [...(episodes ? [{ title: show, ...(year && { year }), ...(tvdb && { tvdb }), episodes }] : []), ...films.values()],

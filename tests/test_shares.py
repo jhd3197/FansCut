@@ -43,7 +43,8 @@ class Service:
             entry = {"id": cid, "name": cut["title"], "by": body["by"], "note": body["note"],
                      "made": body["made"], "count": sum(len(p["segments"]) for p in cut["parts"]),
                      "seconds": 8, "at": "2026-12-26", "sources": [
-                         {"tmdb": s["tmdb"], "title": s["note"]} for s in cut["sources"].values()]}
+                         {"tmdb": s["tmdb"], "title": s["note"]} for s in cut["sources"].values()],
+                     **({"type": body["type"]} if "type" in body else {})}
             self.cuts[cid], self.keys[cid] = (entry, cut), key
             return 201, {}, json.dumps({**entry, "live": self.live})
         cid = path.removeprefix("/cuts/").removesuffix(".json")
@@ -112,7 +113,7 @@ def in_plex(c, vid) -> None:
     c.core._remember_plex("virtual", vid, "100", "x", {"url": "x"})
 
 
-def scenes(c, title="Low tide") -> str:
+def scenes(c, title="Low tide", **more) -> str:
     key = c.get("/api/library/movies").json()["movies"][0]["key"]
     doc = {"schema": 2, "kind": "timeline", "title": title, "series": {"title": "Tides"},
            "sources": {"M901": {"kind": "movie", "tmdb": 901, "duration": 4.0},
@@ -121,7 +122,8 @@ def scenes(c, title="Low tide") -> str:
                {"src": "M901", "start": 1.0, "end": 2.0, "desc": "He says he'll be back",
                 "note": "So that he can be back"}]}],
            "notes": ["Everyone should be back by the end"],
-           "credits": {"author": "me@example.org"}, "poster": "https://example.org/x.jpg"}
+           "credits": {"author": "me@example.org"}, "poster": "https://example.org/x.jpg",
+           **more}
     r = c.post(f"/api/series/{key}/timelines", json=doc)
     assert r.is_success, r.text
     return r.json()["id"]
@@ -279,6 +281,30 @@ def test_one_that_waits_for_a_look(people, service):
     service.live = True
     later_on(ana)
     assert ana.get(f"/api/community/mine/virtual/{vid}").json()["shared"]["live"]
+
+
+@needs_ffmpeg
+def test_a_teaser_says_so(people, service):
+    ana, ben = people("ana"), people("ben")
+    tid = scenes(ana, category="Trailer")
+    at = f"/api/community/mine/timeline/{tid}"
+    assert ana.get(at).json()["teaser"] is True  # its category says it, so the box is ticked
+    assert share(ana, "timeline", tid)["teaser"] is True
+    assert ben.get("/api/community").json()["cuts"][0]["teaser"] is True
+    r = ben.post("/api/community/tides/add")
+    assert r.status_code == 201, r.text
+    assert ben.get(f"/api/timelines/{r.json()['id']}").json()["doc"]["category"] == "Teaser"
+
+    assert share(ana, "timeline", tid, teaser=False)["teaser"] is False
+    assert "type" not in service.cuts["tides"][0]  # a service from before teasers takes it too
+    assert share(ana, "timeline", tid)["teaser"] is False  # and it stays that way
+
+
+@needs_ffmpeg
+def test_a_joined_movie_is_no_teaser(people, service):
+    ana = people("ana")
+    share(ana, "virtual", join(ana), teaser=True)
+    assert "type" not in service.cuts["tides"][0]
 
 
 # -- when to ask --------------------------------------------------------------------------
@@ -463,8 +489,9 @@ def test_with_the_real_service(people):
             now = share(ana, "virtual", join(ana), note="Both, straight through")
             assert now["shared"], now["job"]
             assert now["shared"]["url"] == f"{url}/tides"
-            share(ana, "timeline", scenes(ana), name="Tide scenes")
+            share(ana, "timeline", scenes(ana), name="Tide scenes", teaser=True)
             cuts = ben.get("/api/community").json()["cuts"]
+            assert {c["id"]: c["teaser"] for c in cuts} == {"tides": False, "tide-scenes": True}
             assert {c["id"]: c["status"] for c in cuts} == {"tides": "ready",
                                                            "tide-scenes": "ready"}
             for cid in ("tides", "tide-scenes"):
