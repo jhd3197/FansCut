@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { resetStore } from '../lib/store.js';
+import { onRise } from '../lib/crowd.js';
+import { joinable } from './JoinShelf.jsx';
+import { Make } from './Make.jsx';
+import { joinedName } from './PickFilms.jsx';
+import { allSettings } from './settings/model.js';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const film = (src, title, have = true) => ({ src, title, edition: 'Extended', have, optional: false, unsure: false, art: '', length: 6000, kept: 3000, bands: [[0, 500, 0]] });
+const look = { title: 'Tide Pool, shorter', tagline: 'Two films as one', by: 'me', parts: 1, runtime: 6000, installed: null, repo: 'https://github.com/me/tide', updated: '2026-12-28T10:00:00', seconds: { copy: 60, card: 0, cpu: 1200 },
+  films: [film('A', 'Tide Pool'), film('B', 'Tide Pool Two')] };
+let box; let root; let answers; let posted; let risen; let off;
+
+beforeEach(() => {
+  resetStore();
+  posted = []; risen = []; off = onRise((m) => risen.push(m));
+  answers = { '/api/cuts/look': [200, look], '/api/jobs': [200, { jobs: [] }], '/api/settings': [200, { library: { plex: { url: '' } } }], '/api/catalogue': [200, { cuts: [] }] };
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+    const path = String(url).split('?')[0];
+    if (init?.method === 'POST') posted.push([path, JSON.parse(init.body || '{}')]);
+    const [status, body] = answers[path] || [200, {}];
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  }));
+  box = document.createElement('div');
+  document.body.append(box);
+});
+afterEach(async () => { await act(async () => root?.unmount()); box.remove(); off(); vi.unstubAllGlobals(); });
+
+const settle = () => act(async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setTimeout(r, 0); }); });
+async function open() {
+  root = createRoot(box);
+  await act(async () => root.render(<MemoryRouter><Make url="https://github.com/me/tide" /></MemoryRouter>));
+  await settle();
+}
+const button = (name) => [...box.querySelectorAll('button')].find((b) => b.textContent === name);
+
+it('makes the movie with one press, and the crowd comes up', async () => {
+  answers['/api/cuts/make'] = [202, { id: 't1', title: look.title, jobs: [] }];
+  answers['/api/cuts/t1/films'] = [200, { ...look, installed: 't1' }];
+  await open();
+  expect(box.querySelector('h1').textContent).toBe('Tide Pool, shorter');
+  await act(async () => button('Make this movie').click());
+  await settle();
+  expect(posted).toEqual([['/api/cuts/make', { url: 'https://github.com/me/tide', to_plex: false }]]);
+  expect(risen).toEqual([{ mood: 'sit' }]);
+});
+
+it('stops the build first, and says it is stopping', async () => {
+  const job = (kind, status) => ({ id: kind, kind, status, title: 'Render Tide', progress: 0, payload: { timeline_id: 't1' }, updated_at: '2026-12-28T11:00:00' });
+  answers['/api/cuts/look'] = [200, { ...look, installed: 't1' }];
+  answers['/api/cuts/t1/films'] = [200, { ...look, installed: 't1' }];
+  answers['/api/jobs'] = [200, { jobs: [job('timeline_render', 'queued'), job('timeline_sync', 'running')] }];
+  await open();
+  expect(box.textContent).toContain('Lining up your films.');
+  await act(async () => button('Stop').click());
+  await settle();
+  expect(posted.map(([path]) => path)).toEqual(['/api/jobs/timeline_render/cancel', '/api/jobs/timeline_sync/cancel']);
+  expect(box.textContent).toContain('Stopping');
+  expect(button('Stop')).toBeUndefined();
+});
+
+it('says which film is missing and offers no build', async () => {
+  answers['/api/cuts/look'] = [200, { ...look, films: [look.films[0], film('B', 'Tide Pool Two', false)] }];
+  await open();
+  expect(box.textContent).toContain('One film to go.');
+  expect(box.textContent).toContain('needs Tide Pool Two, the Extended one');
+  expect(button('Make this movie')).toBeUndefined();
+});
+
+it('says so when GitHub is not answering, and when there is no cut', async () => {
+  answers['/api/cuts/look'] = [502, { detail: 'GitHub is not answering', code: 'client_error' }];
+  await open();
+  expect(box.textContent).toContain('GitHub isn’t answering.');
+  await act(async () => root.unmount());
+  resetStore();
+  answers['/api/cuts/look'] = [404, { detail: 'not there', code: 'not_found' }];
+  await open();
+  expect(box.textContent).toContain('There’s no cut at that address.');
+});
+
+it('names a joined movie after what the films share', () => {
+  expect(joinedName(['Tide Pool', 'Tide Pool Two', 'Tide Pool: Three'])).toBe('Tide Pool');
+  expect(joinedName(['Back to the Bay', 'Back to the Bay Part II'])).toBe('Back to the Bay');
+  expect(joinedName(['The Tide', 'The Bay'])).toBe('The Tide');
+  expect(joinedName(['Harbor', 'Lights'])).toBe('Harbor');
+});
+
+it('offers only what joins with one press', () => {
+  const ready = { id: 'r1', title: 'Tides', art: [], have: 3, count: 4, duration: 600, of: ['One', 'Two'], missing: ['Four'], joined: null, checked: true };
+  const out = joinable([ready, { ...ready, id: 'r2', copies: { films: ['One'], size: 9 } }, { ...ready, id: 'r3', joined: { id: 'v' } }], []);
+  expect(out.map((x) => x.id)).toEqual(['r:r1']);
+  expect(out[0].note).toContain('left out: Four');
+});
+
+it('tells the short settings page from all of them', () => {
+  const at = (search, hash = '') => allSettings({ search, hash });
+  expect([at(''), at('?part=ai'), at('?section=ai'), at('?tab=ai'), at('', '#ai')]).toEqual([false, false, true, true, true]);
+});

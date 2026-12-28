@@ -8,7 +8,8 @@ import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { fmtTime, parseTime } from '../lib/time.js';
 import { COARSE, LOOK, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, driveUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, isOpen, moved, placeOf, seasonName, sharedNotes, sharperLine, sharperStep, startTimes } from '../lib/virtual.js';
 import { Info } from '../components/Info.jsx';
-import { ArtPoster, Crumbs, Poster, Section, Seg, enc, hm } from '../components/kit.jsx';
+import { ArtPoster, Poster, Section, Seg, enc, hm } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { PictureButton } from '../components/PictureButton.jsx';
 import { downloadJson, recipeFileName } from '../components/Recipe.jsx';
 import { ConfirmButton, ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
@@ -21,7 +22,7 @@ import { Copy } from '../components/Copy.jsx';
 import { InPlex, PlexButton, usePlex } from './VirtualPlex.jsx';
 import './Virtual.css';
 
-export const HOME = ['Virtual movies', '/virtual'];
+export const HOME = ['My cuts', '/my-cuts'];
 export const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const put = (id, body) => api(`/virtual/${enc(id)}`, { method: 'PUT', body });
 export const picks = (films) => films.map(choiceOf);
@@ -35,7 +36,6 @@ function Status({ v, onRetry, busy, save, fix }) {
       <div className="virt-status" role="status">
         <Progress value={v.job?.progress} />
         <span className="muted">{v.job?.message || 'Waiting to start'}</span>
-        {v.served && <span className="tiny muted">The last version still plays meanwhile.</span>}
       </div>
     );
   }
@@ -43,7 +43,7 @@ function Status({ v, onRetry, busy, save, fix }) {
     return (
       <div className="virt-status">
         <span className="state state-ready">Ready to play</span>
-        <span className="mono muted">{hm(v.duration / 60)} · players see {fmtBytes(v.size)} · takes {fmtBytes(v.extra)} on disk</span>
+        <span className="muted">Takes {fmtBytes(v.extra)} on your disk</span>
       </div>
     );
   }
@@ -57,7 +57,6 @@ function Status({ v, onRetry, busy, save, fix }) {
       <div className="virt-status">
         <span className="state state-look">{odd ? `${plural(odd, nounOf(v))} can’t be joined as ${odd === 1 ? 'it is' : 'they are'}` : `These ${nounOf(v)}s can’t be joined like this`}</span>
         {v.problems.filter((p) => p.film == null).map((p) => <span key={p.text}>{p.text}</span>)}
-        {v.served && <span className="tiny muted">The last version that worked still plays.</span>}
         {ids.length > 0 && !['queued', 'running'].includes(v.copying?.status) && (
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => fix(ids)}>
             {ids.length === 1 ? 'Make a copy that fits' : `Make copies that fit of ${ids.length}`}, up to {fmtBytes(room)}
@@ -94,7 +93,6 @@ function Copying({ v, onFix, busy }) {
     <div className="virt-status" role="status">
       <Progress value={v.copying.progress} />
       <span className="muted">{v.copying.message || 'Waiting to make the copies'}</span>
-      <span className="tiny muted">The {nounOf(v)}s’ own files stay as they are.</span>
     </div>
   );
 }
@@ -296,14 +294,13 @@ function Between({ v, save, drawing }) {
   const name = plain ? 'Plain card' : styles.data?.styles.find((s) => s.id === v.style)?.name;
   return (
     <div className="virt-opt virt-between">
-      <span className="lab" id="v-int">Intermission between {nounOf(v)}s</span>
+      <span className="lab" id="v-int">Intermission</span>
       <span className="row">
         <button type="button" role="switch" className="toggle" aria-labelledby="v-int" aria-checked={v.intermission}
           onClick={() => save({ intermission: !v.intermission })} />
         {v.intermission && plain && <Seconds key={v.intermission_seconds} id="v-int-s" min={3} max={120} value={v.intermission_seconds} onSave={(n) => save({ intermission_seconds: n })} />}
       </span>
-      {!v.intermission && <span className="tiny muted">{v.series ? 'Each episode leads into the next: a blend or a cut once you use its points.' : `The next ${nounOf(v)} starts right away.`}</span>}
-      <Link className="tiny" to={`/virtual/${enc(v.id)}/joins`}>See each join</Link>
+      <Link to={`/virtual/${enc(v.id)}/joins`}>See each join</Link>
       {v.intermission && (
         <Link className="scene scene-now" to={`/virtual/${enc(v.id)}/intermission`}>
           {plain ? <span className="scene-plain" aria-hidden="true"><b>Intermission</b><span>Next: {v.films[1]?.title}</span></span>
@@ -312,7 +309,7 @@ function Between({ v, save, drawing }) {
         </Link>
       )}
       {v.intermission && drawing?.done != null && (
-        <span role="status" className="scene-drawing"><Progress value={drawing.done} /><span className="tiny muted">Drawing them, one for each {nounOf(v)}. Keep this page open.</span></span>
+        <span role="status" className="scene-drawing"><Progress value={drawing.done} /><span className="tiny muted">Drawing them. Keep this page open.</span></span>
       )}
       {v.intermission && drawing?.error && <span className="tiny c-warn">{drawing.error}</span>}
     </div>
@@ -331,12 +328,10 @@ function Options({ v, save, drawing }) {
         <label className="lab" htmlFor="v-title">Name</label>
         <input id="v-title" className="inp" style={{ maxWidth: 'none' }} maxLength={200} value={title}
           onChange={(e) => setTitle(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} />
-        <span className="tiny muted">Players show this as the file’s name.</span>
       </div>
       <div className="virt-opt">
-        <label className="lab" htmlFor="v-credits">Credits before the next {nounOf(v)}</label>
+        <label className="lab" htmlFor="v-credits">How long the credits show</label>
         <Seconds key={v.credits_seconds} id="v-credits" min={0} max={600} value={v.credits_seconds} onSave={(n) => save({ credits_seconds: n })} />
-        <span className="tiny muted">{v.series ? 'Counted from where each episode ends.' : 'Counted from where you say the credits start.'}</span>
       </div>
       <Between v={v} save={save} drawing={drawing} />
     </div>
@@ -357,12 +352,12 @@ function Watch({ v, plex }) {
         <InPlex v={v} plex={plex} origin={origin} auth={auth} />
       </div>
       <div>
-        <h3>In Jellyfin or VLC</h3>
-        <p className="muted" style={{ margin: '6px 0 0' }}>VLC opens this address as a network stream. For Jellyfin, save it as the only line of a .strm file in a library folder.</p>
+        <h3>In VLC or Jellyfin</h3>
+        <p className="muted" style={{ margin: '6px 0 0' }}>Open this in VLC. For Jellyfin, put it in a .strm file.</p>
         <Copy label="the address" text={fileUrl(origin, v.file)} />
-        {auth && <p className="tiny muted">The address needs your key, which these players can’t send. Use the drive for Plex instead.</p>}
+        {auth && <p className="tiny muted">It needs your key, which these players can’t send.</p>}
       </div>
-      <p className="tiny muted" style={{ margin: 0 }}>It plays while FansCut is running. All your virtual movies are in one folder: <a href={driveUrl(origin)} target="_blank" rel="noreferrer">open it</a>.</p>
+      <p className="tiny muted" style={{ margin: 0 }}>It plays while FansCut is running. <a href={driveUrl(origin)} target="_blank" rel="noreferrer">All your joined movies</a></p>
     </div>
   );
 }
@@ -378,16 +373,11 @@ function Share({ v, act, busy }) {
     try { downloadJson(recipeFileName(v.title), await api(`/virtual/${enc(v.id)}/cut`)); } finally { setMaking(false); }
   }, 'Saved the cut file');
   return (
-    <>
-      <span className="muted">
-        Someone else can make the same movie from their own {nounOf(v)}s, whatever release they have. No video is sent.
-      </span>
       <div className="row wrap">
-        {community?.up && <Link className="btn btn-sm" to={sharePath('virtual', v.id)}>{shared ? 'Shared with the community' : 'Share with the community'}</Link>}
-        <button type="button" className="btn btn-sm" disabled={busy || making} onClick={save}>{making ? 'Reading each cut' : 'Save as a cut file'}</button>
-        {making && <span className="muted" role="status">About a minute for a long show, the first time.</span>}
+        {community?.up && <Link className="btn" to={sharePath('virtual', v.id)}>{shared ? 'Shared' : 'Share it'}</Link>}
+        <button type="button" className="btn" disabled={busy || making} onClick={save}>{making ? 'Reading each cut' : 'Save as a cut file'}</button>
+        {making && <span className="muted" role="status">About a minute for a long show</span>}
       </div>
-    </>
   );
 }
 
@@ -410,32 +400,28 @@ export function VirtualPage() {
   const drawing = useScenes(v, q.reload);
   const plex = usePlex(id, v);
   usePageTitle(v?.title);
-  if (!v) return <div className="page">{q.error ? <><Crumbs items={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
+  if (!v) return <div className="page">{q.error ? <><Top crumbs={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
 
   const save = (body) => act(async () => { await put(id, body); await q.reload(); });
   const retry = () => act(async () => { await api(`/virtual/${enc(id)}/prepare`, { method: 'POST' }); await q.reload(); });
-  const remove = () => act(async () => { await api(`/virtual/${enc(id)}`, { method: 'DELETE' }); nav('/virtual'); }, `Deleted ${v.title}`);
+  const remove = () => act(async () => { await api(`/virtual/${enc(id)}`, { method: 'DELETE' }); nav('/'); }, `Deleted ${v.title}`);
   const fix = (films) => act(async () => { await api(`/virtual/${enc(id)}/copies`, { method: 'POST', body: { films } }); await q.reload(); });
   const look = () => act(async () => { await api(`/virtual/${enc(id)}/points`, { method: 'POST' }); await q.reload(); });
   const todo = v.series ? -1 : v.films.findIndex((f, i) => f.credits == null && f.on_disk && i < v.films.length - 1);
   const sharpen = (on) => act(async () => { await api(`/virtual/${enc(id)}/sharper`, { method: 'PUT', body: { on } }); await q.reload(); });
   const sharp = v.sharper.playing;
-  const converted = sharp ? 0 : v.films.filter((f) => f.converted).length;
   const open = v.series ? v.films.filter(isOpen).length : 0;
   return (
     <div className="page virt">
-      <Crumbs items={[crumb.root, [v.title]]} />
-      <header className="virt-head">
-        <a className="pst virt-cover" href="#v-cover" aria-label="Change the cover"><img src={coverUrl(v)} alt="" /></a>
-        <div>
-          <h1>{v.title}</h1>
-          <span className="muted">{plural(v.films.length, nounOf(v))} played as one movie, {sharp ? 'from better copies.' : 'straight from their own files.'} {converted > 0 && `${converted} of them from a converted copy.`}{!sharp && !converted && v.state === 'ready' && 'Nothing is copied.'}</span>
-        </div>
-        <PlexButton v={v} plex={plex} />
-        {todo >= 0 && v.state !== 'blocked' && <Link className={plex.state?.ready ? 'btn' : 'btn btn-primary'} to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
-        {v.series && <Link className="btn" to={`/virtual/${enc(id)}/joins`}>Joins</Link>}
-        {v.series && <Link className={`btn${open && !plex.state?.ready ? ' btn-primary' : ''}`} to={`/virtual/${enc(id)}/points`}>{open ? 'Leave out openings and credits' : 'Starts and ends'}</Link>}
-      </header>
+      <Top crumbs={[crumb.root]} />
+      <Hero title={v.title} meta={[plural(v.films.length, nounOf(v)), v.duration && hm(v.duration / 60), sharp && 'better picture'].filter(Boolean).join(' · ')}
+        art={<a className="pst virt-cover" href="#v-cover" aria-label="Change the cover"><img src={coverUrl(v)} alt="" /></a>}
+        buttons={<>
+          <PlexButton v={v} plex={plex} />
+          {todo >= 0 && v.state !== 'blocked' && <Link className={plex.state?.ready ? 'btn' : 'btn btn-primary'} to={`/virtual/${enc(id)}/credits/${todo + 1}`}>Pick where credits start</Link>}
+          {v.series && <Link className="btn" to={`/virtual/${enc(id)}/joins`}>Joins</Link>}
+          {v.series && <Link className={`btn${open && !plex.state?.ready ? ' btn-primary' : ''}`} to={`/virtual/${enc(id)}/points`}>{open ? 'Leave out openings and credits' : 'Starts and ends'}</Link>}
+        </>} />
       <Notice msg={msg || plex.msg} onClose={() => { clear(); plex.clear(); }} />
       <ErrorBox error={q.error} onRetry={q.reload} />
       <ShareAsk only={{ kind: 'virtual', id }} now={plex.step} />
@@ -457,21 +443,19 @@ export function VirtualPage() {
           <div className="row wrap">
             <SharperSwitch v={v} turn={sharpen} busy={busy} />
             <Link className="btn" to={`/virtual/${enc(id)}/picture`}>{{ none: 'Make it look better', playing: 'Compare', made: 'Compare' }[sharperStep(v.sharper)] || 'Better picture'}</Link>
-            <Info about="a better picture">Your graphics card cleans up the {nounOf(v)}s, draws them sharper or gives them HDR colours. You see an example first.</Info>
           </div>
         </Section>
       )}
       <Section id="v-cover" title="Cover">
-        <span className="muted">Made from the {v.series ? 'show’s own poster' : 'films’ own posters'}. Plex shows a new one after Update in Plex, Jellyfin once it scans the library again.</span>
         <div className="row wrap">
-          <Link className="btn btn-sm" to={`/virtual/${enc(id)}/cover`}>Design a poster</Link>
+          <Link className="btn" to={`/virtual/${enc(id)}/cover`}>Design a poster</Link>
           <PictureButton disabled={busy} onPick={(file) => act(async () => { await api(`/virtual/${enc(id)}/cover`, { method: 'PUT', body: file }); await q.reload(); })} />
         </div>
         <Cover v={v} save={save} busy={busy} />
       </Section>
-      {v.served && <Section id="v-watch" title="Watch it"><Watch v={v} plex={plex} /></Section>}
-      {v.served && <Section id="v-share" title="Share it"><Share v={v} act={act} busy={busy} /></Section>}
-      <div><ConfirmButton className="btn btn-danger" confirmText={v.sharper.made ? `Delete it with its ${copies(v.sharper.made, 'better ')}? The ${nounOf(v)}s stay` : `Delete it? The ${nounOf(v)}s stay`} disabled={busy} onConfirm={remove}>Delete this virtual movie</ConfirmButton></div>
+      {v.served && <Section id="v-watch" title="Watch"><Watch v={v} plex={plex} /></Section>}
+      {v.served && <Section id="v-share" title="Share"><Share v={v} act={act} busy={busy} /></Section>}
+      <div><ConfirmButton className="btn btn-danger" confirmText={v.sharper.made ? `Delete it with its ${copies(v.sharper.made, 'better ')}? The ${nounOf(v)}s stay` : `Delete it? The ${nounOf(v)}s stay`} disabled={busy} onConfirm={remove}>Delete this movie</ConfirmButton></div>
     </div>
   );
 }
@@ -500,32 +484,28 @@ function Frame({ still, t, on, onPick }) {
   );
 }
 
-const ROUGH = 'A player can only begin and stop at certain pictures, so it can be a few seconds more.';
 // What a picker is for: the field it saves, which frames it offers, and its words.
 const CREDITS = {
   field: 'credits', step: COARSE, look: LOOK, before: COARSE, fine: 2, times: coarseTimes,
-  title: 'Where do the credits start?', label: 'Credits start', example: '2:31:43', whole: 'Play it in full',
-  far: 'Click the first frame with credits', farther: 'Look 15 minutes earlier', reach: 'up to the end of the film',
-  near: 'The half minute before it, every 2 seconds. Click the first frame where the credits show.',
-  empty: 'Until you pick a frame, the film plays its full credits.',
-  says: (t, v, film) => `The film stops at ${fmtTime(Math.min(t + v.credits_seconds, film.duration))}. Scenes after that, like one after the credits, are not shown.`,
+  title: 'Click where the credits start', label: 'Credits start', example: '2:31:43', whole: 'Play it in full',
+  farther: 'Look 15 minutes earlier',
+  empty: '',
+  says: (t, v, film) => `The film stops at ${fmtTime(Math.min(t + v.credits_seconds, film.duration))}.`,
 };
 const EPISODE = { step: 10, look: 240, before: 10, fine: 1 };
 const END = {
   ...CREDITS, ...EPISODE,
-  title: 'Where does this episode end?', label: 'It ends at', example: '21:28',
-  far: 'Click the first frame after the story', farther: 'Look 4 minutes earlier', reach: 'up to the end of the episode',
-  near: 'The 10 seconds before it. Click the first frame that should not play.',
-  empty: 'Until you pick a frame, it plays its full credits.',
-  says: (t, v, film) => `The next episode follows at ${fmtTime(Math.min(t + v.credits_seconds, film.duration))}. ${ROUGH}`,
+  title: 'Click where this episode ends', label: 'It ends at', example: '21:28',
+  farther: 'Look 4 minutes earlier',
+  empty: '',
+  says: (t, v, film) => `The next episode follows at ${fmtTime(Math.min(t + v.credits_seconds, film.duration))}.`,
 };
 const START = {
   ...END, field: 'start', times: startTimes,
-  title: 'Where does this episode start?', label: 'It starts at', example: '1:24', whole: 'Play it from its beginning',
-  far: 'Click the first frame of the story', farther: 'Look 4 minutes further', reach: 'from its beginning',
-  near: 'The 10 seconds before it. Click the first frame that should play.',
-  empty: 'Until you pick a frame, it plays from its beginning.',
-  says: (t) => `It starts at ${fmtTime(t)}, without what comes before. ${ROUGH}`,
+  title: 'Click where this episode starts', label: 'It starts at', example: '1:24', whole: 'Play it from its beginning',
+  farther: 'Look 4 minutes further',
+  empty: '',
+  says: (t) => `It starts at ${fmtTime(t)}.`,
 };
 
 function Picker({ v, film, n, side }) {
@@ -561,9 +541,8 @@ function Picker({ v, film, n, side }) {
   return (
     <>
       <Notice msg={msg} onClose={clear} />
-      <Section id="p-far" title={side.far}
+      <Section id="p-far" title={film.episode ? side.title : side.title.replace('episode', 'film')}
         end={back < film.duration ? <button type="button" className="btn btn-sm" onClick={() => setBack((b) => b + side.look)}>{side.farther}</button> : null}>
-        <span className="muted">One frame every {side.step} seconds, {side.reach}.</span>
         <div className="pick-frames">
           {coarse.map((t) => <Frame key={t} still={still} t={t} on={t === nearest} onPick={() => look(t)} />)}
         </div>
@@ -571,7 +550,6 @@ function Picker({ v, film, n, side }) {
       {near != null && (
         <div ref={close} style={{ scrollMarginTop: 80 }}>
           <Section id="p-near" title="Now the exact one">
-            <span className="muted">{side.near}</span>
             <div className="pick-frames">
               {fineTimes(near, film.duration, side.before, side.fine).map((t) => <Frame key={t} still={still} t={t} on={t === at} onPick={() => pick(t)} />)}
             </div>
@@ -614,20 +592,14 @@ function PickPage({ end = false }) {
   if (why) {
     return (
       <div className="page virt">
-        <Crumbs items={[...crumbs, [film?.title || 'Not found']]} />
+        <Top crumbs={[...crumbs, [film?.title || 'Not found']]} />
         <p className="muted">{why} <Link to={`/virtual/${enc(id)}`}>Back to {v.title}</Link></p>
       </div>
     );
   }
   return (
     <div className="page virt">
-      <Crumbs items={[...crumbs, [film.title]]} />
-      <header className="virt-head">
-        <div>
-          <h1>{film.episode ? side.title : side.title.replace('episode', 'film')}</h1>
-          <span className="muted">{film.title} · {nounOf(v)} {i + 1} of {v.films.length}</span>
-        </div>
-      </header>
+      <Top crumbs={[...crumbs, [film.title]]} />
       <Picker key={`${film.id} ${side.field}`} v={v} film={film} n={i} side={side} />
     </div>
   );

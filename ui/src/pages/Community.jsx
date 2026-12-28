@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../lib/api.js';
+import { rise } from '../lib/crowd.js';
 import { askOf, communityPath, enough, fits, fromRepo, lengthOf, placeOf, sharePath, sizeOf, whatOf } from '../lib/community.js';
 import { useAct, useCrumbRoot, useFrom, usePageTitle, usePoll } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { toast } from '../lib/toast.js';
 import { cutTo, leftOut } from '../lib/virtual.js';
-import { ArtPoster, Crumbs, Poster, Search, enc } from '../components/kit.jsx';
+import { ArtPoster, Poster, Search, enc } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { ConfirmButton, ErrorBox, Loading, Notice, Progress } from '../components/ui.jsx';
 import './Community.css';
 
@@ -63,6 +65,7 @@ function useAdd() {
     const r = await api(`/community/${enc(c.id)}/add`, { method: 'POST' });
     if (r.missing.length) toast(leftOut(r.missing), { ok: false, ms: 15000 });
     if (plex && r.kind === 'virtual') await api(`/virtual/${enc(r.id)}/plex`, { method: 'POST', body: {} });
+    rise({ mood: 'sit' });
     nav(cutTo(r), { state: { from: { label: 'Community', to: '/community' } } });
   });
   return { add, busy, label: (c) => (plex && c.made === 'joined' ? 'Add to Plex' : 'Add') };
@@ -96,6 +99,12 @@ function Card({ c, adding }) {
   );
 }
 
+// "github.com/name/cut" as [name, cut]; null for anything else.
+export const repoOf = (text) => text.trim().match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i)?.slice(1) || null;
+
+// What a cut lacks, unless its own name says that already.
+const lacks = (c) => (c.sources.length === 1 && c.sources[0].title === c.name ? '' : c.needs);
+
 export function Community() {
   usePageTitle('Community');
   const q = useApi('/community');
@@ -103,6 +112,9 @@ export function Community() {
   const [find, setFind] = useState('');
   const adding = useAdd();
   const from = useFrom();
+  const nav = useNavigate();
+  const repo = repoOf(find); // a cut somebody sent: it need not be listed
+  const there = repo && `/discover/${enc(`repo:${repo.join('/')}`)}`;
   if (!q.data) return <div className="page comm">{q.error ? <ErrorBox error={q.error} onRetry={q.reload} /> : <Loading />}</div>;
   const all = [...q.data.cuts, ...(repos.data?.cuts || []).map(fromRepo)];
   const shown = all.filter((c) => fits(c, find));
@@ -110,10 +122,12 @@ export function Community() {
   const lacking = shown.filter((c) => c.status !== 'ready');
   return (
     <div className="page comm">
-      <header className="comm-head">
-        <h1>Community</h1>
-        {all.length > 0 && <Search value={find} onChange={setFind} label="Search shared cuts" />}
-      </header>
+      <Top name="Community">
+        <form className="comm-find" onSubmit={(e) => { e.preventDefault(); if (there) nav(there, { state: from }); }}>
+          <Search value={find} onChange={setFind} label="Search, or paste a GitHub address" placeholder="Search, or paste a GitHub address" />
+        </form>
+        {there && <Link className="btn btn-primary" to={there} state={from}>Open {repo[1]}</Link>}
+      </Top>
       {!q.data.up && (
         <p className="comm-note" role="status">
           {q.data.on ? 'The community can’t be reached right now.' : <>Sharing is turned off. <Link to="/settings?section=general">Settings</Link></>}
@@ -121,22 +135,22 @@ export function Community() {
         </p>
       )}
       {q.data.up && !all.length && (
-        <p className="comm-note">Nobody has shared a cut yet. Yours could be the first: pick one in <Link to="/my-cuts">My cuts</Link>.</p>
+        <p className="comm-note">Nobody has shared a cut yet.</p>
       )}
-      {find && !shown.length && all.length > 0 && <p className="comm-note">Nobody has shared a cut like “{find}” yet.</p>}
+      {find && !repo && !shown.length && all.length > 0 && <p className="comm-note">Nobody has shared a cut like “{find}” yet.</p>}
       {ready.length > 0 && (
         <section aria-labelledby="comm-ready">
-          <h2 id="comm-ready">You have everything for these</h2>
+          <h2 id="comm-ready">Ready to add</h2>
           <ul className="comm-cards">{ready.map((c) => <Card key={c.id} c={c} adding={adding} />)}</ul>
         </section>
       )}
       {lacking.length > 0 && (
         <section aria-labelledby="comm-lack">
-          <h2 id="comm-lack">Needs something first</h2>
+          <h2 id="comm-lack">Films missing</h2>
           <ul className="comm-rows">
             {lacking.map((c) => (
               <li key={c.id}>
-                <span><b>{c.name}</b><span className="comm-dim">{c.teaser && 'Teaser. '}{c.needs}</span></span>
+                <span><b>{c.name}</b><span className="comm-dim">{[c.teaser && 'Teaser', lacks(c)].filter(Boolean).join('. ')}</span></span>
                 {c.here ? <Do c={c} adding={adding} /> : <Link className="btn" to={to(c)} state={from} aria-label={`Look at ${c.name}`}>Look</Link>}
               </li>
             ))}
@@ -181,7 +195,7 @@ export function CommunityCut() {
       <div className="page comm">
         {!q.error ? <Loading /> : (
           <>
-            <Crumbs items={[crumb.root, ['Not found']]} />
+            <Top crumbs={[crumb.root, ['Not found']]} />
             <p className="comm-note" role="alert">{q.error.message}. <Link to="/community">All shared cuts</Link></p>
             <div><button type="button" className="btn" onClick={q.reload}>Try again</button></div>
           </>
@@ -191,23 +205,19 @@ export function CommunityCut() {
   }
   return (
     <div className="page comm">
-      <Crumbs items={[crumb.root, [c.name]]} />
-      <div className="comm-one">
-        <div className="comm-cover"><CommunityArt c={c} /></div>
-        <div className="comm-side">
-          <h1>{c.name}</h1>
-          <p className="comm-dim">{[whatOf(c), lengthOf(c.seconds), c.mine ? 'shared by you' : c.by && `shared by ${c.by}`].filter(Boolean).join(', ')}</p>
-          {c.note && <p>{c.note}</p>}
-          {c.needs && !c.here && <p className="state state-missing">{c.needs}</p>}
-          <div className="row wrap">
-            {c.status === 'ready' || c.here ? <Do c={c} adding={adding} primary /> : enough(c) && (
-              <button type="button" className="btn" disabled={adding.busy} onClick={() => adding.add(c)}>Make it with what I have</button>
-            )}
-            {c.mine && <TakeDown id={c.id} act={act} busy={busy} after={() => nav('/community')} />}
-          </div>
-          <CopyLink url={c.url} />
-        </div>
-      </div>
+      <Top crumbs={[crumb.root]} />
+      <Hero title={c.name} art={<CommunityArt c={c} />}
+        meta={[whatOf(c), lengthOf(c.seconds), c.mine ? 'shared by you' : c.by && `by ${c.by}`].filter(Boolean).join(' · ')}
+        buttons={<>
+          {c.status === 'ready' || c.here ? <Do c={c} adding={adding} primary /> : enough(c) && (
+            <button type="button" className="btn" disabled={adding.busy} onClick={() => adding.add(c)}>Make it with what I have</button>
+          )}
+          {c.mine && <TakeDown id={c.id} act={act} busy={busy} after={() => nav('/community')} />}
+        </>}>
+        {c.note && <p style={{ margin: 0 }}>{c.note}</p>}
+        {c.needs && !c.here && <p className="state state-missing" style={{ margin: 0 }}>{c.needs}</p>}
+        <CopyLink url={c.url} />
+      </Hero>
       <section aria-labelledby="comm-needs">
         <h2 id="comm-needs">Made from</h2>
         <ul className="comm-rows">
@@ -254,18 +264,17 @@ function Form({ v, send, busy, onCancel }) {
 function Gets({ v }) {
   const [all, setAll] = useState(false);
   const rows = all ? v.rows : v.rows.slice(0, ROWS);
-  const scenes = v.kind === 'timeline';
   return (
     <div className="comm-gets">
       <section className="box">
         <h2>What people get</h2>
         <ul>{rows.map((r, i) => <li key={i}><span>{r.title}</span><span>{placeOf(r, fmtTime)}</span></li>)}</ul>
         {v.rows.length > ROWS && <button type="button" className="btn btn-sm" onClick={() => setAll((x) => !x)}>{all ? 'Show fewer' : `Show all ${v.rows.length}`}</button>}
-        <p className="comm-dim">{scenes ? 'Where each scene starts and stops' : `Where each ${v.episodes ? 'episode' : 'film'} starts and stops`}, plus fingerprints of those moments so it also fits other releases.</p>
+        <p className="comm-dim">Only times, and fingerprints so it fits other releases.</p>
       </section>
       <section className="box">
         <h2>What stays with you</h2>
-        <p className="comm-dim">The {v.episodes ? 'episodes' : 'films'}, the cover, your file and folder names, and your Plex account.</p>
+        <p className="comm-dim">The {v.episodes ? 'episodes' : 'films'}, the cover, your file names and your Plex account.</p>
       </section>
     </div>
   );
@@ -277,7 +286,7 @@ function Shared({ v, act, busy, onChange, reload }) {
     <div className="comm-one">
       <div className="comm-cover">{v.cover && <img src={v.cover} alt="" onError={(e) => { e.currentTarget.hidden = true; }} />}</div>
       <div className="comm-side">
-        <h1>{v.name} {shared.live ? 'is shared' : 'was sent'}</h1>
+        <h2>{v.name} {shared.live ? 'is shared' : 'was sent'}</h2>
         <p>{shared.live ? `Anyone with the same ${v.episodes ? 'show' : 'films'} now sees it in Community. The cut is ${sizeOf(shared.size)}.`
           : 'It shows up in Community once somebody has looked at it.'}</p>
         {shared.live && <CopyLink url={shared.url} />}
@@ -305,7 +314,7 @@ export function SharePage({ kind }) {
   const active = ACTIVE.includes(v?.job?.status);
   usePoll(q.reload, 1000, active);
   usePageTitle(v && `Share ${v.title}`);
-  if (!v) return <div className="page comm">{q.error ? <><Crumbs items={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
+  if (!v) return <div className="page comm">{q.error ? <><Top crumbs={[crumb.root, ['Not found']]} /><ErrorBox error={q.error} onRetry={q.reload} /></> : <Loading />}</div>;
 
   const row = cuts.data?.cuts.find((c) => c.kind === kind && c.id === id);
   const cover = kind === 'timeline' ? `/api/timelines/${enc(id)}/poster` : row && `/api/virtual/${enc(id)}/cover?v=${row.cover_v}`;
@@ -317,10 +326,9 @@ export function SharePage({ kind }) {
   if (active) {
     body = (
       <div className="comm-wait" role="status">
-        <h1>Sharing {v.name}</h1>
+        <h2>Sharing {v.name}</h2>
         <Progress value={v.job.progress} />
         <p className="comm-dim">{v.job.message || 'Waiting for its turn'}</p>
-        <p className="comm-dim">You can leave this page. It goes on by itself.</p>
       </div>
     );
   } else if (v.shared && !changing) {
@@ -328,7 +336,6 @@ export function SharePage({ kind }) {
   } else if (v.wrong || !v.up) {
     body = (
       <>
-        <h1>Share {v.title}</h1>
         <p className="comm-note">{v.wrong || (v.on ? 'The community can’t be reached right now. Try again later.' : 'Sharing is turned off in Settings.')}</p>
         <div><Link className="btn" to={own}>Back to {v.title}</Link></div>
       </>
@@ -336,7 +343,6 @@ export function SharePage({ kind }) {
   } else {
     body = (
       <>
-        <h1>Share {v.title}</h1>
         {v.job?.status === 'failed' && !msg && <Notice msg={{ ok: false, text: v.job.message }} />}
         <div className="comm-two">
           <Form v={v} send={send} busy={busy} onCancel={cancel} />
@@ -347,7 +353,7 @@ export function SharePage({ kind }) {
   }
   return (
     <div className="page comm">
-      <Crumbs items={[root, [v.title, own], ['Share']]} />
+      <Top crumbs={[root, [v.title, own], ['Share']]} />
       <Notice msg={msg} onClose={clear} />
       {body}
     </div>

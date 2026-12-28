@@ -5,10 +5,11 @@ import { Link, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
-import { JOINS, choiceOf, joinLine, joinText, nudged } from '../lib/virtual.js';
-import { Crumbs, Seg, enc } from '../components/kit.jsx';
+import { JOINS, choiceOf, joinText, nudged } from '../lib/virtual.js';
+import { Seg, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading, MoreMenu, Notice, Progress } from '../components/ui.jsx';
-import { HOME, Still, nounOf, put, stillUrl, useVirtual } from './Virtual.jsx';
+import { HOME, Still, put, stillUrl, useVirtual } from './Virtual.jsx';
 import './Virtual.css';
 
 // The seconds around a join. They are made when asked for, so only the one that plays is.
@@ -108,25 +109,15 @@ export function VirtualJoins() {
   const next = (i) => setNow(({ all }) => (all && i + 1 < v.films.length ? { at: i + 1, all } : { at: 0, all: false }));
   return (
     <div className="page virt">
-      <Crumbs items={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Joins']]} />
-      <header className="virt-head">
-        <div>
-          <h1>How each {nounOf(v)} leads into the next</h1>
-          <span className="muted">{joinLine(v.films)} A change only remakes that join.</span>
-        </div>
-        <span className="row wrap">
-          <MoreMenu label="Set them all" className="btn" items={JOINS.map(([join, name]) => [name, () => setAll(join), { disabled: busy }])} />
-          <button type="button" className="btn btn-primary" disabled={!played} onClick={() => setNow(now.all ? { at: 0, all: false } : { at: 1, all: true })}>{now.all ? 'Stop' : 'Play them all'}</button>
-        </span>
-      </header>
+      <Top crumbs={[crumb.root, [v.title, `/virtual/${enc(id)}`], ['Joins']]}>
+        <MoreMenu label="Set them all" className="btn" items={JOINS.map(([join, name]) => [name, () => setAll(join), { disabled: busy }])} />
+        <button type="button" className="btn btn-primary" disabled={!played} onClick={() => setNow(now.all ? { at: 0, all: false } : { at: 1, all: true })}>{now.all ? 'Stop' : 'Play them all'}</button>
+      </Top>
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={q.error} onRetry={q.reload} />
       {v.state === 'preparing' && (
         <div className="virt-status" role="status"><Progress value={v.job?.progress} /><span className="muted">{v.job?.message || 'Waiting to start'}</span></div>
       )}
-      <dl className="join-kinds">
-        {JOINS.map(([join, name, what]) => <div key={join}><dt>{name}</dt><dd>{what}</dd></div>)}
-      </dl>
       <ol className="joins">
         {v.films.slice(1).map((f, k) => (
           <JoinRow key={f.id} v={v} i={k + 1} change={change} busy={busy} playing={now.at === k + 1}

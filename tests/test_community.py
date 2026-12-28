@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 import responses
+from marcarr.common.errors import AppError
+from marcarr.common.jobs import JobContext
 
 from fanscut import community
 from fanscut.core import Core
@@ -112,6 +115,101 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     assert kinds == ["timeline_sync", "timeline_render"]
     assert client.put("/api/timelines/nope/options", json={"auto_rebuild": True}).status_code == 404
     assert client.get(f"/api/timelines/{out['id']}").json()["title"] == "Took (v2)"
+
+
+def test_a_tag_is_no_branch_and_still_installs(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, f"{API}/branches/v1", status=404)
+    sonarr_mock.add(responses.GET, f"{API}/commits/v1", json={"sha": SHA2})
+    sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
+                    body=json.dumps({k: v for k, v in TOOK.items() if k != "poster"}))
+    r = client.post("/api/cuts/install",
+                    json={"url": "https://github.com/jhd3197/took", "ref": "v1"})
+    assert r.status_code == 200 and r.json()["sha"] == SHA2
+
+
+def test_a_busy_github_says_to_wait(client, sonarr_mock):
+    sonarr_mock.add(responses.GET, API, status=429)
+    r = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took"})
+    assert r.status_code == 502 and "try again" in r.json()["detail"]
+    assert client.get("/api/cuts").json()["cuts"] == []
+
+
+def test_a_look_says_what_it_takes_and_adds_nothing(client, sonarr_mock):
+    raw = "https://raw.githubusercontent.com/jhd3197/took/HEAD/fanscut.json"
+    doc = {**TOOK, "sources": {"AUJ": {**TOOK["sources"]["AUJ"], "duration": 100.0}}}
+    sonarr_mock.add(responses.GET, raw, body=json.dumps(doc))
+    for _ in range(2):  # the second one is not asked again
+        out = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/took"}).json()
+    assert len([c for c in sonarr_mock.calls if c.request.url == raw]) == 1
+    assert out["title"] == "Took" and out["by"] == "jhd3197" and out["installed"] is None
+    film = out["films"][0]
+    assert (film["kept"], film["length"], film["bands"]) == (8, 100, [[10.0, 90.0, 0.0]])
+    assert client.get("/api/cuts").json()["cuts"] == []
+
+
+def test_a_look_finds_the_episodes_of_a_show(client, sonarr_mock):
+    """Episodes are found by their show, and a cut that isn't added yet has to look it up."""
+    def look(repo, series):
+        doc = {**TOOK, "id": f"jhd3197/{repo}", "series": {"title": series}, "sources": {
+            "S01E01": {"duration": 1440.0}, "S01E02": {"duration": 1440.0}},
+            "parts": [{"title": "One", "segments": [
+                {"src": "S01E01", "start": 0.0, "end": 60.0},
+                {"src": "S01E02", "start": 60.0, "end": 90.0}]}]}
+        sonarr_mock.add(responses.GET, f"https://raw.githubusercontent.com/jhd3197/{repo}/HEAD/"
+                        "fanscut.json", body=json.dumps(doc))
+        r = client.get("/api/cuts/look", params={"url": f"https://github.com/jhd3197/{repo}"})
+        assert r.status_code == 200, r.text
+        return [(f["src"], f["have"]) for f in r.json()["films"]]
+
+    assert look("lights", "Harbor Lights") == [("S01E01", True), ("S01E02", True)]
+    # a show that isn't here is missing, and the page still opens
+    assert look("other", "Another Show") == [("S01E01", False), ("S01E02", False)]
+
+
+def test_one_button_adds_it_and_makes_it_once(client, sonarr_mock):
+    core = _core(client)
+    core.worker.stop()  # the jobs stay queued, to be looked at
+    _mock_repo(sonarr_mock)
+    out = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took",
+                                              "to_plex": True}).json()
+    jobs = [client.get(f"/api/jobs/{j}").json() for j in out["jobs"]]
+    assert [j["kind"] for j in jobs] == ["timeline_sync", "timeline_render"]
+    assert jobs[1]["payload"]["to_plex"] is False  # there is no Plex here
+    again = client.post("/api/cuts/make", json={"id": out["id"]}).json()
+    assert sorted(again["jobs"]) == sorted(out["jobs"])
+    films = client.get(f"/api/cuts/{out['id']}/films").json()
+    assert films["repo"] == "https://github.com/jhd3197/took" and films["films"][0]["src"] == "AUJ"
+    assert client.post("/api/cuts/make", json={"id": "nope"}).status_code == 404
+    # nothing there is not the same as GitHub not answering
+    _mock_repo_missing(sonarr_mock)
+    gone = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/nothing"})
+    assert gone.status_code == 404
+
+
+def _mock_repo_missing(rsps):
+    rsps.add(responses.GET,
+             "https://raw.githubusercontent.com/jhd3197/nothing/HEAD/fanscut.json", status=404)
+
+
+def test_building_waits_until_the_films_are_lined_up(client, sonarr_mock):
+    """The two jobs run at the same time: without the wait the first build of every cut fails."""
+    core = _core(client)
+    core.worker.stop()
+    _mock_repo(sonarr_mock)
+    out = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took",
+                                              "to_plex": False}).json()
+    sync, render = out["jobs"]
+    ctx = JobContext(core.jobs, render, threading.Event())
+    waiting = threading.Thread(target=core._wait_for_sync, args=(out["id"], ctx))
+    waiting.start()
+    waiting.join(1)
+    assert waiting.is_alive()
+    core.jobs.update(sync, status="done")
+    waiting.join(5)
+    assert not waiting.is_alive()
+    core.jobs.update(sync, status="failed", message="no file in this library")
+    with pytest.raises(AppError, match="no file in this library"):
+        core._wait_for_sync(out["id"], ctx)
 
 
 def test_install_rejects_non_github(client):

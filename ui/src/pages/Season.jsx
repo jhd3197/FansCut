@@ -4,8 +4,9 @@ import { api, seriesPath } from '../lib/api.js';
 import { useAct, useLoad, usePoll } from '../lib/hooks.js';
 import { labelTitle } from '../lib/labels.js';
 import { fmtDuration, fmtTime } from '../lib/time.js';
-import { Crumbs, Seg, enc } from '../components/kit.jsx';
-import { Dialog, ErrorBox, Loading, Notice, Progress, StatusTag } from '../components/ui.jsx';
+import { Seg, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { Dialog, ErrorBox, Loading, MoreMenu, Notice, Progress, StatusTag } from '../components/ui.jsx';
 import { CutBar, CutLegend } from '../components/Timeline.jsx';
 import { RecipeDialog } from '../components/Recipe.jsx';
 import { useApi } from '../lib/store.js';
@@ -187,27 +188,27 @@ export function SeasonPage() {
     'Detection queued. It runs in Jobs; reload this page when it is done.');
 
   return (
-    <div className="page" style={{ gap: 22 }}>
-      <div className="toolbar">
-        <Crumbs items={[['Library', '/library'], [series.title, showTo], [seasonName(season)]]} />
-        <div className="row">
-          <button type="button" className="btn" onClick={() => setDialog('recipe')}>Cut file</button>
-          <button type="button" className="btn btn-primary" onClick={() => setDialog('build')} disabled={!rows.length}>Build cut</button>
-        </div>
-      </div>
+    <div className="page">
+      <Top crumbs={[['Library', '/library'], [series.title, showTo], [seasonName(season)]]}>
+        <button type="button" className="btn btn-primary" onClick={() => setDialog('build')} disabled={!rows.length}>Build cut</button>
+        <MoreMenu items={[
+          ['Find openings and endings', detect, { disabled: busy || !rows.length }],
+          ['Cut file', () => setDialog('recipe')],
+        ]} />
+      </Top>
 
       <div className="toolbar">
         <Seg label="Preset" value={settings.preset} options={PRESETS}
           onChange={(preset) => call('/settings', 'PUT', { preset }, `Preset: ${PRESETS.find(([v]) => v === preset)[1]}`)} />
         <div className="row wrap">
           <div role="tablist" aria-label="Season" style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-            {seasons.map((s) => {
+            {seasons.length > 1 && seasons.map((s) => {
               const eps = episodes.filter((e) => e.season === s);
               const onDisk = eps.filter((e) => e.has_file).length;
               const on = s === season;
               return (
                 <button key={s} type="button" role="tab" aria-selected={on} className="btn"
-                  style={{ height: 32, background: on ? 'var(--line)' : 'transparent', borderColor: on ? undefined : 'transparent', color: on ? undefined : 'var(--muted)' }}
+                  style={{ background: on ? 'var(--line)' : 'transparent', borderColor: on ? undefined : 'transparent', color: on ? undefined : 'var(--muted)' }}
                   onClick={() => nav(`${showTo}/season/${s}`)}>
                   {s === 0 ? 'Specials' : `S${s}`}
                   {onDisk < eps.length && <span className="mono c-danger" title={`${onDisk} of ${eps.length} on disk`}>{onDisk}</span>}
@@ -215,8 +216,6 @@ export function SeasonPage() {
               );
             })}
           </div>
-          <button type="button" className="btn" style={{ height: 32 }} onClick={detect} disabled={busy || !rows.length}
-            title="Fingerprint the audio of this season to find openings, endings and recaps">Detect OP / ED</button>
         </div>
       </div>
 
@@ -225,12 +224,11 @@ export function SeasonPage() {
       <CutLegend />
 
       {rows.length === 0 ? <p className="muted">No episodes in {seasonName(season).toLowerCase()}.</p> : (
-        <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflowX: 'auto' }}>
-          <table className="table" style={{ minWidth: 860 }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="table eps">
             <thead>
               <tr>
-                <th style={{ width: 72, padding: '10px 12px' }}>Episode</th><th>Title</th><th style={{ width: 96 }}>Label</th>
-                <th style={{ width: 64 }}>Keep</th><th style={{ width: 260 }}>What gets cut</th><th style={{ width: 128, textAlign: 'right' }}>Runtime</th>
+                <th>Episode</th><th>Title</th><th>Label</th><th>Keep</th><th>What gets cut</th><th>Runtime</th>
               </tr>
             </thead>
             <tbody>
@@ -248,7 +246,7 @@ export function SeasonPage() {
                     <td>
                       <span title={labelTitle(e.label, e.label_source)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                         <span style={{ width: 8, height: 8, borderRadius: 2, background: LABEL_COLOR[e.label] || 'var(--dim)' }} />
-                        {e.label}{e.override?.label && <span className="dim tiny">·you</span>}
+                        {e.label}{e.override?.label && <span className="dim tiny">yours</span>}
                       </span>
                     </td>
                     <td>
@@ -257,14 +255,13 @@ export function SeasonPage() {
                           style={{ width: 16, height: 16, accentColor: 'var(--accent)', margin: 0 }}
                           onChange={(ev) => setInclude(e.id, ev.target.checked)} />
                         {e.override?.include != null && (
-                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} title="Back to the preset’s choice"
-                            aria-label={`Use the preset for ${e.id}`} onClick={() => setInclude(e.id, null)}>↺</button>
+                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} aria-label={`Use the preset for ${e.id}`} onClick={() => setInclude(e.id, null)}>Undo</button>
                         )}
                       </span>
                     </td>
                     <td><CutBar episode={e} segments={segs} included={e.include} /></td>
-                    <td className="mono" style={{ textAlign: 'right', fontSize: 13 }}>
-                      <span className="muted">{fmtTime(e.duration)}</span> → {e.include ? (kept == null ? '…' : fmtTime(kept)) : <span className="muted">skipped</span>}
+                    <td className="mono" style={{ fontSize: 13 }}>
+                      {e.include ? <>{kept != null && kept < e.duration - 0.5 && <span className="muted was">{fmtTime(e.duration)} to </span>}{kept == null ? '…' : fmtTime(kept)}</> : <span className="muted">skipped</span>}
                     </td>
                   </tr>
                 );

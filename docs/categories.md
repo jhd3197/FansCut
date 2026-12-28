@@ -10,7 +10,7 @@ FansCut then keeps it up to date with your library.
 1. Set up Plex or Jellyfin under Settings, Sources. Jellyfin needs its
    address and an API key (its Dashboard, API Keys). FansCut only uses it for
    categories; it does not read films from it.
-2. Open **Categories**. Each one shows how many of its films you have.
+2. Under **Library**, open **Categories**. Each one shows how many of its films you have.
 3. Choose **Add to Plex**, or open the category and pick where it goes. **Row on
    the Plex home page** puts it there too.
 
@@ -23,7 +23,7 @@ the films gets its own collection.
 - A category can have another name.
 - **Design a poster** makes one from your films' artwork, and **Upload a
   picture** takes any JPEG, PNG or WebP. Without either, the poster is a collage.
-- **Make a category** starts an empty one with your own films.
+- **New category** starts an empty one with your own films.
 
 The category called **FansCut** holds what FansCut made: your virtual movies, and
 the cuts you built. A virtual movie also joins every category that all its films

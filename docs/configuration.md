@@ -2,7 +2,7 @@
 
 Copy `config.example.yaml` to `config.yaml` (or set `FANSCUT_CONFIG` to the
 file's path). Every key is optional; the example lists the defaults. Most of it
-can also be changed on the Settings page, which writes the same file. Secrets
+can also be changed under Settings, All settings, which writes the same file. Secrets
 (Sonarr key, Plex token) can live in that file or come from the environment,
 see [Secrets](#secrets) below.
 
@@ -277,10 +277,10 @@ See [Automation](automation.md#notifications).
 
 ## community
 
-`community.index_url` is the community index Discover reads, and
+`community.index_url` is the community index FansCut reads, and
 `community.github_token` (or `FANSCUT_GITHUB_TOKEN`) lets "New cut from
 template" push to a private GitHub repo. See
-[Discover and community cuts](discover.md).
+[Ideas and community cuts](discover.md).
 
 ```yaml
 community:

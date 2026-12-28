@@ -1,0 +1,303 @@
+// The page of a cut that came from GitHub (/discover/repo:owner/name before it is added,
+// /cuts/:id after): one button makes the movie, and this page shows how far it is. It names no
+// scene, so nothing is given away. The cut's own page, for changing it, is /cuts/:id/change.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { api, openInPlex } from '../lib/api.js';
+import { rise, watching } from '../lib/crowd.js';
+import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
+import { GOING, longTime, secondsLeft } from '../lib/jobs.js';
+import { FILM_COLOURS, bandPath, jobsOf, stageOf, stepOf, titleSize } from '../lib/making.js';
+import { useApi } from '../lib/store.js';
+import { plexStep } from '../lib/virtual.js';
+import { filmsInWords, listed, sentence } from '../lib/words.js';
+import { ArtPoster, Poster, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { ErrorBox, Loading } from '../components/ui.jsx';
+import { CutDetail, weakCount } from './CutDetail.jsx';
+import { SuggestionPage } from './Suggestion.jsx';
+import { useUpdates } from '../lib/updates.js';
+import './Make.css';
+
+const RETRY = 20000; // ms between tries while GitHub doesn't answer
+const firstSeen = new Map(); // job id -> the first progress seen, kept while pages change
+
+function Check({ on, set, children }) {
+  return <label className="make-check"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />{children}</label>;
+}
+
+function Film({ film, i, runtime, made }) {
+  const colour = FILM_COLOURS[i % FILM_COLOURS.length];
+  const here = film.have ? (film.unsure ? `Yours may not be the ${film.edition} one: its name doesn’t say` : [film.edition, 'in your library'].filter(Boolean).join(', '))
+    : film.optional ? 'Not in your library, and it works without' : `Not in your library yet${film.edition ? `. It has to be the ${film.edition} one` : ''}`;
+  return (
+    <li className="make-film">
+      <div className="make-film-name">
+        <span className={`make-film-art${film.have ? '' : ' is-gone'}`}><ArtPoster keys={film.art ? [film.art] : []} fallback={<Poster title={film.title} />} /></span>
+        <div>
+          <b>{film.title}</b>
+          <span className={film.have && !film.unsure ? '' : 'is-look'}>{here.charAt(0).toUpperCase() + here.slice(1)}</span>
+        </div>
+      </div>
+      <div className="make-film-takes">
+        <svg aria-hidden="true" viewBox="0 0 1000 10" preserveAspectRatio="none" fill={colour}>
+          <path opacity=".32" d={bandPath(film, runtime)} />
+          {film.have && <path d={bandPath(film, runtime, made)} />}
+        </svg>
+        <span><b>{longTime(film.kept)}</b> of {longTime(film.length)}</span>
+      </div>
+    </li>
+  );
+}
+
+// Ready: the button, how long it takes, and the two things worth asking.
+function Ready({ view, card: own, plex, making, make, again }) {
+  const film = plex && view.parts === 1; // a cut in several parts is a show to Plex
+  const [toPlex, setToPlex] = useState(true);
+  const [card, setCard] = useState(true);
+  const time = own && card ? own : view.seconds;
+  return (
+    <>
+      <div className="make-go">
+        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card })}>{making ? 'Starting' : again ? 'Try again' : 'Make this movie'}</button>
+        {time != null && <p>About {longTime(time)}, then it’s in {film && toPlex ? 'Plex' : 'your FansCut folder'}.</p>}
+      </div>
+      {(film || own) && (
+        <div className="make-checks">
+          {film && <Check on={toPlex} set={setToPlex}>Put it in Plex</Check>}
+          {own && <Check on={card} set={setCard}>Use my graphics card</Check>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Making({ view, jobs, others, stop }) {
+  const { now, render } = jobs;
+  const p = now.kind === 'timeline_render' ? Math.min(1, now.progress || 0) : 0;
+  const [stopping, setStopping] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setClock(Date.now()), 5000); return () => clearInterval(t); }, []);
+  const seen = render && now === render ? firstSeen.get(render.id) : null;
+  useEffect(() => { if (render && now === render && !firstSeen.has(render.id)) firstSeen.set(render.id, { t: Date.now(), p }); }, [render, now, p]);
+  const left = secondsLeft(seen, clock, p, view.seconds);
+  if (stopping) { // reading through a whole film can't be broken off halfway
+    return (
+      <>
+        <p className="make-big">Stopping</p>
+        <p className="make-p">This can take a few minutes.</p>
+      </>
+    );
+  }
+  return (
+    <>
+      <div role="progressbar" aria-label={`Making ${view.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
+        <p className="make-big">{left == null ? 'Making it now' : `About ${longTime(left)} left`}</p>
+      </div>
+      <p className="make-p">{stageOf(now, others)} You can close this page, FansCut keeps going.</p>
+      <button type="button" className="cta s line" onClick={async () => { setStopping(true); if (!await stop()) setStopping(false); }}>Stop</button>
+    </>
+  );
+}
+
+function Done({ tid, plex, view, job }) {
+  const q = useApi(`/cuts/${enc(tid)}/in-plex`, { quiet: true });
+  const weak = weakCount(useApi(`/timelines/${enc(tid)}/sync`, { quiet: true }).data);
+  const { act, busy } = useAct();
+  const s = q.data;
+  const step = plex ? plexStep(s) : '';
+  const { reload } = q;
+  useEffect(() => { reload(); }, [reload, job]); // it was asked before there was a movie
+  usePoll(reload, 2000, step === 'adding');
+  const add = () => act(async () => { await api(`/cuts/${enc(tid)}/plex`, { method: 'POST' }); await reload(); });
+  const film = view.parts === 1;
+  return (
+    <>
+      <p className="make-big">{step === 'added' ? 'It’s in Plex.' : step === 'adding' ? 'Putting it in Plex.' : 'It’s made.'}</p>
+      {step === 'failed' && <p className="make-p is-look" role="alert">It isn’t in Plex yet: {s.job.message}</p>}
+      {step !== 'added' && s?.folder && <p className="make-p make-path">It’s in {s.folder}</p>}
+      <div className="make-acts">
+        {step === 'added' && <button type="button" className="cta grow" onClick={() => act(() => openInPlex(`/cuts/${enc(tid)}/plex`))}>Watch in Plex</button>}
+        {film && ['new', 'old', 'failed'].includes(step) && s.built > 0 && <button type="button" className="cta grow" disabled={busy} onClick={add}>{step === 'old' ? 'Update it in Plex' : 'Put it in Plex'}</button>}
+        <Link className="cta line grow" to="/">See my cuts</Link>
+      </div>
+      {weak > 0 && <p className="make-p">{weak === 1 ? 'One place' : `${weak} places`} where two scenes meet may be a little off. <Link to={`/cuts/${enc(tid)}/build`}>Look at {weak === 1 ? 'it' : 'them'}</Link></p>}
+      <p className="make-p">Something off? <Link to={`/cuts/${enc(tid)}/change`}>Change the cut</Link> and make it again.</p>
+    </>
+  );
+}
+
+function Missing({ view }) {
+  const { act, busy } = useAct();
+  const need = view.films.filter((f) => !f.optional);
+  const gone = need.filter((f) => !f.have);
+  const again = () => act(() => api('/library/refresh', { method: 'POST' }));
+  const editions = [...new Set(gone.map((f) => f.edition).filter(Boolean))];
+  return (
+    <>
+      <p className="make-big">{gone.length === need.length ? `It needs ${filmsInWords(need.length).toLowerCase()}.` : `${filmsInWords(gone.length)} to go.`}</p>
+      <p className="make-p">{view.title} needs {listed(gone.map((f) => f.title))}{editions.length === 1 ? `, the ${editions[0]} ${gone.length === 1 ? 'one' : 'ones'}` : ''}. Add {gone.length === 1 ? 'it' : 'them'} to your library, then look again.</p>
+      <button type="button" className="cta grow" disabled={busy} onClick={again}>{busy ? 'Looking' : 'Look again'}</button>
+    </>
+  );
+}
+
+// GitHub doesn't answer: asked again by itself as long as this page is open.
+function Busy({ title, wanted, again }) {
+  const ask = useRef(again);
+  useEffect(() => { ask.current = again; });
+  useEffect(() => { const t = setInterval(() => ask.current(), RETRY); return () => clearInterval(t); }, []);
+  return (
+    <>
+      <p className="make-big">GitHub isn’t answering.</p>
+      <p className="make-p">{title}’s list of times comes from there. FansCut tries again every 20 seconds{wanted ? ' and starts as soon as it has it' : ''}.</p>
+      <button type="button" className="cta grow" onClick={() => again()}>Try now</button>
+    </>
+  );
+}
+
+// A newer version of a cut that was added before.
+function Newer({ tid, title }) {
+  const [newer, updated] = useUpdates();
+  const { act, busy } = useAct();
+  if (!newer.some((u) => u.id === tid)) return null;
+  const get = () => act(async () => { await api(`/cuts/${enc(tid)}/update`, { method: 'POST' }); updated(tid); },
+    `You have the newest ${title} now. Make it again to see it.`);
+  return <p className="make-p make-newer">{title} has changed since you added it. <button type="button" className="txt" disabled={busy} onClick={get}>Get the new version</button></p>;
+}
+
+function CutPoster({ src, title, view }) {
+  const [failed, setFailed] = useState('');
+  if (src && failed !== src) return <img className="make-poster" src={src} alt={`Poster of ${title}`} width="320" height="480" fetchPriority="high" onError={() => setFailed(src)} />;
+  return <div className="make-poster"><ArtPoster keys={(view?.films || []).map((f) => f.art).filter(Boolean)} layout="split" fallback={<Poster title={title} />} /></div>;
+}
+
+// `url`: a cut in a GitHub repo; `tid`: one that is in My cuts. One of the two.
+export function Make({ url, tid: given }) {
+  const [added, setAdded] = useState(null); // {id} once this page added it
+  const look = useApi(given ? null : `/cuts/look?url=${enc(url)}`);
+  const tid = given || added || look.data?.installed || null;
+  const own = useApi(tid ? `/cuts/${enc(tid)}/films` : null);
+  const cat = useApi('/catalogue', { quiet: true });
+  const settings = useApi('/settings', { quiet: true });
+  const jobsQ = useApi('/jobs', { quiet: true });
+  const crumb = useCrumbRoot(given ? ['My cuts', '/'] : ['Community', '/community']);
+  const { act } = useAct();
+  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card}
+  const [state, setState] = useState({ busy: false, away: false, error: '' });
+  const view = own.data || look.data;
+  const listedAs = (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
+  const title = view?.title || listedAs?.name || '';
+  usePageTitle(title);
+  useEffect(() => watching(tid), [tid]);
+
+  const jobs = jobsOf(jobsQ.data?.jobs || [], tid);
+  const { reload: reloadJobs } = jobsQ;
+  usePoll(reloadJobs, 2000, Boolean(jobs.now));
+  const others = (jobsQ.data?.jobs || []).some((j) => j.status === 'running' && j.payload?.timeline_id !== tid);
+
+  const make = useCallback(async (how) => {
+    setAsked(how);
+    setState({ busy: true, away: false, error: '' });
+    try {
+      if (how.card) await api('/settings', { method: 'PUT', body: { ffmpeg: { nvenc: true } } });
+      const r = await api('/cuts/make', { method: 'POST', body: { ...(tid ? { id: tid } : { url }), to_plex: how.toPlex } });
+      setAdded(r.id);
+      await reloadJobs();
+      setState({ busy: false, away: false, error: '' });
+      rise({ mood: 'sit' });
+    } catch (e) {
+      setState({ busy: false, away: e.status === 502, error: e.status === 502 ? '' : e.message });
+    }
+  }, [tid, url, reloadJobs]);
+  const stop = () => act(async () => {
+    // the build first, or it would start once the lining up is gone
+    for (const j of [jobs.render, jobs.sync]) if (j && GOING.includes(j.status)) await api(`/jobs/${enc(j.id)}/cancel`, { method: 'POST' });
+    await reloadJobs();
+    return true;
+  });
+
+  const crumbs = <Top crumbs={[crumb.root]} />;
+  const failed = tid ? own.error : look.error;
+  if (!view && failed?.status === 404) {
+    return (
+      <div className="page make-none">
+        {crumbs}
+        <h1 className="big-h1">There’s no cut at that address.</h1>
+        <p>If its repo is private, FansCut needs a <Link to="/settings?section=access">GitHub token</Link>.</p>
+        <Link className="cta s" to="/community">Back to Community</Link>
+      </div>
+    );
+  }
+  const away = state.away || (!view && failed?.status === 502);
+  const looking = !view && !away && !failed && Boolean(title); // the community's list has its name and poster already
+  if (!view && !away && !looking) return <div className="page">{failed ? <ErrorBox error={failed} onRetry={tid ? own.reload : look.reload} /> : <Loading />}</div>;
+
+  const step = away ? 'away' : looking ? 'look' : stepOf(view, jobs);
+  const made = step === 'making' ? (jobs.now.kind === 'timeline_render' ? jobs.now.progress || 0 : 0) : 1;
+  const plex = Boolean(settings.data?.library?.plex?.url);
+  const card = settings.data?.env_locked?.includes('ffmpeg.nvenc') ? null : view?.card; // it can't be turned on from here
+  const n = view?.films.length || 0;
+  const tagline = view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
+  const poster = tid ? `/api/timelines/${enc(tid)}/poster?w=800` : view?.poster || listedAs?.poster;
+  const failure = [jobs.render, jobs.sync].find((j) => j?.status === 'failed')?.message;
+
+  return (
+    <div className="bleed make">
+      <div className="make-in">
+        {crumbs}
+        <div className="make-top">
+          <div className="make-main">
+            <h1 className={`make-h1 is-${titleSize(title)}`}>{title || 'This cut'}</h1>
+            <p className="make-tag">{sentence(tagline)}{view && !/\d/.test(tagline) && ` ${n > 1 ? `${filmsInWords(n)} as one movie` : 'A movie'} of ${longTime(view.runtime)}.`}</p>
+            <div className="make-now" aria-live="polite">
+              {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
+              {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
+              {step === 'ready' && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
+              {step === 'making' && <Making view={view} jobs={jobs} others={others} stop={stop} />}
+              {step === 'done' && <Done tid={tid} plex={plex} view={view} job={jobs.render.id} />}
+              {step === 'missing' && <Missing view={view} />}
+              {step === 'failed' && (
+                <>
+                  <p className="make-big">It stopped.</p>
+                  <p className="make-p" role="alert">{sentence(failure || 'Something went wrong')} <Link to="/logs?level=ERROR">See the log</Link></p>
+                  <Ready view={view} card={card} plex={plex} making={state.busy} make={make} again />
+                </>
+              )}
+              {state.error && <p className="make-p is-look" role="alert">{sentence(state.error)}</p>}
+              {view && tid && step !== 'making' && <Newer tid={tid} title={title} />}
+            </div>
+          </div>
+          <CutPoster src={poster} title={title || 'the cut'} view={view} />
+        </div>
+        {view && (
+          <section className="make-from" aria-labelledby="make-from">
+            <div className="make-from-head">
+              <h2 id="make-from">What it takes from each film</h2>
+            </div>
+            <ul>{view.films.map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} />)}</ul>
+            {view.repo && <p className="make-by">{view.by && `Made by ${view.by}. `}<a href={view.repo} target="_blank" rel="noreferrer">See every scene on GitHub</a>.</p>}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// /discover/:id. A cut in a repo has the page above; everything else keeps its own.
+export function OfferPage() {
+  const { id } = useParams();
+  return id.startsWith('repo:') ? <Make key={id} url={`https://github.com/${id.slice(5)}`} /> : <SuggestionPage />;
+}
+
+// /cuts/:id. A cut from a repo has the page above, unless a link asks for one of its scenes or
+// its posters; your own open where you change them.
+export function CutPage() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const inside = params.has('scene') || params.has('poster');
+  const { data, error } = useApi(inside ? null : `/cuts/${enc(id)}/films`);
+  if (inside || error || (data && !data.repo)) return <CutDetail />;
+  if (!data) return <div className="page"><Loading /></div>;
+  return <Make key={id} tid={id} />;
+}

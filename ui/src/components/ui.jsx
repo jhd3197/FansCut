@@ -34,18 +34,6 @@ export function Empty({ children }) {
   return <div className="empty">{children}</div>;
 }
 
-export function PageHeader({ title, sub, children }) {
-  return (
-    <header className="page-head">
-      <div>
-        <h1>{title}</h1>
-        {sub && <p className="muted">{sub}</p>}
-      </div>
-      <div className="row">{children}</div>
-    </header>
-  );
-}
-
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // A modal in a portal on <body>: Esc and the backdrop close it, the page behind
@@ -162,7 +150,7 @@ export function MoreMenu({ label = 'More', items, LinkAs, className = 'btn', ali
   }, [open]);
   return (
     <span className="menu" ref={box}>
-      <button type="button" className={className} style={className === 'btn' ? { height: 32 } : undefined} aria-haspopup="menu" aria-expanded={open}
+      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>{label}</button>
       {open && (
         <span className="menu-list" role="menu" style={align === 'left' ? { left: 0, right: 'auto' } : undefined}>

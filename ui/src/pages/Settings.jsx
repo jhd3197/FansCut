@@ -37,13 +37,14 @@ import { toast } from '../lib/toast.js';
 import { useApi } from '../lib/store.js';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import {
-  SECTIONS, connectionTestBody, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf,
+  SECTIONS, connectionTestBody, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf, allSettings,
 } from './settings/model.js';
 import {
   CachePanel, NotifyTargets, PlexSignIn, ProgramRows, Schedules, TagsBody, WebhookUrl, useCheckUpdates,
 } from './settings/parts.jsx';
 
 export { setPath, tagName, toggleIn } from './settings/model.js';
+
 
 const CODECS = [
   { value: 'auto', label: 'Automatic (HEVC 10-bit for HDR, H.264 otherwise)' },
@@ -69,7 +70,8 @@ function formatUptime(seconds) {
 }
 
 
-export function Settings() {
+// `top`: the row every page starts with, from SettingsHome.
+export function Settings({ top }) {
   const loaded = useApi('/settings');
   const status = useApi('/status', { quiet: true });
   const fillers = useApi('/fillers');
@@ -99,7 +101,8 @@ export function Settings() {
   // useDraft already warns before unload. FansCut uses BrowserRouter, which
   // has no useBlocker, so in-app <Link> clicks go through this capture-phase
   // guard and the kit UnsavedChangesDialog. wrapNavigate covers programmatic
-  // go(). ?section= changes stay on this page and are not blocked.
+  // go(). ?section= changes stay on this page and are not blocked; /settings by itself is the
+  // short page (SettingsHome) and is.
   useEffect(() => {
     if (!dirty) return undefined;
     const onClick = (e) => {
@@ -107,7 +110,7 @@ export function Settings() {
       const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
       if (!a || a.getAttribute('target') === '_blank' || a.hasAttribute('download')) return;
       const url = new URL(a.href, window.location.href);
-      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      if (url.origin !== window.location.origin || allSettings(url)) return;
       e.preventDefault();
       e.stopPropagation();
       const href = `${url.pathname}${url.search}${url.hash}`;
@@ -148,8 +151,8 @@ export function Settings() {
     });
   }, [saved]);
 
-  if (loaded.error && !loaded.data) return <div className="page"><ErrorBox error={loaded.error} onRetry={loaded.reload} /></div>;
-  if (!draft || !saved) return <div className="page"><Loading /></div>;
+  if (loaded.error && !loaded.data) return <div className="page">{top}<ErrorBox error={loaded.error} onRetry={loaded.reload} /></div>;
+  if (!draft || !saved) return <div className="page">{top}<Loading /></div>;
 
   const get = (path) => getPath(draft, path);
   const put = (path, v) => setDraft((d) => setPath(d, path, v));
@@ -249,21 +252,21 @@ export function Settings() {
 
   return (
     <div className="page fcs-page">
+      {top}
       <SettingsShell sections={SECTIONS} active={active} onSelect={pick} dirty={dirty} saving={saving}
         onSave={save} onDiscard={onDiscard} restartRequired={restartRequired}
         error={saveError}>
         {active === 'general' && (
           <SettingsSection id="general" title="General">
-            <p className="msk-hint">Saved to config.yaml. Settings apply right away; the address, port and data folder need a restart.</p>
-            {text('server.host', 'Listen address', 'Interface the web server binds to. 0.0.0.0 for every network.', { placeholder: '127.0.0.1' })}
-            {num('server.port', 'Port', null, { min: 1, max: 65535 })}
-            {toggle('community.ask', 'Ask to share', 'When a cut is done, ask if you want to share it with the community.')}
+            {text('server.host', 'Listen address', '0.0.0.0 for every network. Needs a restart.', { placeholder: '127.0.0.1' })}
+            {num('server.port', 'Port', 'Needs a restart.', { min: 1, max: 65535 })}
+            {toggle('community.ask', 'Ask to share', 'When a cut is done')}
           </SettingsSection>
         )}
 
         {active === 'access' && (
           <AuthPanel adminSet={!!saved.server?.api_key}
-            description="FansCut's admin API key. Sonarr's webhook URL carries it, and so does every API call when sign-in needs a key."
+            description="FansCut's API key, for Sonarr and your own scripts."
             onRenewAdminKey={async () => (await api('/auth/key/regenerate', { method: 'POST' })).api_key}>
             <Field label="Sign-in" hint="server.auth in config.yaml.">
               <span className="msk-mono">{draft.server?.auth === 'api_key' ? 'API key required' : 'Not required (trusted network)'}</span>
@@ -295,8 +298,8 @@ export function Settings() {
             {marcarrLocked.length > 0 && (
               <Field label="Environment"><span className="msk-hint">{marcarrLocked.join(', ')} come from the environment; edits here are not used.</span></Field>
             )}
-            {toggle('marcarr.register_app', 'Register', 'Tell Marcarr at start which analysis FansCut needs, so its Connected apps list FansCut.')}
-            {text('marcarr.app_url', 'FansCut address', 'Where Marcarr can reach FansCut (shown there). Empty = not sent.', { placeholder: 'http://fanscut:6464' })}
+            {toggle('marcarr.register_app', 'Register', 'Show FansCut in Marcarr')}
+            {text('marcarr.app_url', 'FansCut address', 'Where Marcarr finds FansCut.', { placeholder: 'http://fanscut:6464' })}
             {num('marcarr.timeout', 'Timeout', 'Seconds.', { min: 1 })}
           </MarcarrConnectionPanel>
         )}
@@ -304,18 +307,17 @@ export function Settings() {
         {active === 'sources' && (
           <SettingsSection id="sources" title="Sources"
             actions={<button className="msk-btn msk-sm" type="button" disabled={busy} onClick={detect}>Find apps on this computer</button>}>
-            <p className="msk-hint">Find apps reads Plex, Radarr and Sonarr&apos;s own settings on this computer and fills any empty URL or key.</p>
-            {app('plex', 'Plex', 'Shows and movies. Leave sections empty for every show library.', 'library.plex.url', 'http://plex:32400',
+            {app('plex', 'Plex', 'Films and shows.', 'library.plex.url', 'http://plex:32400',
               'library.plex.token', 'Plex token', 'token',
               <Field label="Plex account"><PlexSignIn onDone={plexSigned} /></Field>)}
-            {app('sonarr', 'Sonarr', 'Series, episodes and file paths, plus webhooks.', 'library.sonarr.url', 'http://sonarr:8989',
+            {app('sonarr', 'Sonarr', 'Shows.', 'library.sonarr.url', 'http://sonarr:8989',
               'library.sonarr.api_key', 'Sonarr API key', 'api_key')}
-            {app('radarr', 'Radarr', 'Movie files and editions, as timeline sources.', 'library.radarr.url', 'http://radarr:7878',
+            {app('radarr', 'Radarr', 'Films and editions.', 'library.radarr.url', 'http://radarr:7878',
               'library.radarr.api_key', 'Radarr API key', 'api_key')}
-            {app('jellyfin', 'Jellyfin', 'Only to keep your categories there as collections. Films are not read from it.', 'library.jellyfin.url', 'http://jellyfin:8096',
+            {app('jellyfin', 'Jellyfin', 'Gets your categories as collections.', 'library.jellyfin.url', 'http://jellyfin:8096',
               'library.jellyfin.api_key', 'Jellyfin API key', 'api_key')}
             <SettingsCard>
-              <p className="msk-hint" style={{ margin: '10px 0 0' }}>Media folders, plain mode (no Sonarr needed): one subfolder per series. Movies: one subfolder per movie; &apos;{'{tmdb-123}'}&apos; in the name sets the id.</p>
+              <p className="msk-hint" style={{ margin: '10px 0 0' }}>One folder per show or film. &apos;{'{tmdb-123}'}&apos; in its name sets the id.</p>
               <PathField id="set-library.folder.path" label="Series folder" placeholder="/media"
                 disabled={locked('library.folder.path')} hint={hintFor('library.folder.path')}
                 value={get('library.folder.path') ?? ''} onChange={(v) => put('library.folder.path', v)}
@@ -326,13 +328,13 @@ export function Settings() {
                 aria-label="Movies folder" onTest={testPath} />
             </SettingsCard>
             <SettingsCard>
-              <p className="msk-hint" style={{ margin: '10px 0 0' }}>Path mapping: when a server sees files under a different path than FansCut does.</p>
+              <p className="msk-hint" style={{ margin: '10px 0 0' }}>For a server that sees your files under another path.</p>
               {maps.length === 0 && <Field label="Mappings"><span className="msk-hint">No mappings yet.</span></Field>}
               {maps.map((m, i) => (
                 <Field key={i} label={`Mapping ${i + 1}`}>
                   <input className="msk-input msk-mono" style={{ flex: '1 1 160px', width: 'auto' }} aria-label={`Remote prefix ${i + 1}`} placeholder="remote, e.g. /tv" value={m.remote}
                     onChange={(e) => setMaps(maps.map((x, j) => (j === i ? { ...x, remote: e.target.value } : x)))} />
-                  <span className="msk-hint" aria-hidden="true">→</span>
+                  <span className="msk-hint">is</span>
                   <input className="msk-input msk-mono" style={{ flex: '1 1 160px', width: 'auto' }} aria-label={`Local prefix ${i + 1}`} placeholder="local, e.g. /media/tv" value={m.local}
                     onChange={(e) => setMaps(maps.map((x, j) => (j === i ? { ...x, local: e.target.value } : x)))} />
                   <button className="msk-btn msk-sm" type="button" aria-label={`Remove mapping ${i + 1}`}
@@ -346,12 +348,11 @@ export function Settings() {
 
         {active === 'ai' && (
           <SettingsSection id="ai" title="AI">
-            <p className="msk-hint">Turns cut notes into cuts and tags scenes. Models go through Prompture: claude/…, google/…, ollama/…, or a bare name for the OpenAI-compatible endpoint in Base URL.</p>
-            {text('ai.model', 'Model', 'Provider and name, e.g. claude/claude-opus-5-5 or ollama/qwen3:8b.', { placeholder: 'ollama/qwen3:8b' })}
-            {text('ai.vision_model', 'Vision model', 'Looks at frame grids when tagging scenes. Empty uses Model.', { placeholder: 'ollama/qwen3-vl:8b' })}
-            {text('ai.base_url', 'Base URL', 'Only for a bare model name (OpenAI-compatible) or a remote Ollama.', { placeholder: 'http://localhost:11434/v1' })}
-            {secret('ai.api_key', 'API key', 'Prefer FANSCUT_AI_API_KEY over the config file.')}
-            {secret('catalogues.tmdb_api_key', 'TMDB key', 'Cast for films outside Plex (scene tagging). Prefer FANSCUT_TMDB_API_KEY.')}
+            {text('ai.model', 'Model', 'claude/…, google/…, ollama/…, or a bare name with a Base URL.', { placeholder: 'ollama/qwen3:8b' })}
+            {text('ai.vision_model', 'Vision model', 'Looks at pictures when tagging scenes. Empty uses Model.', { placeholder: 'ollama/qwen3-vl:8b' })}
+            {text('ai.base_url', 'Base URL', 'For an OpenAI-compatible server or a remote Ollama.', { placeholder: 'http://localhost:11434/v1' })}
+            {secret('ai.api_key', 'API key', 'Or set FANSCUT_AI_API_KEY.')}
+            {secret('catalogues.tmdb_api_key', 'TMDB key', 'Cast for films outside Plex. Or set FANSCUT_TMDB_API_KEY.')}
             {num('ai.timeout', 'Timeout', 'Seconds.', { min: 5 })}
           </SettingsSection>
         )}
@@ -375,45 +376,42 @@ export function Settings() {
               hint={hintFor('paths.output_dir')} value={get('paths.output_dir') ?? ''}
               onChange={(v) => put('paths.output_dir', v)} aria-label="Output folder"
               onTest={testPath} />
-            {num('render.ephemeral_days', 'Remove after', 'Days, for renders without “keep”. 0 keeps everything until you delete it.', { min: 0 })}
-            {toggle('render.keep', 'Keep renders', 'Keep renders by default. Off plus a day count = watch and clean up.')}
-            {text('render.language', 'Audio language', 'Preferred audio track, e.g. jpn or eng. Empty uses the first track.', { placeholder: 'jpn' })}
+            {num('render.ephemeral_days', 'Remove after', 'Days, for the ones you don’t keep. 0 is never.', { min: 0 })}
+            {toggle('render.keep', 'Keep renders', 'Never remove them by themselves')}
+            {text('render.language', 'Audio language', 'Empty uses the first track.', { placeholder: 'jpn' })}
             {select('render.series_layout', 'Series fan cut layout', [
               { value: 'folder', label: 'Plex folder (poster and .nfo)' },
               { value: 'flat', label: 'Single file (legacy name)' },
-            ], 'A Plex-style folder with poster.jpg and a .nfo, still named “Title - fan cut.<hash>”. Flat keeps the file directly in the output folder.')}
+            ], undefined)}
           </SettingsSection>
         )}
 
         {active === 'plex-out' && (
           <SettingsSection id="plex-out" title="Add to Plex">
-            <p className="msk-hint">After every build. Needs Plex under Sources; without it, files still land in the output folder.</p>
-            {toggle('render.plex_refresh', 'Rescan', 'Rescan the Plex libraries after a build, so Plex picks up the new file right away.')}
-            {text('render.plex_collection', 'Collection', 'Builds are added to this collection. Empty turns it off.', { placeholder: 'FansCut', mono: false })}
-            {toggle('render.poster', 'Poster', 'Write poster.jpg next to each build: the cut’s own poster when it has one, else a frame from the build.')}
+            {toggle('render.plex_refresh', 'Rescan', 'Plex sees a new movie right away')}
+            {text('render.plex_collection', 'Collection', 'Empty is none.', { placeholder: 'FansCut', mono: false })}
+            {toggle('render.poster', 'Poster', 'Put a poster next to each movie')}
           </SettingsSection>
         )}
 
         {active === 'render' && (
           <SettingsSection id="render" title="Rendering">
-            <p className="msk-hint">Stream copy is used when files match; these apply to re-encodes.</p>
             {select('ffmpeg.container', 'Container', opts(['mkv', 'mp4']))}
             <SelectField id="set-ffmpeg.video_codec" label="Video encoder" options={CODECS} value={get('ffmpeg.video_codec') ?? 'auto'}
-              onChange={(v) => put('ffmpeg.video_codec', v)} hint="Automatic picks HEVC 10-bit for HDR sources, so HDR stays HDR, and H.264 otherwise." />
+              onChange={(v) => put('ffmpeg.video_codec', v)} hint="Automatic keeps HDR as HDR." />
             {toggle('ffmpeg.nvenc', 'NVIDIA GPU', `Encode on an NVIDIA GPU (${get('ffmpeg.video_codec') === 'h264' ? 'h264_nvenc' : get('ffmpeg.video_codec') === 'hevc' ? 'hevc_nvenc' : 'h264_nvenc / hevc_nvenc'})`)}
-            {num('ffmpeg.crf', 'Quality (CRF)', 'Lower is better and bigger. 18–23 is typical.', { min: 0, max: 51 })}
+            {num('ffmpeg.crf', 'Quality (CRF)', 'Lower is better and bigger. 18 to 23 is usual.', { min: 0, max: 51 })}
             {select('ffmpeg.preset', 'Encoder preset', opts(PRESETS))}
-            {text('ffmpeg.audio_bitrate', 'Audio bitrate', 'For stereo. Surround sound is always 5.1 in AC-3 at 640k.')}
+            {text('ffmpeg.audio_bitrate', 'Audio bitrate', 'For stereo.')}
             <PathField label="ffmpeg binary" value={get('ffmpeg.binary') ?? ''} hint="Set in config.yaml." readOnly />
             <PathField label="ffprobe binary" value={get('ffmpeg.probe_binary') ?? ''} hint="Set in config.yaml." readOnly />
-            <PathField label="EffectCraft" value={get('render.effectcraft_cli') || 'Not set'} hint="Renders segments with effects and grades. Empty keeps everything in ffmpeg. Set in config.yaml." readOnly />
-            {toggle('render.effectcraft_grade', 'EffectCraft grades', 'Send segment colour grades through EffectCraft')}
+            <PathField label="EffectCraft" value={get('render.effectcraft_cli') || 'Not set'} hint="For effects. Set in config.yaml." readOnly />
+            {toggle('render.effectcraft_grade', 'EffectCraft grades', 'Colour too')}
           </SettingsSection>
         )}
 
         {active === 'cut' && (
           <SettingsSection id="cut" title="Cut defaults">
-            <p className="msk-hint">Used for every series unless it has its own settings.</p>
             {select('cut.preset', 'Preset', opts(['canon_only', 'canon_mixed', 'everything', 'custom']))}
             {select('cut.unknown_policy', 'Unlabelled episodes', opts(['keep', 'skip']))}
             {num('cut.pad', 'Pad', 'Seconds kept around each cut.', { min: 0, step: 0.5 })}
@@ -426,10 +424,9 @@ export function Settings() {
 
         {active === 'markers' && (
           <SettingsSection id="markers" title="Markers">
-            <p className="msk-hint">Community markers: tags other people made for films you own.</p>
-            {toggle('markers.check', 'Check daily', 'Check for newer markers daily')}
+            {toggle('markers.check', 'Check daily', 'Look for tags other people made')}
             {toggle('markers.auto_install', 'Install', 'Install new markers without asking')}
-            {toggle('markers.share', 'Share yours', 'Offer my markers to the community index (timestamps and tags only)')}
+            {toggle('markers.share', 'Share yours', 'Times and tags only')}
             {toggle('markers.reviewed_only', 'Reviewed only', 'Only moments I reviewed')}
             {toggle('markers.share_people', 'People', 'Include who is on screen')}
             {text('markers.index_url', 'Index')}
@@ -458,28 +455,28 @@ export function Settings() {
                 })}
               </div>
             </Field>
-            {text('posters.ai_model', 'AI posters', "Draws a poster from the cut's stills. The key comes from the environment (OPENAI_API_KEY for openai/…). Empty = off.", { placeholder: 'openai/gpt-image-2' })}
+            {text('posters.ai_model', 'AI posters', "The key comes from the environment, such as OPENAI_API_KEY. Empty is off.", { placeholder: 'openai/gpt-image-2' })}
             <Field label="AI quality"><Segmented label="Quality" value={get('posters.ai_quality') ?? 'medium'} options={QUALITY} onChange={(x) => put('posters.ai_quality', x)} /></Field>
           </SettingsSection>
         )}
 
         {active === 'auto' && (
           <SettingsSection id="auto" title="Automation">
-            <Field label="Sonarr webhook" hint="Add a Webhook connection in Sonarr (Settings, Connect) with this URL. The key in it is FansCut's API key (a new one: Access).">
+            <Field label="Sonarr webhook" hint="In Sonarr: Settings, Connect, Webhook.">
               <WebhookUrl />
             </Field>
-            {toggle('automation.sonarr_webhook', 'Accept webhooks', 'Accept Sonarr webhooks (new episode → detect + render)')}
+            {toggle('automation.sonarr_webhook', 'Accept webhooks', 'A new episode is cut by itself')}
             {toggle('automation.auto_detect', 'Detect first', 'Run OP/ED detection first')}
             {toggle('automation.keep', 'Keep', 'Keep webhook renders')}
             <h3 className="fcs-h3">Scheduled tasks</h3>
-            <p className="msk-hint">Cron: minute hour day month weekday, local time. Empty = off. Saved as you go.</p>
+            <p className="msk-hint">Cron: minute hour day month weekday. Empty is off.</p>
             <Schedules />
           </SettingsSection>
         )}
 
         {active === 'data' && (
           <SettingsSection id="data" title="Filler data">
-            <p className="msk-hint">AniFiller data is downloaded at runtime from the AniFiller project; nothing is bundled. Check their terms before relying on it.</p>
+            <p className="msk-hint">From the AniFiller project.</p>
             {toggle('catalogues.offline', 'Offline mode', 'Never call AniList, Jikan or GitHub')}
             <Field label="Filler data">
               <button className="msk-btn msk-sm" type="button" onClick={refreshFillers} disabled={busy}>Refresh filler data</button>
@@ -491,17 +488,16 @@ export function Settings() {
         {active === 'system' && (
           <SettingsSection id="system" title="Caches & network">
             <CachePanel />
-            {toggle('art.cache_remote', 'Remote art', 'Cache TMDB and TVDB art here, so browsers never contact those sites.')}
-            {num('art.cache_mb', 'Art cache size', 'MB. The oldest images go first past this.', { min: 16 })}
-            {num('network.timeout', 'Server timeout', 'Seconds to wait for Sonarr, Radarr and Plex.', { min: 2 })}
-            {text('network.proxy', 'Outbound proxy', 'For internet calls (catalogues, GitHub, TMDB). Empty = none.', { placeholder: 'http://proxy:3128' })}
-            {toggle('network.proxy_bypass_local', 'Proxy bypass', 'Reach LAN servers (Plex, Sonarr, Radarr) directly')}
+            {toggle('art.cache_remote', 'Remote art', 'Keep posters here')}
+            {num('art.cache_mb', 'Art cache size', 'MB', { min: 16 })}
+            {num('network.timeout', 'Server timeout', 'Seconds, for Sonarr, Radarr and Plex.', { min: 2 })}
+            {text('network.proxy', 'Outbound proxy', 'Empty is none.', { placeholder: 'http://proxy:3128' })}
+            {toggle('network.proxy_bypass_local', 'Proxy bypass', 'Not for servers at home')}
           </SettingsSection>
         )}
 
         {active === 'notify' && (
           <SettingsSection id="notify" title="Notifications">
-            <p className="msk-hint">Sent when a job finishes. Saved with the rest of the settings.</p>
             <NotifyTargets value={get('notify.targets')} onChange={(v) => put('notify.targets', v)} />
           </SettingsSection>
         )}
@@ -509,7 +505,7 @@ export function Settings() {
         {active === 'backup' && (
           <SettingsSection id="backup" title="Backup">
             <Field label="Config backups">
-              <span className="msk-hint">Every save keeps the previous config.yaml as a timestamped .bak copy next to it (the last 5).</span>
+              <span className="msk-hint">The last 5 are kept next to config.yaml.</span>
             </Field>
           </SettingsSection>
         )}
@@ -517,9 +513,7 @@ export function Settings() {
         {active === 'about' && (
           <AboutPanel
             version={st ? `${st.version}${st.commit ? ` (${st.commit})` : ''}` : '…'}
-            versionHint="This is the version that’s running."
             uptime={st ? formatUptime(st.uptime_seconds) : undefined}
-            uptimeHint="How long this process has been running."
             updates={updates.state ? (
               <span role="status" className="msk-status" style={{ color: updates.state.ok === false ? 'var(--bad)' : undefined }}>
                 {updates.state.text}
@@ -548,7 +542,6 @@ export function Settings() {
               { label: 'Docs', href: 'https://github.com/jhd3197/FansCut/blob/dev/docs/index.md' },
               { label: 'Star on GitHub', href: 'https://github.com/jhd3197/FansCut' },
             ]}
-            support={<span className="msk-hint">If FansCut is useful, star the project on GitHub — it helps others find it. MIT license.</span>}
           />
         )}
       </SettingsShell>

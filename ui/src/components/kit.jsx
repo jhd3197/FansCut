@@ -82,13 +82,14 @@ export function Section({ title, count, end, children, id }) {
   );
 }
 
+// The way back. A last step that goes nowhere is this page's own name, and its heading.
 export function Crumbs({ items }) {
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
       {items.map(([label, to, state], i) => (
         <span key={i} className="row" style={{ gap: 8 }}>
           {i > 0 && <span aria-hidden="true">/</span>}
-          {to ? <Link to={to} state={state}>{label}</Link> : <span className="here">{label}</span>}
+          {to ? <Link to={to} state={state}>{label}</Link> : <h1 className="here">{label}</h1>}
         </span>
       ))}
     </nav>
@@ -105,14 +106,14 @@ export function Seg({ label, options, value, onChange }) {
   );
 }
 
-export function Search({ value, onChange, label = 'Search' }) {
+export function Search({ value, onChange, label = 'Search', placeholder = 'Search' }) {
   return (
     <label className="search">
       <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
         <path d="M11 11l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
-      <input aria-label={label} placeholder="Search" value={value} onChange={(e) => onChange(e.target.value)} />
+      <input aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }

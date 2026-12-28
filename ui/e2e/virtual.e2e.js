@@ -22,12 +22,12 @@ test('join films, leave out the odd one, pick credits and play it', async ({ pag
 
   // the picker: a first look, then every 2 s around the frame that was clicked
   await page.getByRole('link', { name: 'Pick where credits start' }).click();
-  await expect(page.getByRole('heading', { name: 'Where do the credits start?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Click where the credits start' })).toBeVisible();
   const frame = page.getByRole('button', { name: '0:45', exact: true });
   await expect.poll(() => frame.locator('img').evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
   await frame.click();
   await page.getByRole('button', { name: '0:21', exact: true }).click();
-  await expect(page.getByLabel('Credits start')).toHaveValue(/^0:2\d\.\d$/);
+  await expect(page.getByRole('textbox', { name: 'Credits start' })).toHaveValue(/^0:2\d\.\d$/);
   await expect(page.getByText(/^The film stops at 0:3\d\./)).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/Stops at 0:3\d, 15 s into the credits/)).toBeVisible();
@@ -60,9 +60,9 @@ test('join films, leave out the odd one, pick credits and play it', async ({ pag
 
   await page.goto('/my-cuts');
   await page.getByRole('link', { name: 'All the Tides' }).click();
-  await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
+  await page.getByRole('button', { name: 'Delete this movie' }).click();
   await page.getByRole('button', { name: 'Delete it? The films stay' }).click();
-  await expect(page).toHaveURL(/\/virtual$/);
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('link', { name: 'All the Tides' })).toHaveCount(0);
 });
 
@@ -89,9 +89,9 @@ test('draws an intermission for the film that comes next', async ({ page, reques
 
 test('finds a film series in the library and joins the films that fit', async ({ page }) => {
   await page.goto('/virtual');
-  await expect(page.getByRole('heading', { name: 'Virtual movies' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Join a series', level: 1 })).toBeVisible();
   // looks by itself: the films have the ids of Toy Story 1 to 3, and the third a larger picture
-  const join = page.getByRole('button', { name: 'Join 2 of them: Toy Story' });
+  const join = page.getByRole('button', { name: 'Join 2: Toy Story' });
   await expect(join).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('Tide Pool Three: it has a 320x240 picture')).toBeVisible();
   await join.click();
@@ -99,15 +99,16 @@ test('finds a film series in the library and joins the films that fit', async ({
   await expect(page.getByRole('heading', { name: 'Toy Story', level: 1 })).toBeVisible();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
   // no Plex here: the page says so, and offers no button that can't work
-  await expect(page.getByRole('link', { name: 'Connect it in Settings' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Connect Plex' })).toBeVisible();
   await expect(page.getByRole('button', { name: /to Plex/ })).toHaveCount(0);
   await page.goto('/virtual');
-  await expect(page.getByRole('heading', { name: 'Yours' })).toBeVisible();
+  await expect(page.getByText('Every series that fits is joined.')).toBeVisible();
   await expect(join).toHaveCount(0); // already done
-  await page.getByRole('link', { name: /^Toy Story\s*2 films/ }).click();
-  await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
+  await page.getByRole('link', { name: 'See your cuts' }).click();
+  await page.getByRole('link', { name: 'Toy Story', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete this movie' }).click();
   await page.getByRole('button', { name: 'Delete it? The films stay' }).click();
-  await expect(page.getByText('None yet.')).toBeVisible();
+  await expect(page).toHaveURL('/');
 });
 
 test('join a show, pick where an episode starts and play it', async ({ page, request, baseURL }) => {
@@ -122,29 +123,28 @@ test('join a show, pick where an episode starts and play it', async ({ page, req
   await expect(page).toHaveURL(/\/virtual\/\w+$/);
   const id = page.url().split('/').pop();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('4 episodes played as one movie')).toBeVisible();
+  await expect(page.getByText(/^4 episodes · /)).toBeVisible();
   await expect(page.getByText('Plays its opening · and its full credits').first()).toBeVisible();
 
   // the second episode from its third second, picked by hand
   await page.getByRole('link', { name: 'Starts and ends' }).click();
-  await expect(page.getByRole('heading', { name: 'Where each episode starts and ends' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Starts and ends' })).toBeVisible();
   await page.getByRole('link', { name: /^S01E02.*: From its beginning/ }).click();
-  await expect(page.getByRole('heading', { name: 'Where does this episode start?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Click where this episode starts' })).toBeVisible();
   const frame = page.getByRole('button', { name: '0:00', exact: true });
   await expect.poll(() => frame.locator('img').evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
-  await page.getByLabel('It starts at').fill('0:03');
+  await page.getByRole('textbox', { name: 'It starts at' }).fill('0:03');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('link', { name: /^S01E02.*: Starts at 0:03/ })).toBeVisible();
 
   // and the first one until its fourth: now they get a join
   await page.getByRole('link', { name: /^S01E01.*: To its end/ }).click();
-  await page.getByLabel('It ends at').fill('0:04');
+  await page.getByRole('textbox', { name: 'It ends at' }).fill('0:04');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('link', { name: /^S01E01.*: Ends at 0:04/ })).toBeVisible();
   await page.getByRole('link', { name: show.title }).click();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 20000 });
   await page.getByRole('link', { name: 'Joins', exact: true }).click();
-  await expect(page.getByText('1 cut, 2 follow as they are.')).toBeVisible();
   await expect(page.getByText(/^Cuts at 0:04 of the movie$/)).toBeVisible();
   const how = page.getByRole('radiogroup', { name: 'How S01E02 follows' });
   await expect(how.getByRole('radio', { name: 'Best' })).toBeChecked();
@@ -174,12 +174,10 @@ test('join a show, pick where an episode starts and play it', async ({ page, req
   await expect(page.getByRole('heading', { level: 1, name: `${show.title} (2)` })).toBeVisible();
   await expect(page.getByText('Ready to play')).toBeVisible({ timeout: 30000 });
   await expect(page.getByText(/stops at 0:04/i).first()).toBeVisible();
-  for (const copy of [true, false]) {
-    await page.goto('/virtual');
-    await page.getByRole('link', { name: copy ? /\(2\)\s*4 episodes/ : /[^)]\s*4 episodes/ }).click();
-    await page.getByRole('button', { name: 'Delete this virtual movie' }).click();
+  for (const { id: one } of (await (await request.get('/api/virtual')).json()).virtual) {
+    await page.goto(`/virtual/${one}`);
+    await page.getByRole('button', { name: 'Delete this movie' }).click();
     await page.getByRole('button', { name: 'Delete it? The episodes stay' }).click();
-    await expect(page).toHaveURL(/\/virtual$/);
+    await expect(page).toHaveURL('/');
   }
-  await expect(page).toHaveURL(/\/virtual$/);
 });
