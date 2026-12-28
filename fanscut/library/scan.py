@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..models import Episode, Movie, Series
@@ -16,6 +18,7 @@ _ABS = [
     re.compile(r"(?:^|[\s._-])(\d{1,4})$"),
 ]
 _YEAR = re.compile(r"\s*\((\d{4})\)\s*$")
+READERS = 8  # folders read at once: over a network almost all of the time is waiting
 
 
 def parse_episode(name: str) -> tuple[int, int, bool] | None:
@@ -42,9 +45,33 @@ def _is_trailer(p: Path, folder: Path) -> bool:
         d.name.lower() == "trailers" for d in p.relative_to(folder).parents)
 
 
+def _folders(root: Path) -> list[Path]:
+    """The folders in it, one for each film or show. Listing a folder says what is one, so no
+    disk is asked again for each of them."""
+    with os.scandir(root) as entries:
+        return sorted(Path(e.path) for e in entries
+                      if not e.name.startswith(".") and e.is_dir())
+
+
 def _videos(root: Path) -> list[Path]:
-    return sorted(p for p in root.rglob("*") if p.suffix.lower() in VIDEO_EXT and p.is_file()
-                  and not _is_trailer(p, root))
+    found: list[Path] = []
+    todo = [str(root)]
+    while todo:
+        at = todo.pop()
+        try:
+            with os.scandir(at) as entries:
+                for e in entries:
+                    if e.is_dir(follow_symlinks=False):
+                        todo.append(e.path)
+                    elif os.path.splitext(e.name)[1].lower() in VIDEO_EXT and e.is_file():
+                        found.append(Path(e.path))
+        except PermissionError:
+            continue
+        except (FileNotFoundError, NotADirectoryError):
+            if at == str(root):  # removed a moment ago
+                return []
+            raise  # any other failure counts: half a list would hide films
+    return sorted(p for p in found if not _is_trailer(p, root))
 
 
 def list_folder_series(root: Path) -> list[Series]:
@@ -52,11 +79,13 @@ def list_folder_series(root: Path) -> list[Series]:
     if not root.is_dir():
         return []
     out = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        eps = scan_series_dir(d)
+    folders = _folders(root)
+    with ThreadPoolExecutor(READERS) as pool:
+        episodes = list(pool.map(scan_series_dir, folders))
+    for d, eps in zip(folders, episodes, strict=True):
         if eps:
             tvdb = _TVDB_TAG.search(d.name)
-            title, year = clean_title(_TVDB_TAG.sub("", d.name).strip())
+            title, year = clean_title(_ID_TAG.sub("", d.name).strip())
             out.append(
                 Series(key=f"folder:{d.name}", source="folder", title=title, year=year,
                        tvdb_id=int(tvdb.group(1)) if tvdb else None,
@@ -82,8 +111,10 @@ def scan_series_dir(d: Path) -> list[Episode]:
 
 
 _TEMP = re.compile(r"(^muxing|\.tmp\b|\.part\b|\.partial\b)", re.IGNORECASE)
-_TMDB_TAG = re.compile(r"\{tmdb[=-](\d+)\}", re.IGNORECASE)
-_TVDB_TAG = re.compile(r"\{tvdb[=-](\d+)\}", re.IGNORECASE)
+# Plex reads "{tmdb-555}", Jellyfin "[tmdbid-555]"
+_TMDB_TAG = re.compile(r"[{\[]tmdb(?:id)?[=-](\d+)[}\]]", re.IGNORECASE)
+_TVDB_TAG = re.compile(r"[{\[]tvdb(?:id)?[=-](\d+)[}\]]", re.IGNORECASE)
+_ID_TAG = re.compile(r"\s*[{\[](?:tmdb|tvdb|imdb)(?:id)?[=-]\w+[}\]]", re.IGNORECASE)
 
 
 _SAMPLE = re.compile(r"(^|[\W_])samples?$", re.IGNORECASE)
@@ -97,18 +128,21 @@ def _is_sample(p: Path, folder: Path) -> bool:
 
 
 def list_movies_folder(root: Path) -> list[Movie]:
-    """One subfolder per movie; '{tmdb-27205}' or '{tmdbid=...}' in the name sets the id."""
+    """One subfolder per movie; '{tmdb-27205}' or '[tmdbid-27205]' in the name sets the id."""
     if not root.is_dir():
         return []
     out = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+    folders = _folders(root)
+    with ThreadPoolExecutor(READERS) as pool:
+        files = list(pool.map(_videos, folders))
+    for d, inside in zip(folders, files, strict=True):
         # a half-finished mux ("muxing.tmp.mkv") never wins over a finished file
-        vids = sorted((p for p in _videos(d) if not _is_sample(p, d)),
+        vids = sorted((p for p in inside if not _is_sample(p, d)),
                       key=lambda p: bool(_TEMP.search(p.name)))
         if not vids:
             continue
         tmdb = _TMDB_TAG.search(d.name)
-        title, year = clean_title(_TMDB_TAG.sub("", d.name).strip())
+        title, year = clean_title(_ID_TAG.sub("", d.name).strip())
         out.append(Movie(key=f"foldermovie:{d.name}", source="folder", title=title, year=year,
                          tmdb_id=int(tmdb.group(1)) if tmdb else None, file=str(vids[0])))
     return out

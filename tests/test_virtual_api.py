@@ -463,14 +463,15 @@ def test_missing_films_are_named(client, library, series):
     assert s["films"][1]["title"] == "Tide Pool Two"
 
 
-def test_looking_waits_while_a_movie_is_getting_ready(client, series, monkeypatch):
+@pytest.mark.parametrize("kind", ["virtual_prepare", "timeline_sync"])
+def test_looking_waits_while_a_movie_is_getting_ready(client, series, monkeypatch, kind):
     real, asked, said = client.core.jobs.list, [], []
     monkeypatch.setattr(finder.time, "sleep", lambda s: None)
     progress = client.core.jobs.update
 
     def jobs(**kw):
         asked.append(1)
-        running = [{"kind": "virtual_prepare", "status": "running", "payload": {}}] if len(asked) < 4 else []
+        running = [{"kind": kind, "status": "running", "payload": {}}] if len(asked) < 4 else []
         return running + real(**kw)
 
     def update(*a, **kw):
