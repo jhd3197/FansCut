@@ -48,12 +48,16 @@ def poster_ai_discard(core: CoreDep, tid: str, name: str) -> dict[str, Any]:
 
 
 @router.get("/timelines/{tid}/poster")
-def poster_file(core: CoreDep, tid: str, own: bool = False) -> FileResponse:
+def poster_file(core: CoreDep, tid: str, own: bool = False,
+                w: int = Query(0, ge=0, le=2000)) -> FileResponse:
     """The poster picked for the cut, else the one it came with (`own`: only that one); 404
-    when it has none."""
+    when it has none. `w`: a JPEG about that wide, for a page."""
     p = core.posters.own(tid) if own else core.posters.current(tid)
     if p is None:
         raise NotFoundError("this cut has no poster")
+    if w and (small := core.art.small(p, w)) != p:
+        return FileResponse(small, media_type="image/jpeg",
+                            headers={"Cache-Control": "no-cache"})
     kind = {".jpg": "jpeg", ".webp": "webp"}.get(p.suffix, "png")
     return FileResponse(p, media_type=f"image/{kind}", headers={"Cache-Control": "no-cache"})
 

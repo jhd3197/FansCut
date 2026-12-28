@@ -12,6 +12,14 @@ own none of them.
 The poster a cut comes with is now shown on the cut and in My cuts too, and it is one of the
 choices under **New poster**. Before, only the built film had it.
 
+Posters are there at once. A poster that only Plex has was fetched while you looked at the
+page, a few at a time, so tiles stayed empty for seconds. FansCut now gets them ahead of time,
+starting when it starts, and makes the covers of your categories then too.
+
+A cut or a playlist without a poster of its own shows the posters of its films in My cuts and
+on its page, like on Discover, instead of a drawing. A category's cover has all of its films
+again: the ones whose poster came from Radarr were left out.
+
 **End titles.** A scene's title can now stand on black: the picture fades out and the words
 come up large in the middle, while the music goes on. In the full editor choose **End, on
 black** under the title. The small title in the corner stays as it was, except in HDR films,

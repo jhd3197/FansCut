@@ -22,13 +22,18 @@ import re
 import threading
 import time
 from collections import Counter
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from marcarr.common.errors import AppError, NotFoundError
 
+from .art import art_ref
+from .library.service import Library, same_show, tmdb_of
+
 if TYPE_CHECKING:
     from .core import Core
+    from .models import Movie, Series
 
 log = logging.getLogger("fanscut.posters")
 
@@ -96,6 +101,52 @@ def to_jpeg(src: Path, dst: Path) -> None:
         im.convert("RGB").save(dst, "JPEG", quality=90)
 
 
+class FilmPosters:
+    """The posters in the library of what a cut is made from, for a cut without its own. The
+    library is read once, when the first cut asks."""
+
+    def __init__(self, library: Library):
+        self.library = library
+
+    @cached_property
+    def films(self) -> list[Movie]:
+        return self.library.list_movies()[0]
+
+    @cached_property
+    def by_tmdb(self) -> dict[int, Movie]:
+        out: dict[int, Movie] = {}
+        for m in self.films:
+            if n := tmdb_of(m):
+                out.setdefault(n, m)
+        return out
+
+    @cached_property
+    def shows(self) -> list[Series]:
+        return self.library.list_series()[0]
+
+    def of_cut(self, doc: dict[str, Any], series_key: str) -> list[str]:
+        """In the order the cut first shows them."""
+        shown = (s["src"] for p in doc.get("parts", []) for s in p["segments"])
+        about = doc.get("sources", {})
+        sources = [about[k] for k in dict.fromkeys([*shown, *about]) if k in about]
+        found: list[Any] = [self.by_tmdb.get(s.get("tmdb", 0)) for s in sources
+                            if s.get("kind") == "movie"]
+        if any(s.get("kind", "episode") == "episode" for s in sources):
+            found.insert(0, next((s for s in self.shows if s.key == series_key), None)
+                         or same_show(self.shows, doc.get("series") or {}))
+        return list(dict.fromkeys(art_ref(x) for x in found if x))
+
+    def of_playlist(self, detail: dict[str, Any]) -> list[str]:
+        """Its films by key, or by title when Plex or Radarr gave them another key since."""
+        keys, titles = detail.get("keys") or [], detail.get("films") or []
+        by_key = {m.key: m for m in self.films}
+        by_title = {m.title: m for m in self.films}
+        n = max(len(keys), len(titles))
+        found = [by_key.get(k) or by_title.get(t) for k, t in zip(
+            [*keys, *[""] * (n - len(keys))], [*titles, *[""] * (n - len(titles))], strict=True)]
+        return list(dict.fromkeys(art_ref(m) for m in found if m))
+
+
 class Posters:
     def __init__(self, core: Core):
         self.core = core
@@ -142,11 +193,18 @@ class Posters:
             task = dict(self._tasks.get(tid) or {})
         meta = self._meta(tid)
         own = self.own(tid)
+        art: list[str] = []
+        if not self.current(tid):  # then the page shows its films' posters
+            row = self.core.db.one("SELECT series_key, doc FROM timelines WHERE id = ?", (tid,))
+            if row:
+                art = FilmPosters(self.core.library).of_cut(
+                    json.loads(row["doc"]), row["series_key"])
         return {
             "takes": [{"name": n, **(meta.get(n) or {})} for n in self.takes(tid)],
             "chosen": meta.get("chosen") if self.chosen(tid)
             else f"own-{own.stat().st_mtime_ns}" if own else None,
             "own": bool(own),
+            "art": art,
             "task": task or None,
             "model": self.core.cfg.posters.ai_model,
         }
