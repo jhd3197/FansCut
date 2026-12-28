@@ -1,0 +1,328 @@
+"""A teaser goes under its film in Plex: a copy in the film's own folder, and never a film of
+its own. Small films, and a Plex that finds trailers the way the real one does."""
+
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+import responses
+from fastapi.testclient import TestClient
+
+from fanscut.library.scan import list_folder_series, list_movies_folder
+from fanscut.server import create_app
+from fanscut.timeline import teaser
+from fanscut.virtual import plex as plexes
+from tests.conftest import PLEX, needs_ffmpeg
+from tests.test_built_plex import FolderPlex, add, build
+from tests.test_virtual import film
+
+POOL = "Tide Pool (2001) {tmdb-901}"
+TWO = "Tide Pool Two (2003) {tmdb-902}"
+SHOW = "Harbor Lights (2005) {tvdb-555}"
+
+
+def is_trailer(f: Path) -> bool:
+    return f.stem.endswith("-trailer") or f.parent.name == "Trailers"
+
+
+class TrailerPlex(FolderPlex):
+    """Trailers are no films to it, and it sees them only when it looks at the film again."""
+
+    def __init__(self, films: Path, shows: Path):
+        super().__init__()
+        self.sections[0]["Location"] = [{"path": str(films)}]
+        self.sections.append({"key": "2", "type": "show", "title": "TV Shows", "scanner": "",
+                              "agent": "tv.plex.agents.series", "Location": [{"path": str(shows)}]})
+        self.extras, self.sleeps = {}, False
+        self.items = {str(films / n / f"{n}.mkv"): str(100 + i) for i, n in enumerate((POOL, TWO))}
+        self.show = {"ratingKey": "300", "title": "Harbor Lights", "year": 2005,
+                     "Guid": [{"id": "tvdb://555"}], "Location": [{"path": str(shows / SHOW)}]}
+
+    def answer(self, method, path, q, body):
+        if path == "/library/sections/2/all":
+            return {"Metadata": [{k: v for k, v in self.show.items() if k != "Location"}]}
+        if path == "/library/metadata/300/allLeaves":
+            at = sorted(Path(self.show["Location"][0]["path"]).glob("Season*/*.mkv"))
+            return {"Metadata": [{"ratingKey": str(301 + i), "parentIndex": 1, "index": i + 1,
+                                  "title": f.stem, "duration": 6000, "Media": [
+                                      {"duration": 6000, "Part": [{"file": str(f)}]}]}
+                                 for i, f in enumerate(at)]}
+        if path == "/library/metadata/300" and method == "GET":
+            return {"Metadata": [self.show]}
+        if m := re.fullmatch(r"/library/metadata/(\d+)/refresh", path):
+            at = (self.show["Location"][0]["path"] if m[1] == "300" else
+                  os.path.dirname(next(f for f, k in self.items.items() if k == m[1])))
+            if not self.sleeps:
+                self.extras[m[1]] = [str(f) for f in sorted(Path(at).glob("Trailers/*.mkv"))]
+            return {}
+        if m := re.fullmatch(r"/library/metadata/(\d+)/extras", path):
+            return {"Metadata": [{"ratingKey": "9", "type": "clip", "Media": [
+                {"Part": [{"file": f}]}]} for f in self.extras.get(m[1], [])]}
+        out = super().answer(method, path, q, body)
+        if path.endswith(("/all", "/refresh")) and out and "Metadata" in out:
+            self.items = {f: k for f, k in self.items.items() if not is_trailer(Path(f))}
+            out["Metadata"] = [{**x, "title": re.sub(r" [({].*", "", x["title"])}
+                               for x in out["Metadata"] if not is_trailer(
+                Path(x["Media"][0]["Part"][0]["file"]))]
+        return out
+
+
+@pytest.fixture
+def films(tmp_path, small) -> Path:
+    root = tmp_path / "films"
+    for name in (POOL, TWO):
+        (root / name).mkdir(parents=True)
+        os.link(small, root / name / f"{name}.mkv")
+    season = tmp_path / "shows" / SHOW / "Season 01"
+    season.mkdir(parents=True)
+    for n in (1, 2):
+        os.link(small, season / f"Harbor Lights - S01E0{n}.mkv")
+    return root
+
+
+@pytest.fixture(scope="module")
+def small(tmp_path_factory) -> Path:
+    return Path(film(tmp_path_factory.mktemp("small") / "film.mkv", seconds=6, tone=300))
+
+
+@pytest.fixture
+def plex(cfg, films, tmp_path):
+    fake = TrailerPlex(films, tmp_path / "shows")
+    cfg.library.plex.url, cfg.library.plex.token = PLEX, "tok"
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rs:
+        for method in ("GET", "POST", "PUT", "DELETE"):
+            rs.add_callback(method, re.compile(re.escape(PLEX) + "/.*"), fake)
+        yield fake
+
+
+@pytest.fixture
+def client(cfg, tmp_path, films, plex, monkeypatch):
+    cfg.library.movies.path = str(films)
+    cfg.library.folder.path = str(tmp_path / "shows")
+    cfg.catalogues.offline = True
+    cfg.paths.output_dir = str(tmp_path / "output")
+    monkeypatch.setattr(plexes, "ASK_AGAIN", 0.0)
+    monkeypatch.setattr(plexes, "FOUND_IN", 0.5)
+    monkeypatch.setattr(plexes.time, "sleep", lambda s: None)
+    with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
+        c.core = c.app.state.core  # type: ignore[attr-defined]
+        yield c
+
+
+def cut(client, title="Tide Pool", films=(901,), show=False, category="Teaser", **more) -> str:
+    """A cut of two scenes, matched but not built."""
+    if show:
+        key = client.get("/api/library/series").json()["series"][0]["key"]
+        sources = {"S01E01": {"duration": 6}, "S01E02": {"duration": 6}}
+    else:
+        key = f"movie:{films[0]}"
+        sources = {f"M{t}": {"kind": "movie", "tmdb": t, "duration": 6} for t in films}
+    used = list(sources)
+    segs = [{"src": used[0], "start": 1, "end": 2}, {"src": used[-1], "start": 3, "end": 4}]
+    doc = {"schema": 2, "kind": "timeline", "title": title, "series": {"title": title},
+           "category": category, "sources": sources,
+           "parts": [{"title": "Teaser", "segments": segs}], **more}
+    made = client.post(f"/api/series/{key}/timelines", json=doc)
+    assert made.status_code == 201, made.text
+    tid: str = made.json()["id"]
+    client.post(f"/api/timelines/{tid}/sync")
+    client.core.worker.run_pending()
+    return tid
+
+
+def there(folder: Path) -> list[str]:
+    return sorted(str(f.relative_to(folder)).replace("\\", "/") for f in folder.rglob("*")
+                  if f.is_file())
+
+
+@needs_ffmpeg
+def test_a_teaser_goes_under_its_film(client, plex, films):
+    tid = cut(client)
+    made = build(client, tid, to_plex=True)
+    out = Path(made["outputs"][0])
+    assert out.parent.name == "Tide Pool teaser" and out.name == "Tide Pool teaser-trailer.mkv"
+    assert not list(out.parent.glob("*.nfo"))  # it would make a film of it
+
+    seen = client.get(f"/api/cuts/{tid}/in-plex").json()
+    assert seen["job"]["message"] == "It is in Plex, under Tide Pool"
+    assert seen["under"] == "Tide Pool" and seen["added"] == {"library": "Movies"}
+    assert there(films / POOL) == ["Tide Pool (2001) {tmdb-901}.mkv", "Trailers/Teaser.mkv"]
+    assert (films / POOL / "Trailers" / "Teaser.mkv").read_bytes() == out.read_bytes()
+    # no library of its own, not in the collection of cuts, and the button opens the film
+    assert [s["title"] for s in plex.sections] == ["Movies", "TV Shows"]
+    assert not [c for c in plex.calls if "collections" in c[1]]
+    assert client.get(f"/api/cuts/{tid}/plex").json()["url"].endswith("%2Fmetadata%2F100")
+
+    # built again it is one teaser, not two; FansCut takes it for no film either
+    build(client, tid)
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["job"]["status"] == "done"
+    assert there(films / POOL)[1:] == ["Trailers/Teaser.mkv"]
+    movies = client.get("/api/library/movies?refresh=true").json()["movies"]
+    assert sorted(m["title"] for m in movies) == ["Tide Pool", "Tide Pool Two"]
+
+    # the cut goes, and its teaser with it; the film stays
+    client.delete(f"/api/timelines/{tid}")
+    assert there(films / POOL) == ["Tide Pool (2001) {tmdb-901}.mkv"]
+    assert not (films / POOL / "Trailers").exists() and plex.extras["100"] == []
+    assert out.is_file() and not client.core.plex_items("cut")
+
+
+@needs_ffmpeg
+def test_what_was_in_the_folder_stays(client, films):
+    box = films / POOL / "trailers"
+    box.mkdir()
+    (box / "teaser.mp4").write_bytes(b"theirs")
+    tid = cut(client)
+    build(client, tid)
+    assert add(client, tid)["added"]
+    assert there(films / POOL / "trailers") == ["Teaser 2.mkv", "teaser.mp4"]
+
+    # another file under our name is not ours to touch either
+    (box / "Teaser 2.mkv").write_bytes(b"theirs too")
+    build(client, tid)
+    assert there(box) == ["Teaser 2.mkv", "Teaser 3.mkv", "teaser.mp4"]
+    client.delete(f"/api/timelines/{tid}")
+    assert there(box) == ["Teaser 2.mkv", "teaser.mp4"]
+    assert (box / "teaser.mp4").read_bytes() == b"theirs"
+
+
+@needs_ffmpeg
+def test_a_teaser_of_a_show_goes_in_the_shows_folder(client, plex, tmp_path):
+    tid = cut(client, "The Lamp", show=True)
+    build(client, tid)
+    seen = add(client, tid)
+    assert seen["job"]["message"] == "It is in Plex, under Harbor Lights"
+    assert seen["added"] == {"library": "TV Shows"} and seen["under"] == "Harbor Lights"
+    assert "Trailers/The Lamp.mkv" in there(tmp_path / "shows" / SHOW)
+    assert plex.extras["300"]
+    shows = list_folder_series(tmp_path / "shows")
+    assert [s.episode_count for s in shows] == [2]
+
+
+@needs_ffmpeg
+def test_it_says_what_is_in_the_way(client, plex, films, monkeypatch):
+    plex.sleeps = True  # Plex takes its time
+    tid = cut(client)
+    build(client, tid)
+    seen = add(client, tid)
+    assert seen["job"]["status"] == "failed" and "does not show it yet" in seen["job"]["message"]
+    assert seen["added"] is None
+    plex.sleeps = False
+    assert add(client, tid)["added"] and there(films / POOL)[1:] == ["Trailers/Teaser.mkv"]
+    client.delete(f"/api/timelines/{tid}")
+
+    # a library FansCut can only read: said before the build, not after it
+    def no(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    tid = cut(client)
+    with monkeypatch.context() as m:
+        m.setattr(teaser.tempfile, "TemporaryFile", no)
+        job = client.post(f"/api/timelines/{tid}/render", json={"to_plex": True}).json()
+        client.core.worker.run_pending()
+    done = client.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "failed" and "can't write in" in done["message"]
+    build(client, tid)
+    with monkeypatch.context() as m:
+        m.setattr(teaser.shutil, "copyfile", no)
+        said = add(client, tid)["job"]
+    assert said["status"] == "failed" and "Put " in said["message"]
+    assert there(films / POOL) == ["Tide Pool (2001) {tmdb-901}.mkv"]
+
+    plex.items = {f: k for f, k in plex.items.items() if k != "100"}
+    monkeypatch.setattr(TrailerPlex, "answer", lambda self, method, path, q, body: (
+        {"Metadata": []} if path.endswith("/all") else FolderPlex.answer(
+            self, method, path, q, body)))
+    assert "Tide Pool is not in Plex" in add(client, tid)["job"]["message"]
+
+
+@needs_ffmpeg
+def test_films_in_one_folder_get_no_trailers(client, plex, films):
+    core = client.core
+    two = films / POOL / f"{TWO}.mkv"
+    os.link(films / TWO / f"{TWO}.mkv", two)
+    doc = {"category": "Teaser", "title": "Tide Pool", "sources": {
+        "M901": {"kind": "movie", "tmdb": 901}}, "parts": [{"segments": [{"src": "M901"}]}]}
+    real = core.library.list_movies
+
+    def flat(merged=True):
+        found, errors = real(merged)
+        for m in found:
+            m.file = str(films / POOL / f"{TWO if m.tmdb_id == 902 else POOL}.mkv")
+        return found, errors
+    core.library.list_movies = flat
+    with pytest.raises(Exception, match="a folder of its own"):
+        core.built_in_plex.trailers.place(doc, "movie:901")
+
+
+@needs_ffmpeg
+def test_other_cuts_are_films_as_before(client, plex, tmp_path):
+    tid = cut(client, "Both Tides", films=(901, 902))  # a teaser of two films has none to go under
+    made = build(client, tid, to_plex=True)
+    assert Path(made["outputs"][0]).name == "Both Tides.mkv"
+    seen = client.get(f"/api/cuts/{tid}/in-plex").json()
+    assert seen["under"] == "" and seen["added"] == {"library": "FansCut movies"}
+
+
+@needs_ffmpeg
+def test_a_trailer_that_was_a_film_there_moves_under_its_film(client, plex, tmp_path):
+    tid = cut(client, "Tide Pool trailer", category="Trailer")
+    build(client, tid)
+    old = str(tmp_path / "output" / "Tide Pool trailer")
+    plex.library("FansCut movies")
+    plex.sections[2]["Location"] = [{"path": "X:\\"}, {"path": old}]
+    client.core._remember_plex("cut", tid, "9", "Tide Pool trailer", {
+        "section": "3", "library": "FansCut movies", "file": "x", "folder": old})
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["added"] is None
+    assert add(client, tid)["added"] == {"library": "Movies"}
+    assert plex.sections[2]["Location"] == [{"path": "X:\\"}]
+
+
+def test_what_a_teaser_goes_under():
+    def doc(*srcs, category="Teaser", parts=1):
+        have = {"M1": {"kind": "movie", "tmdb": 1}, "M1x": {"kind": "movie", "tmdb": 1,
+                "edition": "Extended"}, "M2": {"kind": "movie", "tmdb": 2}, "S01E01": {}}
+        part = {"segments": [{"src": s} for s in srcs]}
+        return {"category": category, "sources": have, "parts": [part] * parts}
+    assert teaser.goes_under(doc("M1", "M1x"))["tmdb"] == 1
+    assert teaser.goes_under(doc("S01E01")) == {}
+    assert teaser.goes_under(doc("M1", category="A trailer")) is not None
+    for no in (doc("M1", "M2"), doc("M1", "S01E01"), doc("M1", category="Short"), doc(),
+               doc("M1", parts=2), {"parts": [], "title": "x"}):
+        assert teaser.goes_under(no) is None
+    assert teaser.name("Tide Pool: Two") == "Tide Pool Two teaser"
+    assert teaser.name("The Tide Teaser") == "The Tide Teaser"
+
+
+def test_the_shows_folder_is_the_one_plex_names(cfg):
+    class Here:
+        core = type("Core", (), {"cfg": cfg})
+    find = teaser.Trailers._show_folder
+    one = Path("/shows/Harbor Lights/Book One/a.mkv")
+    assert find(Here, one, ["/other/Harbor Lights", "/shows/Harbor Lights"]) == (
+        Path("/shows/Harbor Lights"), "/shows/Harbor Lights")
+    assert find(Here, one, ["D:\\TV\\Harbor Lights"])[1] == "D:\\TV\\Harbor Lights"
+    two = Path("/shows/Harbor Lights/Season 01/a.mkv")
+    assert find(Here, two, [])[0] == Path("/shows/Harbor Lights")
+
+
+def test_a_trailer_is_never_the_film(tmp_path):
+    at = tmp_path / "Waves (2001)"
+    (at / "Trailers").mkdir(parents=True)
+    for f in ("Waves (2001).mkv", "Trailers/Teaser.mkv", "A-trailer.mp4"):
+        (at / f).write_bytes(b"x")
+    assert [Path(m.file).name for m in list_movies_folder(tmp_path)] == ["Waves (2001).mkv"]
+    show = tmp_path / "shows" / "Harbor Lights"
+    (show / "Trailers").mkdir(parents=True)
+    (show / "Trailers" / "Teaser 2.mkv").write_bytes(b"x")
+    assert list_folder_series(tmp_path / "shows") == []
+
+
+def test_the_mark_is_kept_on_the_cut(client):
+    tid = cut(client, category="")
+    client.core.shares._mark(tid, True)
+    row = client.core.db.one("SELECT doc FROM timelines WHERE id = ?", (tid,))
+    assert teaser.is_teaser(json.loads(row["doc"]))
+    client.core.shares._mark(tid, False)
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["under"] == ""

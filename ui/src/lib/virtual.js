@@ -267,6 +267,10 @@ export function plexStep(s) {
   return s.job?.status === 'failed' ? 'failed' : 'new';
 }
 
+// A teaser goes under its film in Plex, which takes a trailer only from the film's own folder.
+export const isTeaser = (category) => /\b(teaser|trailer)\b/i.test(category || '');
+export const underHow = (title) => `FansCut puts a copy in the folder of ${title} for that.`;
+
 // Where it stands with its better copies: '' (not known yet), 'none', 'partly' and 'made' (off,
 // with some or all of them there), 'making', 'failed', 'waiting' (some are missing and nobody is
 // at it), 'ready' (all are there and it is being prepared), 'playing', or 'leaving'.

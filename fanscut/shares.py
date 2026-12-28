@@ -23,7 +23,7 @@ from marcarr.common.errors import AppError, NotFoundError
 
 from .library.service import same_show
 from .schema import dumps
-from .timeline import recipe
+from .timeline import recipe, teaser
 from .virtual import finder, sharing
 from .virtual.plex import ITEM
 
@@ -43,7 +43,6 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 LINK_RE = re.compile(r"://|\bwww\.|\b[a-z0-9-]+\."
                      r"(com|net|org|io|xyz|info|ru|cn|top|shop|site|online|link|gg|tv|app)\b", re.I)
 KEPT = ("schema", "kind", "title", "series", "sources", "parts", "toggles", "variants")
-TEASER = re.compile(r"\b(teaser|trailer)\b", re.I)  # in a cut's category
 WORDS = ("desc", "note")  # what a scene's maker wrote on it: stays here
 GONE = "The community can't be reached right now. Try again later"
 
@@ -427,11 +426,19 @@ class Shares:
 
     def _is_teaser(self, kind: str, xid: str) -> bool:
         """What the cut says it is, until its maker says it on the share page."""
-        return kind == "timeline" and bool(TEASER.search(self._doc(kind, xid).get("category", "")))
+        return kind == "timeline" and teaser.is_teaser(self._doc(kind, xid))
+
+    def _mark(self, xid: str, on: bool) -> None:
+        """What its maker says on the share page counts for the cut here too: in Plex a teaser
+        goes under its film."""
+        doc = self._doc("timeline", xid)
+        if teaser.is_teaser(doc) != on:
+            doc["category"] = teaser.CATEGORY if on else ""
+            self.core.db.execute("UPDATE timelines SET doc = ? WHERE id = ?", (dumps(doc), xid))
 
     def submit(self, kind: str, xid: str, name: str, by: str, note: str,
-               teaser: bool | None = None) -> None:
-        """Queue sending it, or sending its changes. `teaser`: None = as it was."""
+               is_teaser: bool | None = None) -> None:
+        """Queue sending it, or sending its changes. `is_teaser`: None = as it was."""
         ref = self._ref(kind, xid)
         words = {"name": _said(name, "name", MAX_NAME), "by": _said(by, "name to share under",
                                                                    MAX_BY, True),
@@ -440,7 +447,9 @@ class Shares:
         if now["wrong"]:
             raise AppError(now["wrong"])
         row = self._row(ref)
-        is_teaser = kind == "timeline" and (now["teaser"] if teaser is None else teaser)
+        if kind == "timeline" and is_teaser is not None:
+            self._mark(xid, is_teaser)
+        is_teaser = kind == "timeline" and (now["teaser"] if is_teaser is None else is_teaser)
         self._save(ref, key=row["key"] or secrets.token_urlsafe(32),
                    doc={**row["doc"], **words, "teaser": is_teaser})
         self.core.worker.submit(KIND, f"Share {words['name']}", {"ref": ref})
@@ -505,7 +514,7 @@ class Shares:
         else:
             cut = recipe.validate(self.core._fill_movie_durations(doc))
             if entry["teaser"]:
-                cut["category"] = "Teaser"
+                cut["category"] = teaser.CATEGORY
             tl = self.core.create_timeline(self.core._timeline_key(cut), cut)
             kind, xid = "timeline", tl["id"]
             missing = [m["note"] or m["src"] for m in tl["missing"]

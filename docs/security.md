@@ -64,4 +64,6 @@ is used, like any cut file.
 ## Your files
 
 The library is read-only to FansCut; cuts are written to the output folder
-only. It never writes next to your originals.
+only. The one exception is a teaser: **Add to Plex** puts a copy of it in the folder
+`Trailers` of its film, because Plex takes trailers only from there. It never changes
+or replaces a file of yours.

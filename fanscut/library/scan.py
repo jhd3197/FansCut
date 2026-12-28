@@ -36,8 +36,15 @@ def clean_title(folder: str) -> tuple[str, int | None]:
     return (folder[: m.start()].strip(), int(m.group(1))) if m else (folder.strip(), None)
 
 
+def _is_trailer(p: Path, folder: Path) -> bool:
+    """A trailer the way media servers keep them next to a film: it is not the film."""
+    return p.stem.lower().endswith("-trailer") or any(
+        d.name.lower() == "trailers" for d in p.relative_to(folder).parents)
+
+
 def _videos(root: Path) -> list[Path]:
-    return sorted(p for p in root.rglob("*") if p.suffix.lower() in VIDEO_EXT and p.is_file())
+    return sorted(p for p in root.rglob("*") if p.suffix.lower() in VIDEO_EXT and p.is_file()
+                  and not _is_trailer(p, root))
 
 
 def list_folder_series(root: Path) -> list[Series]:
