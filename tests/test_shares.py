@@ -457,7 +457,8 @@ def test_a_share_that_took_long_still_arrives(people):
         now = share(ana, "virtual", join(ana))
         assert now["shared"], now["job"]
         assert list(fake.cuts) == ["tides"]
-        assert ana.delete("/api/community/tides").status_code == 200
+        r = ana.delete("/api/community/tides")
+        assert r.status_code == 200
         assert not fake.cuts
 
 
