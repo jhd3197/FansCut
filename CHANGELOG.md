@@ -9,6 +9,12 @@ films' own files stay as they are. The steps are done by Real-ESRGAN or by NVIDI
 effects for RTX cards; FansCut downloads them when you press the button.
 See `docs/virtual-movies.md`.
 
+Ready-made and shared movies now join at the exact frame in other releases of the films
+too. A film's start or end could be up to five frames off there, so a bit of the wrong shot
+showed at a join; a film could even start a few seconds early for it.
+
+Where a scene ends on black, **Sync** no longer moves the cut two frames too early.
+
 ## 0.1.10
 
 The first page now gets a new FansCut going. The ready-made movies you have the films for

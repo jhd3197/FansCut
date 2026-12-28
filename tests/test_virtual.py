@@ -255,6 +255,8 @@ def test_a_start_steps_back_to_a_picture_that_needs_no_other(tmp_path):
     assert len(index.keys) > 5 and mkv.start_point(head, index, 5000) == 0
     closed = part(film(tmp_path / "closed.mkv"), start=900)
     assert closed.start == 0  # the next one would be past the wanted point
+    # by one frame is fine; its sound begins a little before the picture at 1000
+    assert 800 < part(tmp_path / "closed.mkv", start=960).start <= 1000
 
 
 @needs_ffmpeg
