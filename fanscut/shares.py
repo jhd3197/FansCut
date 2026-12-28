@@ -277,9 +277,7 @@ class Shares:
 
         shows = self.core.library.list_series()[0] if entries else []
         movies = self.core.library.list_movies()[0] if entries else []
-        # the same films each kind finds when it is made: joining also goes by title and year
-        films = {"joined": finder.by_tmdb(movies),
-                 "scenes": {m.tmdb_id: m for m in movies if m.tmdb_id and m.file}}
+        films = finder.by_tmdb(movies)  # by title and year too, as when a cut is made
         there = self._there()
         mine, added = {}, {}
         for r in self.core.db.query("SELECT ref, cut, key FROM shares WHERE cut != ''"):
@@ -300,7 +298,7 @@ class Shares:
             sources, art = [], []
             for s in e["sources"]:
                 hit: Any = (show_of(s) if "episodes" in s
-                            else films[e["made"]].get(s["tmdb"]))
+                            else films.get(s["tmdb"]))
                 have = int(hit is not None)  # films; or how many of the episodes
                 if hit and "episodes" in s:
                     have = min(hit.episode_count, s["episodes"])
