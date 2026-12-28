@@ -13,6 +13,7 @@ from marcarr.common.errors import AppError, NotFoundError
 from . import community
 from .art import art_ref
 from .core import Core
+from .library import known
 from .render import ffmpeg
 from .timeline import recipe as tl_recipe
 
@@ -84,8 +85,9 @@ class OneClick:
             movie = (self.core.library.find_movie(s.get("tmdb"), edition=edition)
                      if s.get("kind") == "movie" else None)
             films.append({
-                "src": src, "title": s.get("title") or s.get("note")
-                or (movie.title if movie else src),
+                "src": src, "title": known.called(
+                    s, s.get("title") or s.get("note") or (movie.title if movie else ""))
+                or self._listed(s.get("tmdb")) or src,
                 "edition": edition, "have": bool(path), "optional": bool(s.get("optional")),
                 "unsure": bool(path and movie and edition
                                and edition.lower() not in
@@ -99,6 +101,12 @@ class OneClick:
         return {"title": doc["title"], "tagline": doc.get("tagline") or "",
                 "by": credits.get("author") or "", "parts": len(doc["parts"]),
                 "runtime": round(runtime) if kept else 0, "films": films}
+
+    def _listed(self, tmdb: int | None) -> str:
+        """What the community list calls a film that isn't here. A cut's file may only have its
+        number, and nobody can look for a film called FILM1."""
+        return next((s["title"] for e in (self.core._index() if tmdb else [])
+                     for s in e["sources"] if s.get("tmdb") == tmdb), "")
 
     def _how_long(self, doc: dict[str, Any], key: str, runtime: float) -> dict[str, Any]:
         """Seconds to make it, and on the graphics card when there is one that isn't used."""

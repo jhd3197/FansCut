@@ -147,6 +147,23 @@ def test_a_look_says_what_it_takes_and_adds_nothing(client, sonarr_mock):
     assert client.get("/api/cuts").json()["cuts"] == []
 
 
+def test_a_look_names_the_films_that_are_not_here(client, sonarr_mock):
+    """A cut's file may only have their numbers. FansCut knows some, the list names others."""
+    from fanscut.library.known import KNOWN_MOVIES
+
+    k = KNOWN_MOVIES[0]
+    ids = {"ONE": k["tmdb"], "TWO": 902, "THREE": 903}
+    doc = {**TOOK, "sources": {s: {"kind": "movie", "tmdb": n} for s, n in ids.items()},
+           "parts": [{"title": "Took", "segments": [
+               {"src": s, "start": 1.0, "end": 9.0} for s in ids]}]}
+    sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [
+        {**ENTRY, "sources": [{"tmdb": 902, "title": "Harbor Lights"}]}]})
+    sonarr_mock.add(responses.GET, "https://raw.githubusercontent.com/jhd3197/took/HEAD/"
+                    "fanscut.json", body=json.dumps(doc))
+    out = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/took"}).json()
+    assert [f["title"] for f in out["films"]] == [k["title"], "Harbor Lights", "THREE"]
+
+
 def test_a_look_finds_the_episodes_of_a_show(client, sonarr_mock):
     """Episodes are found by their show, and a cut that isn't added yet has to look it up."""
     def look(repo, series):
