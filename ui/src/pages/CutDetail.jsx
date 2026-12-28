@@ -166,6 +166,7 @@ function PosterPicker({ id, title, sub, stills, ai, onClose }) {
   const task = data.task;
   const running = task?.status === 'running';
   const [pick, setPick] = useState(() => {
+    if (chosen.startsWith('own-')) return { kind: 'own' };
     if (chosen.startsWith('frame-')) return { kind: 'frame' };
     if (chosen.startsWith('title-')) return { kind: 'title' };
     if (chosen) return { kind: 'ai', name: chosen };
@@ -203,6 +204,10 @@ function PosterPicker({ id, title, sub, stills, ai, onClose }) {
         if (pick.name !== chosen) await api(`/timelines/${enc(id)}/poster/ai/${encodeURIComponent(pick.name)}/keep`, { method: 'POST' });
         return;
       }
+      if (pick.kind === 'own') {
+        if (!chosen.startsWith('own-')) await api(`/timelines/${enc(id)}/poster`, { method: 'DELETE' });
+        return;
+      }
       if (pick.kind === 'frame' && !still) throw new Error('this cut has no scenes');
       const image = await posterImage(pick, { still: still?.src, title, sub });
       await api(`/timelines/${enc(id)}/poster`, { method: 'PUT', body: { kind: pick.kind, image } });
@@ -214,6 +219,15 @@ function PosterPicker({ id, title, sub, stills, ai, onClose }) {
   return (
     <Dialog title="Choose a poster" onClose={onClose} wide>
       <div className="cutp-opts">
+        {data.own && (
+          <div className="cutp-opt-wrap">
+            <button type="button" className="cutp-opt" aria-pressed={on({ kind: 'own' })} onClick={() => setPick({ kind: 'own' })}>
+              <img className="cutp-poster" src={`/api/timelines/${enc(id)}/poster?own=1`} alt="" />
+              <span className="cutp-opt-name">Made for this cut</span>
+              <span className="cutp-opt-sub">{chosen.startsWith('own-') ? 'On the cut now' : 'Not used'}</span>
+            </button>
+          </div>
+        )}
         {data.takes.map((t) => (
           <div key={t.name} className="cutp-opt-wrap">
             <button type="button" className="cutp-opt" aria-pressed={on({ kind: 'ai', name: t.name })} onClick={() => setPick({ kind: 'ai', name: t.name })}>

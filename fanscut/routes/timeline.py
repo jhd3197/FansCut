@@ -48,12 +48,14 @@ def poster_ai_discard(core: CoreDep, tid: str, name: str) -> dict[str, Any]:
 
 
 @router.get("/timelines/{tid}/poster")
-def poster_file(core: CoreDep, tid: str) -> FileResponse:
-    """The chosen AI poster; 404 when the cut has none."""
-    p = core.posters.chosen(tid)
+def poster_file(core: CoreDep, tid: str, own: bool = False) -> FileResponse:
+    """The poster picked for the cut, else the one it came with (`own`: only that one); 404
+    when it has none."""
+    p = core.posters.own(tid) if own else core.posters.current(tid)
     if p is None:
-        raise NotFoundError("this cut has no AI poster")
-    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-cache"})
+        raise NotFoundError("this cut has no poster")
+    kind = {".jpg": "jpeg", ".webp": "webp"}.get(p.suffix, "png")
+    return FileResponse(p, media_type=f"image/{kind}", headers={"Cache-Control": "no-cache"})
 
 
 class PosterImageBody(BaseModel):
@@ -76,7 +78,7 @@ def poster_use_image(core: CoreDep, tid: str, body: PosterImageBody) -> dict[str
 
 @router.delete("/timelines/{tid}/poster")
 def poster_clear(core: CoreDep, tid: str) -> dict[str, Any]:
-    """Stop using the AI poster (takes are kept)."""
+    """Stop using the picked poster (takes are kept). A cut with its own goes back to that."""
     return core.posters.clear(tid)
 
 

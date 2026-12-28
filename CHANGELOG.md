@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+The page of a community cut shows the cut's own poster and the films it is made from, each
+with whether you have it. It says when a cut needs an Extended version and your file's name
+doesn't tell which one it is. **Add this cut** puts it in My cuts, where you see it before you
+build it. A cut you have already added opens from there, with **Get the new version** when its
+maker changed it. A FansCut without any films asks where they are, where it used to say that you
+own none of them.
+
+The poster a cut comes with is now shown on the cut and in My cuts too, and it is one of the
+choices under **New poster**. Before, only the built film had it.
+
 **End titles.** A scene's title can now stand on black: the picture fades out and the words
 come up large in the middle, while the music goes on. In the full editor choose **End, on
 black** under the title. The small title in the corner stays as it was, except in HDR films,

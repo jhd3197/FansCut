@@ -85,6 +85,7 @@ function missingNames(s, max = 2) {
 }
 
 export function suggestionStatus(s) {
+  if (s.kind === 'community') return s.status === 'ready' ? 'You have everything for it' : s.needs || 'Not available';
   if (s.status === 'ready') {
     if (s.kind === 'watch_order') return 'Ready · instant';
     if (s.kind === 'collection_merge' || s.kind === 'canon_cut') return 'Ready · long build';
@@ -105,11 +106,38 @@ export const SUGGESTION_ART = {
   community: ['split', 'cut', (s) => (s.poster_kind || 'community').replace(/_/g, ' ').toUpperCase()],
 };
 
+// Its picture: the one its maker gave it, else the posters of your films in it, else a drawn one.
+export function SuggestionArt({ s }) {
+  const [failed, setFailed] = useState(false);
+  const [layout] = SUGGESTION_ART[s.kind] || ['single'];
+  if (s.poster && !failed) return <div className="pst"><img src={s.poster} alt="" loading="lazy" onError={() => setFailed(true)} /></div>;
+  const drawn = <Poster title={s.name || s.title} sub={s.tagline} kind={POSTER_KIND[s.kind] || 'supercut'} bare />;
+  return s.art?.length ? <ArtPoster keys={s.art} layout={layout} fallback={drawn} /> : drawn;
+}
+
+// Installs a suggestion and opens what it made. A cut from a repo is only added: it is built
+// from its own page, after a look at it.
+export function useInstall() {
+  const navigate = useNavigate();
+  const { act, busy } = useAct();
+  const install = async (s, state) => {
+    const repo = s.from_catalogue ? s.url || s.repo : null;
+    const res = await act(() => (repo
+      ? api('/cuts/install', { method: 'POST', body: { url: repo } })
+      : api(`/suggestions/${enc(s.id)}/install`, { method: 'POST' })),
+    (r) => (repo ? `${r.title} is in My cuts` : r?.action === 'playlist' ? 'Playlist created in Plex. Nothing was rendered.' : 'Queued. Watch the Jobs page.'));
+    if (!res || res.action === 'playlist') return;
+    const tid = res.timeline || (repo ? res.id : null);
+    navigate(tid ? `/cuts/${enc(tid)}` : '/jobs', { state });
+  };
+  return { install, busy };
+}
+
 export function SuggestionTile({ s }) {
   const [layout, badge, label] = SUGGESTION_ART[s.kind] || ['single', 'cut', () => suggestionTag(s)];
   return (
     <CutTile title={s.name || s.title} sub={s.tagline} tag={s.art?.length ? label(s) : suggestionTag(s)}
-      kind={POSTER_KIND[s.kind] || 'supercut'} art={s.art} layout={layout} badge={badge}
+      kind={POSTER_KIND[s.kind] || 'supercut'} art={s.art} layout={layout} badge={badge} picture={<SuggestionArt s={s} />}
       meta={suggestionMeta(s) || KIND_LABEL[s.kind]}
       status={s.status} note={suggestionStatus(s)} to={suggestionTo(s)} />
   );
@@ -129,6 +157,7 @@ export function TimelineTile({ c }) {
   }
   return (
     <CutTile to={cutTo(c)} title={c.title} tag={tag} kind={tag === 'MERGE' ? 'merge' : 'supercut'}
+      cover={c.poster ? `/api/timelines/${enc(c.id)}/poster?v=${c.poster}` : undefined}
       meta={meta} status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced · ready to build' : 'Not synced yet'} />
   );
 }
@@ -139,6 +168,7 @@ export const STATUS_CLASS = { ready: 'c-ready', partly: 'c-warn', missing: 'c-da
 export function suggestionWhat(s) {
   return s.detail?.template || {
     recipe: 'A community cut: scenes from files you own, cut and joined into one new file.',
+    community: 'You see a preview first. Press Build there, and FansCut makes one new film from your own files.',
     collection_merge: 'One film made from every entry in the collection, in release order.',
     watch_order: 'A Plex playlist of the films in order. Nothing is rendered.',
     canon_cut: 'The show with filler episodes left out, rendered as new files.',
@@ -184,16 +214,6 @@ export function communityRules(s) {
   return tags ? `Tags: ${tags}` : '';
 }
 
-function CommunityArt({ s }) {
-  const [failed, setFailed] = useState(false);
-  const kind = s.poster_kind || POSTER_KIND[s.kind] || 'supercut';
-  const drawn = <Poster title={s.name || s.title} sub={s.tagline} kind={kind} bare />;
-  if (s.poster && !failed) {
-    return <img className="disc-comm-img" src={s.poster} alt="" onError={() => setFailed(true)} />;
-  }
-  return drawn;
-}
-
 export function CommunityCard({ s }) {
   const from = useFrom();
   const sources = communitySources(s);
@@ -201,7 +221,7 @@ export function CommunityCard({ s }) {
   const rules = communityRules(s);
   return (
     <Link className="disc-comm" to={suggestionTo(s)} state={from} data-testid="community-card">
-      <span className="disc-art"><CommunityArt s={s} /></span>
+      <span className="disc-art"><SuggestionArt s={s} /></span>
       <span className="lab disc-kind">{communityKindLabel(s)}</span>
       <span className="hd disc-title">{s.name || s.title}</span>
       {s.tagline ? <span className="disc-tagline">{s.tagline}</span> : null}
@@ -248,17 +268,11 @@ export function genreCounts(items) {
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-function Art({ s }) {
-  const [layout] = SUGGESTION_ART[s.kind] || ['single'];
-  const drawn = <Poster title={s.name || s.title} sub={s.tagline} kind={POSTER_KIND[s.kind] || 'supercut'} bare />;
-  return s.art?.length ? <ArtPoster keys={s.art} layout={layout} fallback={drawn} /> : drawn;
-}
-
 function Card({ s }) {
   const from = useFrom();
   return (
     <Link className="disc-card" to={suggestionTo(s)} state={from}>
-      <span className="disc-art"><Art s={s} /></span>
+      <span className="disc-art"><SuggestionArt s={s} /></span>
       <span className="lab disc-kind">{s.kind === 'community' ? communityKindLabel(s) : (CARD_KIND[s.kind] || KIND_LABEL[s.kind] || 'Cut')}</span>
       <span className="hd disc-title">{s.name || s.title}</span>
       <span className="mono disc-meta">{suggestionMeta(s) || ''}</span>
@@ -269,26 +283,15 @@ function Card({ s }) {
 
 // The season's pick: art, name, one Install button. Installing works like the cut's own page.
 function Featured({ s }) {
-  const navigate = useNavigate();
-  const { act, busy } = useAct();
-  const install = async () => {
-    const repo = s.from_catalogue ? s.url || s.repo : null;
-    const res = await act(() => (repo
-      ? api('/cuts/install', { method: 'POST', body: { url: repo } })
-      : api(`/suggestions/${enc(s.id)}/install`, { method: 'POST' })),
-    (r) => (r?.action === 'playlist' ? 'Playlist created in Plex. Nothing was rendered.' : 'Queued. Watch the Jobs page.'));
-    if (!res || res.action === 'playlist') return;
-    const tid = res.timeline || (repo ? res.id : null);
-    navigate(tid ? `/cuts/${enc(tid)}` : '/jobs');
-  };
+  const { install, busy } = useInstall();
   return (
     <div className="disc-feat">
-      <Link to={suggestionTo(s)} className="disc-feat-art" tabIndex={-1} aria-hidden="true"><Art s={s} /></Link>
+      <Link to={suggestionTo(s)} className="disc-feat-art" tabIndex={-1} aria-hidden="true"><SuggestionArt s={s} /></Link>
       <div className="disc-feat-body">
         <div className="lab">{s.kind === 'community' ? communityKindLabel(s) : (CARD_KIND[s.kind] || KIND_LABEL[s.kind])}</div>
         <Link to={suggestionTo(s)} className="hd disc-feat-title">{s.name || s.title}</Link>
         <div className="mono disc-meta">{suggestionMeta(s)}</div>
-        <button type="button" className="btn btn-sm btn-primary" disabled={busy || s.status !== 'ready'} onClick={install}>Install</button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy || s.status !== 'ready'} onClick={() => install(s)}>{s.from_catalogue ? 'Add' : 'Install'}</button>
       </div>
     </div>
   );

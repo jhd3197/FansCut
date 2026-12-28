@@ -107,7 +107,7 @@ def read_list(doc: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _needs(sources: list[dict[str, Any]], made: str) -> str:
+def lacking(sources: list[dict[str, Any]]) -> str:
     """What the user lacks for a cut, in a sentence. "" = nothing."""
     need = [s for s in sources if not s.get("optional")]
     show = next((s for s in need if "episodes" in s), None)
@@ -320,7 +320,7 @@ class Shares:
                 sources.append({**s, "have": have, "key": hit.key if hit else None})
                 if hit:
                     art.append(art_ref(hit))
-            needs = _needs(sources, e["made"])
+            needs = lacking(sources)
             out.append({**e, "sources": sources, "art": art, "needs": needs,
                         "status": "ready" if not needs else
                         "partly" if any(s["have"] for s in sources) else "missing",

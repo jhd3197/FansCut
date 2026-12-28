@@ -380,6 +380,7 @@ def all_cuts(core: Core) -> dict[str, Any]:
             "version": doc.get("version") or doc.get("credits", {}).get("version", ""),
             "category": doc.get("category", ""), "tagline": doc.get("tagline", ""),
             "repo": installs.get(r["id"], ""),
+            "poster": own.stat().st_mtime_ns if (own := core.posters.current(r["id"])) else 0,
             "synced": core.db.one("SELECT 1 FROM timeline_syncs WHERE timeline_id = ?",
                                   (r["id"],)) is not None})
     # watch-order playlists FansCut made in Plex (nothing rendered)
