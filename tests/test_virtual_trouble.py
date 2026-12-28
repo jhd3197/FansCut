@@ -173,10 +173,11 @@ def test_an_episode_that_cannot_be_listened_to_does_not_stop_the_others(client, 
 
 def test_a_place_before_the_file_begins_is_no_start(client, monkeypatch):
     monkeypatch.setattr(sharing.anchors, "find_in_file", lambda _c, _f, _p, t, _m: {
-        "offset": None if t < 3 else -2.5, "confidence": 0.9})
+        "offset": None if t < 3 else -2.5, "confidence": 0.9, "method": "audio"})
     marks = {"start": {"a": MARK}, "end": {"a": MARK}}
     v = view(client, post(client, cut_of(duration=10.5, anchors=marks)).json())
-    assert (v["films"][1].get("start"), v["films"][1]["credits"]) == (None, 3.5)
+    assert v["films"][1].get("start") is None
+    assert v["films"][1]["credits"] == pytest.approx(3.5, abs=0.01)  # on a whole frame
     assert v["films"][1]["suggested"]["look"] == sharing.LOOK
     r = client.put(f"/api/virtual/{v['id']}", json={"films": sent(v)})
     assert r.status_code == 200, r.text

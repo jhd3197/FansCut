@@ -202,6 +202,15 @@ def test_a_nearly_still_picture_does_not_move_the_cut():
     assert anchors.agreed([(3, 0.0), (3, 0.0), (9, 2.0)]) == 3
 
 
+def test_a_black_picture_leaves_it_to_the_sound(monkeypatch):
+    """Films fade to black: that fits every frame, and the first one tried was taken."""
+    black = np.zeros((32, 8, 9), np.uint8)
+    monkeypatch.setattr(ffmpeg, "detect_crop", lambda *_: None)
+    monkeypatch.setattr(ffmpeg, "decode_video", lambda *_: black)
+    mark = anchors.encode_hashes(anchors.video_hashes(black))
+    assert anchors.frames_moved(FF, "x", 24, 48, 2, [(26.0, mark)]) == 48
+
+
 def test_a_picture_alone_is_not_late(releases, author_anchors):
     """It said 0.1 s too much in every file, the author's own too."""
     for t, a in author_anchors.items():
