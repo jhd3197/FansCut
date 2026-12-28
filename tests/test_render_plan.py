@@ -3,10 +3,12 @@ import re
 from pathlib import Path
 
 import pytest
+from marcarr.common.errors import FFmpegError
 
 from fanscut.config import FFmpegCfg
 from fanscut.models import Segment
 from fanscut.planner import CutOptions, CutPlan
+from fanscut.render import ffmpeg
 from fanscut.render import plan as rp
 
 
@@ -35,7 +37,7 @@ WORK = Path("/work")
 
 
 def build(segs=SEGS, probe=None, **kw):
-    return rp.build_plan(cut_of(segs, **kw.pop("opts", {})), FFmpegCfg(), OUT, WORK,
+    return rp.build_plan(cut_of(segs, **kw.pop("opts", {})), kw.pop("ff", FFmpegCfg()), OUT, WORK,
                          probe or (lambda _f: info()), {"S01E01": "S01E01 Pilot"}, **kw)
 
 
@@ -88,7 +90,43 @@ def test_mismatched_files_fall_back_to_encode(other, word):
     plan = build(probe=lambda f: other if f.endswith("b.mkv") else info())
     assert plan.mode == "encode" and word in plan.reason
     assert plan.command[plan.command.index("-c:v") + 1] == "libx264"
-    assert "-filter_complex_script" in plan.command
+    assert ffmpeg.graph_option(FFmpegCfg()) in plan.command
+
+
+OLD, NEW = "-filter_complex_script", "-/filter_complex"
+
+
+@pytest.mark.parametrize(("says", "option"), [
+    ("ffmpeg version 6.1.1-3ubuntu5\nlibavutil      58. 29.100 / 58. 29.100\n", OLD),
+    ("ffmpeg version 7.1.1\nlibavutil      59. 39.100 / 59. 39.100\n", NEW),
+    ("ffmpeg version 9.1\nlibavutil      61. 19.100 / 61. 19.100\n", NEW),
+    ("ffmpeg version 2026-12-20-git-1a2b3c\nlibavutil      61. 25.100 / 61. 25.100\n", NEW),
+    ("ffmpeg version made at home\n", NEW),
+    (None, NEW),  # it could not say
+])
+def test_the_filters_are_read_with_an_option_that_this_ffmpeg_has(monkeypatch, says, option):
+    """FFmpeg 9 no longer has the old one, FFmpeg 6 doesn't have the new one yet."""
+    asked = []
+
+    def run(cmd, timeout=300):
+        asked.append(cmd)
+        if says is None:
+            raise FFmpegError("busy")
+        return says.encode()
+
+    monkeypatch.setattr(ffmpeg, "run_capture", run)
+    ffmpeg.forget()
+    try:
+        for cfg in (FFmpegCfg(), FFmpegCfg(nvenc=True)):
+            plan = build(mode="encode", ff=cfg)
+            assert plan.command[plan.command.index(option) + 1].endswith("filter.txt")
+        long = build(segs=[Segment("S01E01", "/m/a.mkv", 0, 1000 * n) for n in (1, 2)],
+                     mode="encode", ff=FFmpegCfg(nvenc=True))
+        made = [c for p in [*long.pieces, long.sound] for c in (p.command, p.plain) if c]
+        assert len(made) > 3 and all(option in c for c in made)
+        assert len(asked) == 1 or says is None  # once is enough
+    finally:
+        ffmpeg.forget()
 
 
 def test_encode_filter_script_trims_each_segment_and_concats():
@@ -161,6 +199,33 @@ def test_only_the_track_that_plays_decides_between_stereo_and_surround():
     assert plan.command[plan.command.index("-c:a") + 1:][:3] == ["aac", "-b:a", "192k"]
     assert build(probe=probe, mode="encode").surround
     assert not build(probe=probe, mode="copy").surround  # the file keeps its own sound
+
+
+def test_a_teaser_is_stereo():
+    six = info(audio={"channels": 6})
+    for mode in ("auto", "encode"):  # a copy would keep the film's own 5.1
+        plan = rp.build_plan(cut_of(SEGS), FFmpegCfg(), Path("/out/x.mkv"), WORK, lambda _f: six,
+                             mode=mode, stereo=True)
+        assert plan.mode == "encode" and not plan.surround
+        assert "channel_layouts=stereo" in plan.files["filter.txt"]
+        assert plan.command[plan.command.index("-c:a") + 1] == "aac"
+    two = rp.build_plan(cut_of(SEGS), FFmpegCfg(), Path("/out/x.mkv"), WORK, lambda _f: info(),
+                        stereo=True)
+    assert two.mode == "copy"  # stereo already
+
+
+def test_a_long_teaser_keeps_its_ceiling_when_it_is_built_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(rp, "PIECE_SECONDS", 120.0)
+    film = tmp_path / "a.mkv"
+    film.write_bytes(b"film")
+    segs = [Segment("A", str(film), 100 * k, 100 * k + 50) for k in range(6)]
+    six = {"stereo": True, "probe": lambda _f: info(audio={"channels": 6})}
+    first = build(segs=segs, **six)
+    segs[5] = Segment("A", str(film), 900, 950)
+    again = build(segs=segs, old=rp.reuse.Film(str(OUT), first.fps, first.made), **six)
+    assert [bool(p.copy) for p in again.pieces] == [True, True, False]
+    for plan in (first, again):  # the sound is always made whole
+        assert "alimiter" in plan.files["filter.txt"]
 
 
 def test_no_audio_drops_audio_with_warning():
@@ -303,7 +368,7 @@ def test_a_piece_opens_few_files():
     assert plan.sound and plan.sound.command[-1] == str(folder / "sound.mkv")
     assert plan.sound.command[plan.sound.command.index("-c:a") + 1] == "aac"
     assert "[v" not in plan.files["filter.txt"] and "concat=n=5:v=0:a=1[a]" in plan.files["filter.txt"]
-    assert "-filter_complex_script" not in plan.command
+    assert ffmpeg.graph_option(FFmpegCfg()) not in plan.command
     assert [plan.command[plan.command.index(c) + 1] for c in ("-c:v", "-c:a")] == ["copy", "copy"]
     assert plan.command[-1] == plan.output_tmp and plan.to_dict()["pieces"][0][0] == "ffmpeg"
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byGroup, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, lookUrl, mountCommand, moved, needsCopies, nudged, pickedSteps, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, sharperLine, sharperStep, shortPath, startTimes, toCheck, virtualState, wayQuery, wingetCommand, withSuggested, withWay } from './virtual.js';
+import { byGroup, bySeason, choiceOf, coarseTimes, copies, copyLabels, coverUrl, endLine, episodeLine, fileUrl, fineTimes, fixable, fmtBytes, haveOf, isOpen, joinLine, joinText, leftOut, lookUrl, mountCommand, moved, needsCopies, nudged, pickedSteps, placeOf, plays, plexStep, reasons, setGroups, sharedNotes, sharperLine, sharperStep, shortPath, startTimes, toCheck, virtualState, wayQuery, withSuggested, withWay } from './virtual.js';
 
 describe('frames to pick from', () => {
   it('looks at the last 15 minutes every 30 s, and further back when asked', () => {
@@ -161,7 +161,6 @@ describe('series in the library', () => {
     expect(plexStep({ job: { status: 'failed' }, added: null })).toBe('failed');
     expect(plexStep({ job: { status: 'done' }, added, old: true })).toBe('old');
     expect(plexStep({ job: { status: 'done' }, added, old: false })).toBe('added');
-    expect(wingetCommand('Rclone.Rclone')).toBe('winget install --exact --id Rclone.Rclone');
   });
 
   it('gives a cover an address that changes with it', () => {

@@ -28,7 +28,8 @@ Secrets are never logged.
 
 `fanscut doctor` (or `GET /api/doctor`) checks the setup: ffmpeg, the data and
 output folders, and the media folder. The Settings page can test the
-connection to each source.
+connection to each source, and gets FFmpeg, rclone or WinFsp when one is
+[missing](configuration.md#programs).
 
 Open **Settings → Sources** and use **Test** next to the relevant service
 or folder. If Plex connects but episodes are missing, check the

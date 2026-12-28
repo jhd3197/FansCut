@@ -109,10 +109,12 @@ class InPlex:
 
     # -- what the page shows ----------------------------------------------------------
     @property
-    def _plex(self) -> PlexClient:
+    def client(self) -> PlexClient:
         client = self.core.library.plex()
         assert client is not None
         return client
+
+    _plex = client
 
     def set_up(self) -> bool:
         return bool(self.core.cfg.library.plex.url and self.core.cfg.library.plex.token)
@@ -286,11 +288,11 @@ class InPlex:
             time.sleep(0.5)
         return root
 
-    def sections(self) -> list[dict[str, Any]]:
-        """The libraries for films."""
+    def sections(self, kind: str = "movie") -> list[dict[str, Any]]:
+        """The libraries for films, or for shows ("show")."""
         found: list[dict[str, Any]] = (self._plex.request("GET", "/library/sections").get(
             "MediaContainer") or {}).get("Directory") or []
-        return [{**s, "key": str(s["key"])} for s in found if s.get("type") == "movie"]
+        return [{**s, "key": str(s["key"])} for s in found if s.get("type") == kind]
 
     def library(self, root: str, tidy: bool = True) -> tuple[dict[str, Any], list[str]]:
         """(the library for that folder, what the user should know about it). With `tidy`,
@@ -345,6 +347,15 @@ class InPlex:
                                params={"agent": section.get("agent", ""),
                                        "location": [*keep, root]})  # all it has from now on
         return with_folder(self.sections(), root)
+
+    def leave(self, key: str, folder: str) -> None:
+        """Takes a folder out of a library again. Its last one stays: a library needs one."""
+        with contextlib.suppress(ClientError):
+            section = next((s for s in self.sections() if s["key"] == key), {})
+            keep = [at for at in folders(section) if not same_folder(at, folder)]
+            if keep and len(keep) < len(folders(section)):
+                self._plex.request("PUT", f"/library/sections/{key}", expect="none",
+                                   params={"agent": section.get("agent", ""), "location": keep})
 
     def _settings(self, section: str) -> dict[str, Any]:
         """A library's settings that are on."""

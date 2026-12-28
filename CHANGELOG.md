@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.12
 
 **Make a cut with your AI agent.** FansCut now gives you a prompt to copy into Claude Code,
 Codex or another agent on your computer. Choose what you want, such as a teaser, and which film
@@ -8,6 +8,17 @@ Codex or another agent on your computer. Choose what you want, such as a teaser,
 film, makes the cut and gives you a link to watch it. It asks before it builds or shares
 anything. When you like the cut, it can put it on GitHub and offer it to the community list.
 FansCut serves what the agent reads at `/agent.md`.
+
+**Get the programs FansCut uses with a button.** Settings has a new section, Programs. It shows
+whether FFmpeg, rclone and WinFsp are there, and gets one that is missing. Add to Plex has the
+same buttons in place of commands to copy. Windows installs WinFsp, so it asks for your
+permission. On macOS and Linux the button gets rclone, and FFmpeg has its command. One you
+installed yourself always comes first.
+
+**Cuts build with FFmpeg 9.** It dropped an option that FansCut used, so building a cut stopped
+with "Unrecognized option 'filter_complex_script'". That was also so in the downloads for Windows
+and Linux since at least 0.1.7, which have such an FFmpeg inside. FansCut now uses the option
+that your FFmpeg has.
 
 A film can be indexed **without Marcarr** now: FansCut finds its camera cuts, subtitle lines
 and scenes itself. Tags, faces and the cast still need Marcarr.
@@ -25,6 +36,18 @@ always keeps the same one. It used to be a few plain shapes.
 The page of a show and the page of a film series show the real posters. They had a coloured
 tile with the name on it, even when the posters were there.
 
+**Add this cut** works without a GitHub token again. GitHub refused the question FansCut asked
+it, with error 429. When GitHub doesn't answer, FansCut now says to wait a few minutes.
+
+The page of a cut no longer says "about 1 MB" for a film smaller than 50 MB, such as a teaser.
+
+**Teasers go under their film.** Add to Plex puts a teaser or trailer you built under its film
+or show, as the film's trailer, and no longer in the library as a film of its own. For that
+FansCut puts a copy in the film's folder, in `Trailers`; it never writes over a file of yours,
+and the copy goes away with the cut. Teasers always have stereo sound in AAC now, which
+browsers and chat apps can play. Where FansCut reads your films from a folder, it no longer
+takes a trailer in there for the film.
+
 **Building a cut is several times faster.** FansCut now makes a few parts of the film at the
 same time and the sound next to them, lets an NVIDIA card make 4K pictures smaller itself, and
 looks HDR colours up in a table where it used to work out each one. A 12-minute cut of three
@@ -35,6 +58,47 @@ time.
 A fast 1080p build of an HDR film is no longer marked as HDR inside, which could make a TV
 show it wrong. With ffmpeg 8 it also keeps the detail in the brightest places of films that
 go above 1,000 nits, as it already did with ffmpeg 7.
+
+In a big library the lists on Discover, My cuts and Virtual movies are ready sooner. With about
+1,500 films, FansCut needs a sixth of a second for each, where it took up to a second.
+
+**Films from a plain folder** are listed much sooner, above all when the folder is on another
+computer: 1,360 films on a network drive took 47 seconds and take 6 now. Every time you save a
+setting, FansCut reads the folder again. The first time it opens a show it measures every
+episode, which took a minute for 66 episodes there and takes 16 seconds now. The community list
+now also knows films from a folder by their title and year; it used to say you didn't have them,
+unless the folder's name had an id in it. FansCut also reads the id where Jellyfin wants it, as
+in `Harbor Lights (2010) [tmdbid-555]`, and leaves an IMDb id out of the film's title.
+
+Sharing a long film no longer fails at the end with "The community can't be reached right now".
+Reading the places where it is cut can take many minutes, and FansCut then sent it over a
+connection that had been closed in the meantime.
+
+**Someone else's cut fits your films much sooner.** FansCut looks for every scene again in your
+own files. It now looks near the scene's time first, and reads three minutes around it only
+when it isn't there. A cut with 166 scenes from three 4K films took 3 minutes, where it took 20
+to 30. The scenes are also found at the right moment now, not a tenth of a second later: that
+was put right afterwards for most copies, but not for one that runs faster or has parts cut out.
+While it looks, FansCut no longer checks in the background which film series can be joined, which
+made it take half as long again on a new install. It also no longer asks you to check a place
+that is right: a cut that ends in silence, like the end of the credits, was found a few seconds
+too early, because silence sounds the same everywhere.
+
+Sharing or exporting a cut takes about two thirds of the time, because FansCut reads the
+picture at each place once, where it did so twice. With the NVIDIA card turned on for building,
+it takes about a fifth.
+
+**A virtual movie keeps playing when one of its films is replaced.** When Radarr swaps a film
+for a better file, FansCut now prepares the movie again by itself, as it did for shows. It looks
+every ten minutes, so it is usually done before anyone presses play, and Plex gets the new
+version. A film whose start or end you picked by hand, and whose new file has another length, is
+left for you: it would be cut in the wrong place.
+
+A cut's page no longer says "Not in your library" about films FansCut has found in a plain
+films folder. It knew them for the build, but not on that page, so the preview didn't play.
+
+The GitHub page says what FansCut makes and what you need for it. `AGENTS.md` tells an AI agent
+how to help you with it, so you can give it the link and ask.
 
 ## 0.1.11
 

@@ -29,10 +29,11 @@ How to report a problem is in
 - **Fixed programs.** The settings API never changes which programs FansCut
   runs (`ffmpeg.binary`, `ffmpeg.probe_binary`, `sharpen.binary`,
   `render.effectcraft_cli`). Those are set in `config.yaml` only.
-- **Checked downloads.** The tools for a [better
+- **Checked downloads.** [Programs](configuration.md#programs) and the tools for a [better
   picture](virtual-movies.md#a-better-picture) are downloaded only when you press their
   button. FansCut has the address, size and checksum of each file built in, and uses
-  nothing that differs.
+  nothing that differs. Windows installs WinFsp and asks for permission first. The viewer key
+  can't get any of them.
 
 Behind a reverse proxy, list the proxy in `server.trusted_proxies` so client
 addresses (and the rate limits) are read from `X-Forwarded-For`.
@@ -64,4 +65,6 @@ is used, like any cut file.
 ## Your files
 
 The library is read-only to FansCut; cuts are written to the output folder
-only. It never writes next to your originals.
+only. The one exception is a teaser: **Add to Plex** puts a copy of it in the folder
+`Trailers` of its film, because Plex takes trailers only from there. It never changes
+or replaces a file of yours.

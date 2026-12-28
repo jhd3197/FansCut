@@ -88,8 +88,9 @@ example, if Plex's Movies library includes `/mnt/user/media/FansCut`:
 If Plex knows that folder by another path, map it as below, with `/output` as
 `local`.
 
-Keep this folder separate from your originals. FansCut never writes next to
-your source files.
+Keep this folder separate from your originals. FansCut writes nothing next to
+your source files, except a [teaser](timelines.md#a-teaser-goes-under-its-film) you add to
+Plex, and only when you mount the library without `:ro`.
 
 ## Sonarr, Radarr and Plex paths
 

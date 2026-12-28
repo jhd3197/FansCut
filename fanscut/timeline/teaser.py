@@ -1,0 +1,258 @@
+"""A teaser in Plex: under its film or show, as the trailer, and not a film of its own.
+
+Plex takes a trailer only from a folder "Trailers" in the film's own folder, so Add to Plex
+puts a copy there. It is the one place where FansCut writes in a library: a new file, which
+goes away again with the cut, and never over a file that was there."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import re
+import shutil
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from marcarr.common.errors import AppError, ClientError
+
+from ..library.paths import remote_path, tail
+from ..library.service import Library, same_show
+from ..render.plan import safe_name
+from ..virtual import plex as plexes
+
+if TYPE_CHECKING:
+    from marcarr.common.jobs import JobContext
+
+    from ..core import Core
+
+CATEGORY = "Teaser"
+WORD = re.compile(r"\b(teaser|trailer)\b", re.I)
+FOLDER = "Trailers"
+SEASON = re.compile(r"(season|series|staffel|saison|temporada|stagione|specials|s)[\s._-]*\d*",
+                    re.I)
+
+
+def is_teaser(doc: dict[str, Any]) -> bool:
+    return bool(WORD.search(doc.get("category") or ""))
+
+
+def goes_under(doc: dict[str, Any]) -> dict[str, Any] | None:
+    """The film a teaser is of, as its source, or {} for a show. None: it is no teaser, or
+    one of several films, which has none to go under."""
+    if not is_teaser(doc) or len(doc["parts"]) != 1:
+        return None
+    used = {s["src"]: doc["sources"][s["src"]] for s in doc["parts"][0]["segments"]}
+    films = {str(s.get("tmdb") or src): s for src, s in used.items() if s.get("kind") == "movie"}
+    if used and not films:
+        return {}
+    alone = len(films) == 1 and all(s.get("kind") == "movie" for s in used.values())
+    return next(iter(films.values())) if alone else None
+
+
+def name(title: str) -> str:
+    """What the finished file is called: often the title alone is the film's own name."""
+    return safe_name(title if WORD.search(title) else f"{title} teaser")
+
+
+@dataclass
+class Place:
+    title: str  # the film or show
+    section: dict[str, Any]
+    item: str  # its page in Plex
+    folder: Path
+    remote: str  # that folder as Plex names it
+
+
+class Trailers:
+    def __init__(self, core: Core):
+        self.core = core
+
+    def under(self, doc: dict[str, Any], key: str) -> str:
+        """What the teaser goes under. "" = it is a film of its own."""
+        film = goes_under(doc)
+        if film is None:
+            return ""
+        if not film:
+            return self.core._timeline_series_title(key, doc)
+        m = self.core.library.find_movie(film.get("tmdb"), edition=film.get("edition", ""))
+        return m.title if m else str(film.get("note") or doc["title"])
+
+    # -- where it goes ----------------------------------------------------------------
+    def place(self, doc: dict[str, Any], key: str) -> Place:
+        film = goes_under(doc)
+        return self._film(film) if film else self._show(doc, key)
+
+    def ready(self, doc: dict[str, Any], key: str) -> None:
+        """Fails before a build when the teaser could not go there after it."""
+        at = self.place(doc, key)
+        try:
+            with tempfile.TemporaryFile(dir=at.folder):
+                pass
+        except OSError as exc:
+            raise AppError(f"FansCut can't write in {at.folder}, where Plex looks for the "
+                           f"trailers of {at.title}. Build it without Plex and put the "
+                           "file there yourself, or let FansCut write in that folder") from exc
+
+    def _film(self, film: dict[str, Any]) -> Place:
+        library, plex = self.core.library, self.core.in_plex
+        m = library.find_movie(film.get("tmdb"), edition=film.get("edition", ""))
+        if m is None or not m.file:
+            raise AppError("The film it is made from is not in your library")
+        here = Path(m.file).parent
+        shared = any(x.file and Path(x.file).parent == here and x.title != m.title
+                     and x.tmdb_id != m.tmdb_id for x in library.list_movies()[0])
+        for section in plex.sections():
+            for entry in plex.client.movies(section["key"]):
+                file = next((str(p["file"]) for media in entry.get("Media") or []
+                             for p in media.get("Part") or []
+                             if p.get("file") and tail(str(p["file"])) == tail(m.file)), None)
+                if file is None:
+                    continue
+                remote = re.sub(r"[\\/][^\\/]*$", "", file)
+                if shared or any(plexes.same_folder(root, remote)
+                                 for root in plexes.folders(section)):
+                    raise AppError(f"{m.title} shares its folder with other films. Plex shows a "
+                                   "trailer only for a film in a folder of its own")
+                return Place(m.title, section, str(entry["ratingKey"]), here, remote)
+        raise AppError(f"{m.title} is not in Plex, so this can't go under it")
+
+    def _show(self, doc: dict[str, Any], key: str) -> Place:
+        library, plex = self.core.library, self.core.in_plex
+        show = library.get_series(key)
+        files = self.core._source_files(key, doc)
+        file = next((f for s in doc["parts"][0]["segments"] if (f := files[s["src"]][0])), None)
+        if file is None:
+            raise AppError(f"The episodes it is made from are not in your library: {show.title}")
+        about = {"title": show.title, "year": show.year, "tvdb_id": show.tvdb_id}
+        for section in plex.sections("show"):
+            found = same_show([Library._plex_series(s) for s in plex.client.shows(section["key"])],
+                              about)
+            if found is None:
+                continue
+            item = found.key.split(":", 1)[1]
+            folder, remote = self._show_folder(Path(file),
+                                               plexes.folders(plex.client.metadata(item)))
+            if any(plexes.same_folder(root, remote) for root in plexes.folders(section)):
+                raise AppError(f"{show.title} has no folder of its own, so Plex would not show "
+                               "a trailer for it")
+            return Place(show.title, section, item, folder, remote)
+        raise AppError(f"{show.title} is not in Plex, so this can't go under it")
+
+    def _show_folder(self, file: Path, has: list[str]) -> tuple[Path, str]:
+        """The show's folder with that episode, here and in Plex. `has`: its folders there."""
+        maps = self.core.cfg.library.path_mappings
+        for up in file.parents:
+            same = [at for at in has if tail(at).split("/")[-1] == up.name.lower()]
+            if up.name and same:
+                there = remote_path(str(up), maps)
+                return up, next((at for at in same if plexes.below(at, there)), same[0])
+        up = file.parent
+        while SEASON.fullmatch(up.name):
+            up = up.parent
+        return up, remote_path(str(up), maps)
+
+    # -- the copy ---------------------------------------------------------------------
+    def add(self, tid: str, doc: dict[str, Any], key: str, film: Path, before: dict[str, Any],
+            ctx: JobContext, kind: str) -> str:
+        """Puts it there and waits until Plex shows it. What to say about it."""
+        ctx.phase(1, 3, "Finding its place in Plex")
+        at = self.place(doc, key)
+        ctx.phase(2, 3, f"Copying it into the folder of {at.title}")
+        try:
+            copy = self._copy(film, at, doc["title"], before)
+        except OSError as exc:
+            raise AppError(f"FansCut can't write in {at.folder / FOLDER} "
+                           f"({exc.strerror or exc}). Put {film} there yourself, then choose "
+                           f"Refresh Metadata for {at.title} in Plex") from exc
+        detail = {"section": at.section["key"], "library": at.section["title"], "file": str(film),
+                  "remote": at.remote, "seen": False, **copy}
+        self.core._remember_plex(kind, tid, at.item, at.title, detail)
+        if before.get("folder"):  # up to 0.1.10 a trailer was a film of its own there
+            self.core.in_plex.leave(before["section"], before["folder"])
+        ctx.phase(3, 3, "Plex is looking at it")
+        if not self._shown(at, copy["copy"], ctx):
+            raise AppError(f"It is in {Path(copy['copy']).parent} now, but Plex does not show it "
+                           "yet. Choose Add to Plex again in a minute, or Refresh Metadata "
+                           f"for {at.title} in Plex")
+        self.core._remember_plex(kind, tid, at.item, at.title, {**detail, "seen": True})
+        return f"It is in Plex, under {at.title}"
+
+    def _copy(self, film: Path, at: Place, title: str, before: dict[str, Any]) -> dict[str, Any]:
+        box = next((d for d in at.folder.iterdir()
+                    if d.is_dir() and d.name.lower() == FOLDER.lower()), at.folder / FOLDER)
+        new = not box.is_dir()
+        box.mkdir(exist_ok=True)
+        mine = self._mine(before)
+        said, own = (re.sub(r"\W", "", t).lower() for t in (title, at.title))
+        base = CATEGORY if said == own else safe_name(title)
+        taken = {p.stem.lower() for p in box.iterdir() if p != mine}
+        stem, n = base, 1
+        while stem.lower() in taken:
+            n += 1
+            stem = f"{base} {n}"
+        to = box / f"{stem}{film.suffix}"
+        half = to.with_name(f"{to.name}.part")  # Plex never sees half a file
+        try:
+            shutil.copyfile(film, half)
+            os.replace(half, to)
+        finally:
+            with contextlib.suppress(OSError):
+                half.unlink(missing_ok=True)
+        if mine and mine != to:
+            mine.unlink(missing_ok=True)
+        now = to.stat()
+        return {"copy": str(to), "size": now.st_size, "mtime": now.st_mtime_ns,
+                "made_folder": new or bool(before.get("made_folder"))}
+
+    @staticmethod
+    def _mine(detail: dict[str, Any]) -> Path | None:
+        """The copy made before, unless it is gone or someone put another file in its place."""
+        if not detail.get("copy"):
+            return None
+        at = Path(detail["copy"])
+        try:
+            now = at.stat()
+        except OSError:
+            return None
+        return at if (now.st_size, now.st_mtime_ns) == (detail["size"], detail["mtime"]) else None
+
+    def _shown(self, at: Place, copy: str, ctx: JobContext) -> bool:
+        """Has Plex look at the folder, and at the film again: a scan alone finds no trailer."""
+        plex = self.core.in_plex
+        until, ask = time.monotonic() + plexes.FOUND_IN, 0.0
+        while True:
+            now = time.monotonic()
+            if now >= ask:
+                plex.scan(at.section["key"], at.remote)
+                plex.client.refresh_item(at.item)
+                ask = now + 2 * plexes.ASK_AGAIN
+            found = (plex.client.request("GET", f"/library/metadata/{at.item}/extras").get(
+                "MediaContainer") or {}).get("Metadata") or []
+            if any(tail(str(p.get("file", ""))) == tail(copy) for x in found
+                   for media in x.get("Media") or [] for p in media.get("Part") or []):
+                return True
+            if now > until:
+                return False
+            ctx.check()
+            time.sleep(2)
+
+    def remove(self, item: dict[str, Any]) -> None:
+        """Takes the copy away again. What was built stays in the output folder."""
+        detail = item["detail"]
+        mine = self._mine(detail)
+        if mine is None:
+            return
+        with contextlib.suppress(OSError):  # the drive is off: the file stays
+            mine.unlink()
+            if detail.get("made_folder"):
+                mine.parent.rmdir()  # only when nothing else is in it
+        if self.core.in_plex.set_up():
+            with contextlib.suppress(ClientError):  # Plex is off: it finds out at its next scan
+                self.core.in_plex.scan(detail["section"], detail["remote"])
+                self.core.in_plex.client.refresh_item(item["rating_key"])
+
+
+__all__ = ["CATEGORY", "Place", "Trailers", "goes_under", "is_teaser", "name"]

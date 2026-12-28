@@ -9,7 +9,7 @@ import { api, openInPlex } from '../lib/api.js';
 import { askTo } from '../lib/agent.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
-import { plexStep } from '../lib/virtual.js';
+import { isTeaser, plexStep, underHow } from '../lib/virtual.js';
 import { flatSegments } from '../lib/timeline.js';
 import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
 import { useApi } from '../lib/store.js';
@@ -32,10 +32,13 @@ export function repoUrl(credits = {}) {
   return null;
 }
 
-// "about 30 GB" / "about 800 MB"
+// "about 30 GB" / "about 800 MB" / "about 20 MB"
 export function gb(bytes) {
   if (!bytes) return '';
-  return bytes >= 1e9 ? `about ${Math.round(bytes / 1e9)} GB` : `about ${Math.max(1, Math.round(bytes / 1e8) * 100)} MB`;
+  const mb = bytes / 1e6;
+  if (mb >= 950) return `about ${Math.round(mb / 1000)} GB`;
+  const step = mb >= 95 ? 100 : mb >= 9.5 ? 10 : 1;
+  return `about ${Math.max(1, Math.round(mb / step) * step)} MB`;
 }
 
 // "about 2 h 10 min" for an estimate
@@ -329,8 +332,9 @@ export function BuiltBand({ id, job, length, plex, busy, build }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </span>
         <div>
-          <div className="hd cutp-band-hd">{step === 'added' ? 'Built. It is in Plex.' : 'Built.'}</div>
+          <div className="hd cutp-band-hd">{step !== 'added' ? 'Built.' : s.under ? `Built. It is in Plex, under ${s.under}.` : 'Built. It is in Plex.'}</div>
           <div className="mono tiny cutp-dim">{length}</div>
+          {film && s.under && step === 'new' && <div className="cutp-band-sub cutp-dim">It goes under {s.under} in Plex. {underHow(s.under)}</div>}
           {step === 'failed' && <div className="cutp-band-sub c-danger" role="alert">{s.job.message}</div>}
           {step === 'adding' && <div className="cutp-band-sub" role="status">{s.job.message || 'Waiting to start'}</div>}
           {s && !film && step === 'new' && <div className="cutp-band-sub cutp-dim">{s.built ? 'A cut in several parts is a show: Plex finds it once the output folder is in a library of TV shows.' : 'The file is gone. Build it again.'}</div>}
@@ -338,7 +342,7 @@ export function BuiltBand({ id, job, length, plex, busy, build }) {
       </div>
       <div className="row" style={{ gap: 8 }}>
         {step === 'adding' && <button type="button" className="btn btn-primary" disabled>Adding to Plex</button>}
-        {(step === 'added' || (step === 'new' && s.built > 1)) && <button type="button" className="btn btn-primary" onClick={() => act(() => openInPlex(`/cuts/${enc(id)}/plex`))}>Play in Plex</button>}
+        {(step === 'added' || (step === 'new' && s.built > 1)) && <button type="button" className="btn btn-primary" onClick={() => act(() => openInPlex(`/cuts/${enc(id)}/plex`))}>{s.under ? 'Open in Plex' : 'Play in Plex'}</button>}
         {film && ['new', 'old', 'failed'].includes(step) && <button type="button" className="btn btn-primary" disabled={asking} onClick={add}>{step === 'old' ? 'Update in Plex' : 'Add to Plex'}</button>}
         <button type="button" className={`btn${plex && s?.built ? '' : ' btn-primary'}`} disabled={busy} onClick={build}>Build again</button>
       </div>
@@ -360,6 +364,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
   const stamp = (s) => String(s || '').slice(0, 19);
   const built = render?.status === 'done' && stamp(render.updated_at) >= stamp(tl.updated_at);
   const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
+  const { data: at } = useApi(film && isTeaser(doc.category) ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
 
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -433,6 +438,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
       <div>
         <div className="hd cutp-band-hd">This is a preview, not the finished file.</div>
         {encode && e && !e.gpu && <div className="cutp-dim cutp-band-sub">GPU encoding is off. <Link to="/settings?section=render">Settings</Link></div>}
+        {at?.under && <div className="cutp-dim cutp-band-sub">It goes under {at.under} in Plex. {underHow(at.under)}</div>}
         {required.length > 0 && <div className="cutp-band-sub c-danger">Missing {required.map((m) => m.note || doc.sources[m.src]?.note || m.src).join(', ')}</div>}
         {weak > 0 && <div className="cutp-band-sub"><span className="state state-look">{weak} cut point{weak === 1 ? '' : 's'} to check</span> <Link to={`/cuts/${enc(id)}/build`}>Check them</Link></div>}
         {(err || failed) && <div className="cutp-band-sub c-danger" role="alert">{err || `Last build failed: ${failed}`}</div>}

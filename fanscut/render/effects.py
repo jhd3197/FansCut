@@ -222,6 +222,7 @@ class Scenes:
     samples: list[int] = field(default_factory=list)  # how long each sound is
     overlap: list[int] = field(default_factory=list)  # how much of it is the one before it too
     files: dict[str, str] = field(default_factory=dict)  # work files the filters read
+    ceiling: bool = False  # six channels become two: together they can be louder than full
 
     def picture(self, first: int, last: int) -> list[str]:
         """The pictures from `first` up to `last`, that one too, joined into [v]."""
@@ -247,8 +248,10 @@ class Scenes:
         """All the sounds joined into [a]; nothing for a cut without sound."""
         if not self.sounds:
             return []
-        return [*(f"{a}[a{k}];" for k, a in enumerate(self.sounds)),
-                *join_sounds(self.samples, self.overlap)]
+        *lines, last = join_sounds(self.samples, self.overlap)
+        if self.ceiling:
+            last = f"{last.removesuffix('[a]')},alimiter=limit=0.89:level=0[a]"
+        return [*(f"{a}[a{k}];" for k, a in enumerate(self.sounds)), *lines, last]
 
     def groups(self) -> list[tuple[int, int]]:
         """(first, last) of the segments that can only be made together: a dissolve shows

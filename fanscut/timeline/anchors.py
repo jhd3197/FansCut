@@ -15,26 +15,32 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
+import subprocess
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from marcarr.common.db import Database
-from marcarr.common.errors import AppError
+from marcarr.common.errors import AppError, FFmpegError
 from numpy.lib.stride_tricks import sliding_window_view
 
+from .. import procs
 from ..config import FFmpegCfg, FingerprintCfg
 from ..fingerprint.audio import features
 from ..render import ffmpeg
+from ..render.plan import ON_CARD
 
 WINDOW = 4.0  # seconds each side of the cut point
 AUDIO_FPS = 10  # fingerprint/audio.py frame rate
 VIDEO_FPS = 4
 PHASES = 6  # looked for between those too: a moving picture is another one a frame later
-AUDIO_BER_MAX = 0.32  # accept an audio match under this bit error rate
+AUDIO_BER_MAX = 0.32  # accept an audio match under this bit error rate; wrong places: 0.45+
 VIDEO_DIST_MAX = 5.0  # true dHash matches score <1; unrelated content ~9+ (tuned on fixtures)
 VIDEO_CLEAR = 1.0  # and it must fit that much better than any place a second or more away
-SEARCH = 90.0  # seconds either side of the recipe time to search first
+SEARCH = 90.0  # seconds either side of the recipe time to search
+NEAR = 4.0  # ... and first of all: most copies of a film are cut alike
+BARS = "cropdetect=limit=0.094:round=16:reset=0"  # as ffmpeg.detect_crop looks for them
 
 
 # -- audio anchors -------------------------------------------------------------
@@ -159,6 +165,50 @@ def _audio_at(ff: FFmpegCfg, path: str, t: float, fp: FingerprintCfg) -> np.ndar
     return features(pcm, fp.sample_rate)[:int(2 * WINDOW * AUDIO_FPS)]
 
 
+_bars: dict[str, str] = {}  # file -> its black bars, as last seen
+
+
+def _look(ff: FFmpegCfg, path: str, start: float, bars: str | None
+          ) -> tuple[str | None, np.ndarray]:
+    """(the black bars of these seconds, the pictures without `bars`). Both come from one read:
+    ffmpeg.detect_crop and then ffmpeg.decode_video would decode a 4K film twice."""
+    def read(how: list[str]) -> tuple[str | None, np.ndarray]:
+        cmd = [ff.binary, "-v", "info", *how, "-ss", f"{start:.3f}", "-t", f"{2 * WINDOW:.3f}",
+               "-i", path, "-an", "-vf", BARS, "-f", "null", "-",
+               "-an", "-vf", (f"crop={bars}," if bars else "")
+               + f"fps={VIDEO_FPS},scale=9:8,format=gray", "-f", "rawvideo", "-"]
+        try:
+            proc = procs.run(cmd, 300)
+        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            raise FFmpegError(f"{ff.binary} could not read {path}") from exc
+        if proc.returncode != 0:
+            raise FFmpegError(f"{ff.binary} exited {proc.returncode} on the pictures of {path}")
+        seen = re.findall(rb"crop=(\d+:\d+:\d+:\d+)", proc.stderr)
+        return (seen[-1].decode() if seen else None,
+                np.frombuffer(proc.stdout, dtype=np.uint8).reshape(-1, 8, 9))
+
+    if ff.nvenc and ffmpeg.card_works(ff):  # the same pictures, several times faster for AV1
+        try:
+            found = read(ON_CARD)
+            if len(found[1]):
+                return found
+        except FFmpegError:
+            pass  # not every card reads AV1
+    return read([])
+
+
+def _video_anchor(ff: FFmpegCfg, path: str, t: float) -> str:
+    start = max(t - WINDOW, 0.0)
+    film = AnchorCache.key(path, 0.0, ()) or path
+    guess = _bars.get(film)
+    bars, frames = _look(ff, path, start, guess)
+    if bars != guess:
+        frames = _look(ff, path, start, bars)[1]
+        if bars:
+            _bars[film] = bars
+    return encode_hashes(video_hashes(frames))
+
+
 def make_anchors(ff: FFmpegCfg, path: str, t: float, fp: FingerprintCfg,
                  kinds: tuple[str, ...] = ("a", "v"),
                  cache: AnchorCache | None = None) -> dict[str, str]:
@@ -171,10 +221,7 @@ def make_anchors(ff: FFmpegCfg, path: str, t: float, fp: FingerprintCfg,
     if "a" in kinds:
         out["a"] = audio_anchor(_audio_at(ff, path, t, fp))
     if "v" in kinds:
-        start = max(t - WINDOW, 0.0)
-        crop = ffmpeg.detect_crop(ff, path, start, 2 * WINDOW)
-        frames = ffmpeg.decode_video(ff, path, start, 2 * WINDOW, VIDEO_FPS, crop)
-        out["v"] = encode_hashes(video_hashes(frames))
+        out["v"] = _video_anchor(ff, path, t)
     if cache:
         cache.put(path, t, out)
     return out
@@ -198,16 +245,17 @@ def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
     # how far into the anchor the cut is: less than half for one near the file's beginning
     lead = min(t, WINDOW)
 
-    def try_window(start: float, duration: float) -> dict[str, Any] | None:
+    def hear(start: float, duration: float) -> dict[str, Any] | None:
         if audio_bits is not None:
             pcm = ffmpeg.decode_audio(ff, path, start, duration, fp.sample_rate)
             pos, ber = match_audio(audio_bits, binarize(features(pcm, fp.sample_rate)))
             if pos >= 0 and ber <= AUDIO_BER_MAX:
-                # bit rows are 0.1 s (calibrated on fixtures: one more lands the cut within
-                # one frame)
-                hit = start + lead + (pos + 1) / AUDIO_FPS
+                hit = start + lead + pos / AUDIO_FPS
                 return {"time": round(hit, 2), "offset": round(hit - t, 2),
                         "method": "audio", "confidence": round(1 - ber / AUDIO_BER_MAX, 3)}
+        return None
+
+    def look(start: float, duration: float) -> dict[str, Any] | None:
         if video_bits is not None:
             frames = _video_at(ff, path, start, duration)
             hashes = video_hashes(frames)
@@ -222,16 +270,18 @@ def find_in_file(ff: FFmpegCfg, fp: FingerprintCfg, path: str, t: float,
                         "method": "video", "confidence": round(1 - dist / VIDEO_DIST_MAX, 3)}
         return None
 
-    start = max(t - search - WINDOW, 0.0)
-    duration = 2 * (search + WINDOW)
-    found = try_window(start, duration)
+    def around(reach: float) -> tuple[float, float]:
+        return max(t - reach - WINDOW, 0.0), 2 * (reach + WINDOW)
+
+    found = (hear(*around(NEAR)) or hear(*around(search))
+             or look(*around(NEAR)) or look(*around(search)))
     if found is None and widen:
         try:
             total = float(ffmpeg.probe(ff, path).get("duration") or 0.0)
         except AppError:
             total = 0.0
-        if total > duration:
-            found = try_window(0.0, total)
+        if total > around(search)[1]:
+            found = hear(0.0, total) or look(0.0, total)
     if found is None:
         return {"time": t, "offset": None, "method": "none", "confidence": 0.0}
     return found
@@ -367,6 +417,16 @@ def frames_moved(ff: FFmpegCfg, path: str, fps: float, about: int, reach: int,
     return agreed(best) if best else None
 
 
+def recheck(ff: FFmpegCfg, fp: FingerprintCfg, path: str, b: dict[str, Any],
+            marks: dict[str, str], moved: float) -> dict[str, Any]:
+    """A cut point that was found away from where all the others say it is. Silence is found
+    anywhere, and so is music that comes back: when the sound is there as well, that's it."""
+    if close_look(ff, fp, path, b["t"], moved, marks["a"]) is None:
+        return b
+    return {**b, "time": round(b["t"] + moved, 2), "offset": round(moved, 2), "outlier": False,
+            "low_confidence": b["confidence"] < 0.3}
+
+
 def settle(ff: FFmpegCfg, fp: FingerprintCfg, path: str, rec: dict[str, Any],
            marks: list[dict[str, str] | None]) -> tuple[dict[str, Any], Callable[[float], float]]:
     """reconcile() for a cut that takes many scenes from one file: (the report, how far any
@@ -416,6 +476,8 @@ def settle(ff: FFmpegCfg, fp: FingerprintCfg, path: str, rec: dict[str, Any],
 
         def moved(t: float) -> float:
             return shift
+    bounds = [recheck(ff, fp, path, b, m, moved(b["t"])) if b["outlier"] and m and "a" in m else b
+              for b, m in zip(bounds, marks, strict=True)]
     out = [b if b["offset"] is not None and abs(b["offset"] - moved(b["t"])) > FINE + 0.1
            and not b["outlier"] else {**b, "corrected": round(b["t"] + moved(b["t"]), 3)}
            for b in bounds]

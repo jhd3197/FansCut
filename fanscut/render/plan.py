@@ -26,7 +26,7 @@ from typing import Any, Literal
 from ..config import FFmpegCfg
 from ..models import Segment
 from ..planner import CutPlan
-from . import effects, reuse
+from . import effects, ffmpeg, reuse
 from .effects import (
     RATE,
     STEREO,
@@ -426,6 +426,7 @@ def build_plan(
     hdr_params: Callable[[str], str] | None = None,
     quality: Quality = "best",
     old: reuse.Film | None = None,
+    stereo: bool = False,
 ) -> RenderPlan:
     segs = _join_adjacent(cut.segments)
     if not segs:
@@ -461,6 +462,8 @@ def build_plan(
         why = why or ("audio track selection needs re-encoding" if track_pick else None)
         why = why or ("audio crossfades need re-encoding" if xfade else None)
         why = why or ("edit operations need re-encoding" if edited else None)
+        why = why or ("the sound becomes stereo" if stereo and audio and _surround(
+            segs, infos, audio_map or {}) else None)
         mode = "encode" if why else "copy"
     elif mode == "encode" and not fast:
         why = "re-encode requested"
@@ -498,7 +501,8 @@ def build_plan(
             codec, transfer = "h264", ""
             tonemap = frozenset(f for f, i in infos.items() if is_hdr(i))
         pix = "yuv420p10le" if codec == "hevc" else "yuv420p"
-        surround = audio and _surround(segs, infos, audio_map or {})
+        six = audio and _surround(segs, infos, audio_map or {})
+        surround = six and not stereo
         layout = SURROUND if surround else STEREO
         by_filters = Out(pix, effects.WHITE.get(transfer, "white"), tonemap, layout)
         for i, f in enumerate(sorted(tonemap), 1):
@@ -508,10 +512,10 @@ def build_plan(
         on_card = replace(plain, card=_stays_on_card(infos, first) if ff.nvenc else {})
 
         def made(at: list[At], ends: list[int] | None = None, out: Out = plain) -> Scenes:
-            if edited:
-                return effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map,
-                                      ends)
-            return _scenes(segs, at, first, audio, fade, out, audio_map, ends)
+            got = (effects.scenes(segs, at, bridge, first, audio, workdir, out, audio_map, ends)
+                   if edited else _scenes(segs, at, first, audio, fade, out, audio_map, ends))
+            got.ceiling = six and stereo
+            return got
 
         whole = made(at)
         files.update(whole.files)
@@ -539,7 +543,8 @@ def build_plan(
         encoder = (["ac3", "-b:a", SURROUND_BITRATE] if surround
                    else ["aac", "-b:a", ff.audio_bitrate])
         sound_args = [*(["-map", "[a]"] if audio else []), "-c:a", *encoder]
-        script = ["-filter_complex_script", str(workdir / "filter.txt")]
+        graph_from = ffmpeg.graph_option(ff)
+        script = [graph_from, str(workdir / "filter.txt")]
         groups = whole.groups()
         spans: list[tuple[tuple[int, int], reuse.Old | None]] = [
             (s, None) for s in split(segs, groups, pixels, PIECE_SECONDS)]
@@ -586,11 +591,11 @@ def build_plan(
                 files[name] = "\n".join(apart.picture(a, b)) + "\n"
                 ends_with = ["-map", "[v]", *picture_args, *clock, str(path)]
                 piece = Piece([*base, *_input_args(opened, ff.nvenc, on_card.card),
-                               "-filter_complex_script", str(workdir / name), *ends_with],
+                               graph_from, str(workdir / name), *ends_with],
                               seconds, str(path), frames=frames)
                 if ff.nvenc:
                     files[f"plain{i}.txt"] = "\n".join(apart_plain.picture(a, b)) + "\n"
-                    piece.plain = [*base, *_input_args(opened), "-filter_complex_script",
+                    piece.plain = [*base, *_input_args(opened), graph_from,
                                    str(workdir / f"plain{i}.txt"), *ends_with]
                 if old and there:
                     files[f"copy{i}.txt"] = reuse.copy_list(old, there, _concat_quote)

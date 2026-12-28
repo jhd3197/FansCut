@@ -92,10 +92,46 @@ def _corrected(release, t, anchor):
     return r
 
 
+@pytest.mark.parametrize("name", ["base", "letterbox"])
+def test_the_pictures_are_read_once_an_edge(releases, monkeypatch, name):
+    path = str(releases[name])
+    asked = []
+    look = anchors._look
+    monkeypatch.setattr(anchors, "_look", lambda *a: asked.append(a[3]) or look(*a))
+    monkeypatch.setattr(anchors, "_bars", {})
+    for t in CUTS:
+        bars = ffmpeg.detect_crop(FF, path, t - anchors.WINDOW, 2 * anchors.WINDOW)
+        frames = ffmpeg.decode_video(FF, path, t - anchors.WINDOW, 2 * anchors.WINDOW,
+                                     anchors.VIDEO_FPS, bars)
+        assert anchors.make_anchors(FF, path, t, FP, ("v",)) == {
+            "v": anchors.encode_hashes(anchors.video_hashes(frames))}
+    assert len(asked) == len(CUTS) + 1  # the black bars are only news the first time
+
+
+def test_a_card_that_cannot_read_the_file(releases, author_anchors, monkeypatch):
+    monkeypatch.setattr(ffmpeg, "card_works", lambda *a: True)
+    monkeypatch.setattr(anchors, "ON_CARD", ["-hwaccel", "none-of-that"])
+    made = anchors.make_anchors(FFmpegCfg(nvenc=True), str(releases["base"]), 61.2, FP)
+    assert made == author_anchors[61.2]
+
+
+def test_a_scene_is_looked_for_near_its_time_first(releases, author_anchors, monkeypatch):
+    read = []
+    decode = ffmpeg.decode_audio
+    monkeypatch.setattr(ffmpeg, "decode_audio", lambda *a: read.append(a[3]) or decode(*a))
+    near, far = 2 * (anchors.NEAR + anchors.WINDOW), 2 * (anchors.SEARCH + anchors.WINDOW)
+    a = author_anchors[61.2]
+    assert abs(_corrected(releases["base"], 59.0, a)["offset"] - 2.2) <= 0.05
+    assert read == [near]
+    read.clear()
+    assert abs(_corrected(releases["base"], 81.2, a)["offset"] + 20) <= 0.11
+    assert read == [near, far]
+
+
 def test_same_release_is_exact(releases, author_anchors):
     for t, a in author_anchors.items():
         r = _corrected(releases["base"], t, a)
-        assert abs(r["time"] - t) <= 0.1 and r["method"] == "audio"
+        assert abs(r["time"] - t) <= 0.05 and r["method"] == "audio"
 
 
 def test_bumper_shift_corrects(releases, author_anchors):
@@ -193,6 +229,37 @@ def test_a_whole_cut_moves_with_the_picture(releases, author_anchors, name, abou
     assert moved(12.0) * 24 == pytest.approx(frames)
     assert [b["corrected"] for b in rec["boundaries"]] == [
         round(t + frames / 24, 3) for t in author_anchors]
+
+
+def _settled(path: str, marks: dict[float, dict[str, str]]) -> dict[float, dict]:
+    found = [{"t": t, **anchors.find_in_file(FF, FP, path, t, a)} for t, a in marks.items()]
+    rec, _ = anchors.settle(FF, FP, path, anchors.reconcile(found), list(marks.values()))
+    return {b["t"]: b for b in rec["boundaries"]}
+
+
+@pytest.mark.parametrize("late", [0, 2300])
+def test_a_silent_moment_is_not_out_of_step(releases, tmp_path, late):
+    """As at the end of the credits: silence fits 4 seconds earlier just as well."""
+    film, copy = tmp_path / "film.mkv", tmp_path / "copy.mkv"
+    _run(["-i", str(releases["base"]), "-af", "volume=0:enable='between(t,50,72)'",
+          "-c:v", "copy", "-c:a", "aac"], film)
+    _run(["-i", str(film), "-vf", f"tpad=start_duration={late / 1000}", "-af", f"adelay={late}",
+          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"], copy)
+    marks = {t: anchors.make_anchors(FF, str(film), t, FP)
+             for t in (15.0, 30.5, 61.0, 85.0, 100.0)}
+    got = _settled(str(copy), marks)
+    assert not any(b["outlier"] or b["low_confidence"] for b in got.values())
+    moved = [round(b["corrected"] - t, 3) for t, b in got.items()]
+    assert moved == [moved[0]] * len(marks)
+    assert moved[0] == pytest.approx(late / 1000, abs=0.2)
+
+
+def test_a_scene_that_really_moved_stays_in_doubt(releases):
+    marks = {t: anchors.make_anchors(FF, str(releases["base"]), t, FP)
+             for t in (10.0, 20.0, 30.5, 40.0, 100.0)}
+    got = _settled(str(releases["blockcut"]), marks)
+    assert [t for t, b in got.items() if b["outlier"]] == [100.0]
+    assert got[100.0]["offset"] == pytest.approx(-30, abs=0.3)
 
 
 def test_a_nearly_still_picture_does_not_move_the_cut():

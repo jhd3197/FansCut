@@ -20,11 +20,12 @@ from typing import TYPE_CHECKING, Any
 import requests
 from marcarr.common.clients import read_capped
 from marcarr.common.errors import AppError, NotFoundError
+from marcarr.common.net import apply_proxy
 
 from .community import lacking
 from .library.service import same_show
 from .schema import dumps
-from .timeline import recipe
+from .timeline import recipe, teaser
 from .virtual import finder, sharing
 from .virtual.plex import ITEM
 
@@ -44,7 +45,6 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 LINK_RE = re.compile(r"://|\bwww\.|\b[a-z0-9-]+\."
                      r"(com|net|org|io|xyz|info|ru|cn|top|shop|site|online|link|gg|tv|app)\b", re.I)
 KEPT = ("schema", "kind", "title", "series", "sources", "parts", "toggles", "variants")
-TEASER = re.compile(r"\b(teaser|trailer)\b", re.I)  # in a cut's category
 WORDS = ("desc", "note")  # what a scene's maker wrote on it: stays here
 GONE = "The community can't be reached right now. Try again later"
 
@@ -142,12 +142,15 @@ class Shares:
             headers["Content-Type"] = "application/json"
             data = dumps(body).encode()
         try:
-            with (self.core.session or requests).request(
-                    method, f"{self._url}{path}", data=data, headers=headers, stream=True,
-                    timeout=(8, 30), allow_redirects=False) as r:
-                sent = read_capped(r, most)
-                doc = json.loads(sent) if sent else None
-                status = r.status_code
+            # Not core.session: that keeps its connection, which is dead by the time the
+            # places of a long film are read
+            with requests.Session() as session:
+                apply_proxy(session, self.core.cfg.network)
+                with session.request(method, f"{self._url}{path}", data=data, headers=headers,
+                                     stream=True, timeout=(8, 30), allow_redirects=False) as r:
+                    sent = read_capped(r, most)
+                    doc = json.loads(sent) if sent else None
+                    status = r.status_code
         except (requests.RequestException, ValueError) as exc:
             raise AppError(GONE) from exc
         if status == 404:
@@ -274,9 +277,7 @@ class Shares:
 
         shows = self.core.library.list_series()[0] if entries else []
         movies = self.core.library.list_movies()[0] if entries else []
-        # the same films each kind finds when it is made: joining also goes by title and year
-        films = {"joined": finder.by_tmdb(movies),
-                 "scenes": {m.tmdb_id: m for m in movies if m.tmdb_id and m.file}}
+        films = finder.by_tmdb(movies)  # by title and year too, as when a cut is made
         there = self._there()
         mine, added = {}, {}
         for r in self.core.db.query("SELECT ref, cut, key FROM shares WHERE cut != ''"):
@@ -297,7 +298,7 @@ class Shares:
             sources, art = [], []
             for s in e["sources"]:
                 hit: Any = (show_of(s) if "episodes" in s
-                            else films[e["made"]].get(s["tmdb"]))
+                            else films.get(s["tmdb"]))
                 have = int(hit is not None)  # films; or how many of the episodes
                 if hit and "episodes" in s:
                     have = min(hit.episode_count, s["episodes"])
@@ -411,11 +412,19 @@ class Shares:
 
     def _is_teaser(self, kind: str, xid: str) -> bool:
         """What the cut says it is, until its maker says it on the share page."""
-        return kind == "timeline" and bool(TEASER.search(self._doc(kind, xid).get("category", "")))
+        return kind == "timeline" and teaser.is_teaser(self._doc(kind, xid))
+
+    def _mark(self, xid: str, on: bool) -> None:
+        """What its maker says on the share page counts for the cut here too: in Plex a teaser
+        goes under its film."""
+        doc = self._doc("timeline", xid)
+        if teaser.is_teaser(doc) != on:
+            doc["category"] = teaser.CATEGORY if on else ""
+            self.core.db.execute("UPDATE timelines SET doc = ? WHERE id = ?", (dumps(doc), xid))
 
     def submit(self, kind: str, xid: str, name: str, by: str, note: str,
-               teaser: bool | None = None) -> None:
-        """Queue sending it, or sending its changes. `teaser`: None = as it was."""
+               is_teaser: bool | None = None) -> None:
+        """Queue sending it, or sending its changes. `is_teaser`: None = as it was."""
         ref = self._ref(kind, xid)
         words = {"name": _said(name, "name", MAX_NAME), "by": _said(by, "name to share under",
                                                                    MAX_BY, True),
@@ -424,7 +433,9 @@ class Shares:
         if now["wrong"]:
             raise AppError(now["wrong"])
         row = self._row(ref)
-        is_teaser = kind == "timeline" and (now["teaser"] if teaser is None else teaser)
+        if kind == "timeline" and is_teaser is not None:
+            self._mark(xid, is_teaser)
+        is_teaser = kind == "timeline" and (now["teaser"] if is_teaser is None else is_teaser)
         self._save(ref, key=row["key"] or secrets.token_urlsafe(32),
                    doc={**row["doc"], **words, "teaser": is_teaser})
         self.core.worker.submit(KIND, f"Share {words['name']}", {"ref": ref})
@@ -489,7 +500,7 @@ class Shares:
         else:
             cut = recipe.validate(self.core._fill_movie_durations(doc))
             if entry["teaser"]:
-                cut["category"] = "Teaser"
+                cut["category"] = teaser.CATEGORY
             tl = self.core.create_timeline(self.core._timeline_key(cut), cut)
             kind, xid = "timeline", tl["id"]
             missing = [m["note"] or m["src"] for m in tl["missing"]

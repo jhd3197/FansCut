@@ -3,6 +3,8 @@
 FansCut runs from a ready-made download, as a Docker container or from source.
 All three serve the web UI and the API on port `6464`.
 
+Before you start, see [what you need](https://github.com/jhd3197/FansCut#what-you-need).
+
 ## Downloads
 
 The [latest release](https://github.com/jhd3197/FansCut/releases/latest) has a
@@ -59,7 +61,7 @@ to pin to. See [Docker](docker.md) for the full tag list.
 
 The container runs as uid 1000, so `config`, `data` and `output` need to be
 writable by it. For other ids, set `user:` or PUID/PGID. The library is
-mounted read-only. FansCut never writes next to your originals; cuts go to the
+mounted read-only. FansCut never changes your originals; cuts go to the
 output folder. For an NVIDIA GPU (NVENC), add the override:
 
 ```bash
@@ -71,7 +73,8 @@ getting cuts into Plex, reverse proxies, upgrades and backups.
 
 ## From source
 
-Use Python 3.11+, FFmpeg and FFprobe on your `PATH`. For the UI and tests,
+Use Python 3.11+, FFmpeg and FFprobe on your `PATH`. Without FFmpeg, FansCut
+starts and offers to get it on Windows, or says the command. For the UI and tests,
 use Node.js 22.22.2+ on the 22.x line or 24.15.0+ on the 24.x line.
 
 ```bash

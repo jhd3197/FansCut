@@ -267,6 +267,10 @@ export function plexStep(s) {
   return s.job?.status === 'failed' ? 'failed' : 'new';
 }
 
+// A teaser goes under its film in Plex, which takes a trailer only from the film's own folder.
+export const isTeaser = (category) => /\b(teaser|trailer)\b/i.test(category || '');
+export const underHow = (title) => `FansCut puts a copy in the folder of ${title} for that.`;
+
 // Where it stands with its better copies: '' (not known yet), 'none', 'partly' and 'made' (off,
 // with some or all of them there), 'making', 'failed', 'waiting' (some are missing and nobody is
 // at it), 'ready' (all are there and it is being prepared), 'playing', or 'leaving'.
@@ -310,8 +314,6 @@ export function withWay(steps, ways, step, id) {
   const now = steps.map((x) => (x.id === step ? id : x.ways.find((w) => ways.includes(w.id))?.id));
   return now.filter(Boolean);
 }
-
-export const wingetCommand = (id) => `winget install --exact --id ${id}`;
 
 // Linux: lets other users, such as Plex's own, open a drive that this user turned on.
 export const LET_PLEX_IN = 'echo user_allow_other | sudo tee -a /etc/fuse.conf';

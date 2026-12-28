@@ -4,8 +4,12 @@ import json
 import re
 import shutil
 import subprocess
+import threading
 import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import responses
@@ -235,7 +239,7 @@ def test_a_link_to_a_cut_that_is_newer_than_the_list(people, service):
 
 @needs_ffmpeg
 def test_films_known_by_title_and_year(people, service, movies, tmp_path, monkeypatch):
-    """A library of plain folders has no TMDB ids. Joining finds the film by its title."""
+    """A library of plain folders has no TMDB ids: a film is found by its title and year."""
     monkeypatch.setattr(finder, "_titles", lambda: {
         "tide pool": [(2001, 901)], "tide pool two": [(2003, 902)]})
     ana = people("ana")
@@ -246,9 +250,10 @@ def test_films_known_by_title_and_year(people, service, movies, tmp_path, monkey
         shutil.copytree(folder, plain / folder.name.partition(" {")[0])
     ben = people("ben", root=plain)
     status = {c["id"]: c["status"] for c in ben.get("/api/community").json()["cuts"]}
-    assert status == {"tides": "ready", "tide-scenes": "missing"}
-    r = ben.post("/api/community/tides/add")
-    assert r.status_code == 201 and r.json()["missing"] == []
+    assert status == {"tides": "ready", "tide-scenes": "ready"}
+    for cut in status:
+        r = ben.post(f"/api/community/{cut}/add")
+        assert r.status_code == 201 and r.json()["missing"] == []
 
 
 @needs_ffmpeg
@@ -409,6 +414,53 @@ def test_the_service_goes_away_halfway(people, service):
     assert ana.get(f"/api/community/mine/virtual/{vid}").json()["shared"]  # not lost
     r = ana.post("/api/community/nobody/add")
     assert r.status_code == 404
+
+
+@contextmanager
+def one_answer_each():
+    """The service, over a line that is dead once it has given an answer: what happens to a
+    kept connection while the places of a long film are read."""
+    fake = Service()
+
+    class Line(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        used = False
+
+        def answer(self):
+            if self.used:
+                self.close_connection = True
+                return
+            self.used = True
+            sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            status, _, said = fake(SimpleNamespace(
+                method=self.command, path_url=self.path, headers=self.headers, body=sent))
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(said.encode())))
+            self.end_headers()
+            self.wfile.write(said.encode())
+        do_GET = do_POST = do_DELETE = answer
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Line) as run:
+        threading.Thread(target=run.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{run.server_port}", fake
+        finally:
+            run.shutdown()
+
+
+@needs_ffmpeg
+def test_a_share_that_took_long_still_arrives(people):
+    with one_answer_each() as (url, fake):
+        ana = people("ana", url)
+        now = share(ana, "virtual", join(ana))
+        assert now["shared"], now["job"]
+        assert list(fake.cuts) == ["tides"]
+        r = ana.delete("/api/community/tides")
+        assert r.status_code == 200
+        assert not fake.cuts
 
 
 def test_turned_off(people):

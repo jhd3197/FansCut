@@ -85,6 +85,8 @@ What makes a cut feel right:
 - A film's name in `sources` is `M` and its TMDB id. Leave `edition` out when it has none.
 - Times are seconds in that film. One part makes one film.
 - Give the cut a name of its own. Don't use the name of the film, its characters or its studio.
+- A teaser or trailer also has `"category": "Teaser"`, next to `title`. In Plex it then goes under
+  its film and is no film of its own.
 - `desc` says what a scene is. `note` says why it is cut that way. Both are shared with the cut, so
   don't quote lines from the film in them.
 - Leave `credits` out until the cut is shared.
@@ -141,7 +143,8 @@ Say in a few words what you made and how long it is, and ask what they would cha
    changed. Follow the job as in step 1 until it's done.
 2. `POST /api/timelines/ID/render` with `{}` starts the build, or `{"to_plex": true}` to put it in
    Plex as well. `{"quality": "fast"}` makes a smaller 1080p file, good for a first look. Follow
-   that job too.
+   that job too. For a teaser, `to_plex` puts a copy in the film's own folder, in `Trailers`,
+   because Plex takes trailers only from there. Tell them that before you ask.
 
 The film is then on http://127.0.0.1:6464/cuts/ID
 

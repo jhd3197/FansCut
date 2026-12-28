@@ -301,20 +301,13 @@ class Sharper(Copies):
     # -- getting the tools -------------------------------------------------------------------
     def _offered(self) -> list[dict[str, Any]]:
         """The tools that work here, and how far one is that is on its way."""
-        going: dict[str, dict[str, Any]] = {}
-        for j in self.core.jobs.list(limit=200):
-            if j["kind"] == FETCH:
-                going.setdefault(j["payload"].get("tool", ""), j)
+        going = fetch.going(self.core.jobs, FETCH)
         out = []
         for o, found in offers(self.core.cfg.sharpen, self.tools):
-            job = going.get(o.id)
             out.append({
                 "id": o.id, "name": o.name, "about": o.about, "steps": o.steps, "home": o.home,
                 "terms": o.terms, "size": o.size, "auto": bool(o.file), "why": o.why,
-                "found": found, "job": {
-                    k: job[k] for k in ("id", "status", "progress", "message")}
-                if job and not found and job["status"] in ("queued", "running", "failed")
-                else None})
+                "found": found, "job": None if found else fetch.told(going.get(o.id))})
         return out
 
     def get_tool(self, name: str) -> dict[str, Any]:
@@ -330,16 +323,8 @@ class Sharper(Copies):
     def fetch(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         offer = next(o for o, _ in offers(self.core.cfg.sharpen, self.tools)
                      if o.id == payload["tool"])
-        said = 0.0
-
-        def tick(p: float) -> None:
-            nonlocal said
-            if p - said >= 0.01 or p >= 1:
-                said = p
-                ctx.progress(p * 0.95, "Unpacking it" if p >= 1 else
-                             f"{p * offer.size / 1e6:.0f} of {offer.size / 1e6:.0f} MB")
         self.rest()
-        fetch.get(self.core.session, offer, self.tools, tick, ctx.cancel)
+        fetch.get(self.core.session, offer, self.tools, fetch.ticker(ctx, offer), ctx.cancel)
         if not any(found for o, found in offers(self.core.cfg.sharpen, self.tools)
                    if o.id == offer.id):
             raise AppError(f"{offer.name} came, but FansCut can't use it here")

@@ -17,7 +17,8 @@ import { useScenes } from '../lib/intermissions/useScenes.js';
 import { thumb } from '../lib/intermissions/thumbs.js';
 import { sharePath } from '../lib/community.js';
 import { ShareAsk } from './Community.jsx';
-import { Copy, InPlex, PlexButton, usePlex } from './VirtualPlex.jsx';
+import { Copy } from '../components/Copy.jsx';
+import { InPlex, PlexButton, usePlex } from './VirtualPlex.jsx';
 import './Virtual.css';
 
 export const HOME = ['Virtual movies', '/virtual'];

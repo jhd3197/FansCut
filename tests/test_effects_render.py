@@ -368,7 +368,7 @@ def test_the_colour_table_is_what_the_filters_make(tmp_path):
         script = tmp_path / "filters.txt"
         script.write_text(f"[0:v]{chain}[v]", encoding="utf-8")
         film = tmp_path / f"sdr{len(made)}.mkv"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(hdr), "-filter_complex_script",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(hdr), ffmpeg.graph_option(FF),
                         str(script), "-map", "[v]", "-c:v", "ffv1", str(film)], check=True)
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-f", "rawvideo", "-"],
                              capture_output=True, check=True).stdout

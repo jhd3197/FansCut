@@ -9,6 +9,7 @@ from pathlib import Path
 import fanscut
 from fanscut.config import Config
 from fanscut.timeline.recipe import validate
+from fanscut.timeline.teaser import is_teaser
 
 GUIDE = (Path(fanscut.__file__).parent / "agent.md").read_text(encoding="utf-8")
 
@@ -39,6 +40,9 @@ def test_every_call_in_the_guide_exists(client):
 def test_the_cut_in_the_guide_is_valid():
     doc = json.loads(re.search(r"```json\n(.+?)```", GUIDE, re.S)[1])
     validate(doc)
+    teaser = json.loads(f"{{{re.search(r'`(.category.: .+?)`', GUIDE)[1]}}}")
+    validate({**doc, **teaser})
+    assert is_teaser(teaser)
 
 
 def test_every_scene_option_in_the_guide_is_valid():
