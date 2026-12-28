@@ -13,7 +13,7 @@ import { plexStep } from '../lib/virtual.js';
 import { flatSegments } from '../lib/timeline.js';
 import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
 import { useApi } from '../lib/store.js';
-import { Crumbs, enc } from '../components/kit.jsx';
+import { ArtPoster, Crumbs, enc } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading } from '../components/ui.jsx';
 import { PreviewBadge, filmColours } from '../components/v2.jsx';
 import { CutPlayer } from '../components/CutPlayer.jsx';
@@ -50,7 +50,7 @@ export function about(sec) {
 
 export const frameUrl = (id, src, t) => `/api/timelines/${enc(id)}/sources/${enc(src)}/frame?t=${t}`;
 const takeUrl = (id, name) => `/api/timelines/${enc(id)}/poster/ai/${encodeURIComponent(name)}`;
-const chosenUrl = (id, v) => `/api/timelines/${enc(id)}/poster?v=${encodeURIComponent(v)}`;
+const chosenUrl = (id, v) => `/api/timelines/${enc(id)}/poster?w=800&v=${encodeURIComponent(v)}`;
 
 // "1:28:52": hours only when there are some.
 const hms = (sec) => fmtTime(sec);
@@ -134,6 +134,15 @@ function TitleCanvas({ title, sub, label }) {
   const ref = useRef(null);
   useEffect(() => { drawTitlePoster(ref.current, { title, sub }); }, [title, sub]);
   return <canvas ref={ref} className="cutp-poster" width={600} height={900} role="img" aria-label={label} />;
+}
+
+// The cut's own poster, else the posters of the films it is made from, else its title. Nothing
+// is drawn until it is known which.
+function CutPoster({ id, ai, title, sub }) {
+  const label = `${title} poster`;
+  if (!ai.data && !ai.error) return <div className="cutp-poster" />;
+  if (ai.data?.chosen) return <img className="cutp-poster" src={chosenUrl(id, ai.data.chosen)} alt={label} />;
+  return <ArtPoster keys={ai.data?.art} layout="split" fallback={<TitleCanvas title={title} sub={sub} label={label} />} />;
 }
 
 export function PosterCanvas({ srcs, layout = 'frame', title, sub, label = 'Poster' }) {
@@ -529,16 +538,13 @@ export function CutDetail() {
   const url = repoUrl(credits);
   const name = (src) => filmOf[src]?.title || doc.sources[src]?.note || src;
   const n = Math.min(Math.max(Number(scene) || 1, 1), Math.max(segs.length, 1));
-  const chosen = ai.data?.chosen;
   const posterSub = [franchise, total ? `${Math.max(1, Math.round(total / 60))} m` : ''].filter(Boolean).join(' · ');
   const plex = Boolean(settings.data?.library?.plex?.url);
 
   return (
     <div className="page cutp">
       <aside className="cutp-side" aria-label="Poster and details">
-        {chosen
-          ? <img className="cutp-poster" src={chosenUrl(id, chosen)} alt={`${doc.title} poster`} />
-          : <TitleCanvas title={doc.title} sub={posterSub} label={`${doc.title} poster`} />}
+        <CutPoster id={id} ai={ai} title={doc.title} sub={posterSub} />
         <button type="button" className="btn" onClick={() => setPosterOpen('1')}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
           New poster

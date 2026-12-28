@@ -281,6 +281,8 @@ def test_a_cut_shows_the_poster_it_came_with(client, sonarr_mock):
     assert picked["chosen"].startswith("frame-") and picked["own"]
     assert client.get(f"/api/timelines/{tid}/poster").headers["content-type"] == "image/png"
     assert client.get(f"/api/timelines/{tid}/poster?own=1").content == b"\xff\xd8jpeg"
+    small = client.get(f"/api/timelines/{tid}/poster?w=100")
+    assert small.status_code == 200 and small.headers["content-type"] == "image/jpeg"
     dropped = client.delete(f"/api/timelines/{tid}/poster").json()
     assert dropped["chosen"].startswith("own-")
 

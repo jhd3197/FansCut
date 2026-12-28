@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
 import { askTo } from '../lib/agent.js';
 import { useAct, useFrom, usePoll } from '../lib/hooks.js';
-import { enc, hm, Poster } from '../components/kit.jsx';
+import { ArtPoster, enc, hm, Poster } from '../components/kit.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import { sharePath } from '../lib/community.js';
@@ -36,16 +36,22 @@ export function cutState(cut, job, update) {
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-// The cut's AI poster when it has one, the drawn poster otherwise.
+// The cut's own poster, else the posters of the films it is made from (as on Discover), else a
+// drawn one.
 function CutCover({ cut }) {
   const [failed, setFailed] = useState(false);
-  if (cut.kind === 'timeline' && !failed) {
-    return <img className="mycuts-poster" src={`/api/timelines/${enc(cut.id)}/poster`} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  if (cut.kind === 'timeline' && cut.poster && !failed) {
+    return <img className="mycuts-poster" src={`/api/timelines/${enc(cut.id)}/poster?w=500&v=${cut.poster}`} alt="" loading="lazy" onError={() => setFailed(true)} />;
   }
   if (cut.kind === 'virtual') {
     return <img className="mycuts-poster" src={coverUrl(cut)} alt="" loading="lazy" />;
   }
-  return <span className="mycuts-poster"><Poster title={cut.title} kind={cut.kind === 'playlist' ? 'order' : 'supercut'} bare /></span>;
+  const [kind, layout] = cut.kind === 'playlist' ? ['order', 'stack'] : ['supercut', 'split'];
+  return (
+    <span className="mycuts-poster">
+      <ArtPoster keys={cut.art} layout={layout} fallback={<Poster title={cut.title} kind={kind} bare />} />
+    </span>
+  );
 }
 
 // Small form: which franchise, and a name. Creates the blank cut and opens Find scenes.

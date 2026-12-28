@@ -159,7 +159,7 @@ class Core:
             "sweep_renders": ("Delete renders not marked keep, past their days",
                               lambda _c: self.sweep_renders()),
             "library_refresh": ("Re-list Sonarr, Radarr, Plex and folders in the background",
-                                lambda _c: self.library.warm()),
+                                self._refresh_library),
             "fillers_refresh": ("Download the latest AniFiller data",
                                 lambda _c: self.refresh_fillers()),
             "cut_updates": ("Look for updates to installed community cuts",
@@ -169,6 +169,14 @@ class Core:
             "library_check": ("Check the whole library for problems (Health page)",
                               lambda _c: self.library_check()),
         }, lambda: self.cfg.schedule.model_dump())
+
+    def _refresh_library(self, stop: threading.Event) -> dict[str, int]:
+        """List the library again, then get the posters pages will ask for, so none of them
+        has to wait for Plex. The first round starts with FansCut."""
+        listed = self.library.warm()
+        movies, series = self.library.list_movies()[0], self.library.list_series()[0]
+        return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
+                "covers": self.categories.draw(stop)}
 
     def prune(self) -> dict[str, Any]:
         """Housekeeping: expired art and the oldest past the size cap, finished jobs
