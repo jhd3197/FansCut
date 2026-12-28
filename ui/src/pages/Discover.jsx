@@ -157,7 +157,7 @@ export function TimelineTile({ c }) {
   }
   return (
     <CutTile to={cutTo(c)} title={c.title} tag={tag} kind={tag === 'MERGE' ? 'merge' : 'supercut'}
-      cover={c.poster ? `/api/timelines/${enc(c.id)}/poster?v=${c.poster}` : undefined}
+      cover={c.poster ? `/api/timelines/${enc(c.id)}/poster?w=500&v=${c.poster}` : undefined} art={c.art} layout="split"
       meta={meta} status={c.synced ? 'ready' : 'partly'} note={c.synced ? 'Synced · ready to build' : 'Not synced yet'} />
   );
 }
