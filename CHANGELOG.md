@@ -33,7 +33,8 @@ same and its sound is the same. If the PC runs out of memory, it goes on with on
 time.
 
 A fast 1080p build of an HDR film is no longer marked as HDR inside, which could make a TV
-show it wrong.
+show it wrong. With ffmpeg 8 it also keeps the detail in the brightest places of films that
+go above 1,000 nits, as it already did with ffmpeg 7.
 
 ## 0.1.11
 

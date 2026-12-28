@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -360,10 +359,12 @@ def test_the_colour_table_is_what_the_filters_make(tmp_path):
     hdr10_clip(hdr, brightest=10000, colour=0.4)  # as in a film: no brighter than it says
     table = tmp_path / "it's a table.cube"
     table.write_text(ffmpeg.sdr_table(FF, str(hdr), "smpte2084"), encoding="utf-8")
-    out = graph.Out("yuv420p", tonemap=frozenset([str(hdr)]))
+    out = graph.Out("yuv420p", tonemap=frozenset([str(hdr)]), tables={str(hdr): str(table)})
+    # ffmpeg 8 loses how bright the film gets before `tonemap` asks for it, so say it here
+    filters = graph.TONEMAP.replace("tonemap=hable", "tonemap=hable:peak=100")
+    assert filters != graph.TONEMAP
     made = []
-    for tables in ({}, {str(hdr): str(table)}):
-        chain = graph.to_sdr(str(hdr), replace(out, tables=tables))
+    for chain in (filters, graph.to_sdr(str(hdr), out)):
         script = tmp_path / "filters.txt"
         script.write_text(f"[0:v]{chain}[v]", encoding="utf-8")
         film = tmp_path / f"sdr{len(made)}.mkv"

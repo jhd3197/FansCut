@@ -189,7 +189,10 @@ TABLE = 65  # points a side: with 33, dark strong colours were up to 9 levels of
 
 def sdr_table(cfg: FFmpegCfg, path: str, transfer: str) -> str:
     """What the HDR-to-SDR filters (effects.TONEMAP) make of every colour of this film, as a
-    .cube file. Looking a colour up is several times faster than working it out."""
+    .cube file. Looking a colour up is several times faster than working it out.
+
+    The film's peak is given to `tonemap`: in ffmpeg 8 `zscale` drops it from the pictures,
+    and `tonemap` then takes every film for one of 1000 nits."""
     side = np.linspace(0, 1, TABLE, dtype="<f4")
     b, g, r = np.meshgrid(side, side, side, indexing="ij")  # a .cube counts red up first
     graph = (f"setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=gbr:range=pc,"
