@@ -65,6 +65,10 @@ The size FansCut names before it makes a movie fits better. Small files, such as
 grow when they are encoded again: a cut said 3 GB and came out at 7. The check for free disk space
 goes by that size, so it could let a build start that didn't fit.
 
+FansCut now needs Marcarr 0.3.9 and Prompture 1.19.4. On Windows, stopping an analysis in
+Marcarr really stops ffmpeg when it was installed with Chocolatey or Scoop. If your Marcarr
+runs on its own, update it too.
+
 ## 0.1.17
 
 A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,
