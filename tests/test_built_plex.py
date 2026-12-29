@@ -283,18 +283,37 @@ def test_a_cut_added_twice_is_not_made_twice(client, plex):
     film = Path(build(client, cut(client, built=False))["outputs"][0])
     twin = cut(client, built=False)  # the same cut, as another one in My cuts
     assert client.get(f"/api/cuts/{twin}/films").json()["made"] == str(film.parent)
+    assert twin in client.get("/api/cuts/made").json()["ids"]
+    # it has a poster of its own. The one next to the film is of the first cut
+    own = client.core.posters.folder(twin) / "chosen.png"
+    own.parent.mkdir(parents=True)
+    own.write_bytes(b"the poster of the twin")
     out = made_again(client, twin)
     assert out["made"] and renders(client) == 1
     seen = client.get(f"/api/cuts/{twin}/in-plex").json()
     assert seen["added"] == {"library": "FansCut movies"} and seen["folder"] == str(film.parent)
     # in Plex too there is only the one
-    assert len([f for f in plex.items if "output" in f]) == 1
+    (item,) = [plex.items[f] for f in plex.items if "output" in f]
+    assert plex.posters[item][-1] == own.read_bytes()
 
     # a scene more is another movie, although the first one is still there
     doc = client.get(f"/api/timelines/{twin}").json()["doc"]
     doc["parts"][0]["segments"].append({"src": "M901", "start": 4, "end": 5})
     client.put(f"/api/timelines/{twin}", json=doc).raise_for_status()
     assert client.get(f"/api/cuts/{twin}/films").json()["made"] == ""
+    assert twin not in client.get("/api/cuts/made").json()["ids"]
+
+
+@needs_ffmpeg
+def test_a_list_of_cuts_reads_the_films_once(client, plex, monkeypatch):
+    film = Path(build(client, cut(client, built=False))["outputs"][0])
+    cuts = {cut(client, built=False) for _ in range(3)}
+    made, walks = client.core.made, []
+    films = made._films
+    monkeypatch.setattr(made, "_films", lambda: walks.append(1) or films())
+    assert cuts < set(client.get("/api/cuts/made").json()["ids"]) and len(walks) == 1
+    film.unlink()
+    assert client.get("/api/cuts/made").json()["ids"] == []
 
 
 @needs_ffmpeg

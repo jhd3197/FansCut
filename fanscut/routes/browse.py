@@ -173,3 +173,10 @@ def playlist_plex(core: CoreDep, pid: str) -> dict[str, str]:
 def my_cuts(core: CoreDep) -> dict[str, Any]:
     """Every timeline and every rendered file."""
     return browse.all_cuts(core)
+
+
+@router.get("/cuts/made")
+def made_cuts(core: CoreDep) -> dict[str, list[str]]:
+    """The cuts that have a finished film, also one that was built for another cut in My cuts.
+    Asked apart from the list: the first time it opens every film in the output folder."""
+    return {"ids": browse.made(core)}
