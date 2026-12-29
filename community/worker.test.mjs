@@ -35,6 +35,12 @@ test('real cut files come out as they went in', () => {
   assert.deepEqual(read({ cut: FULL, made: 'scenes' }).cut, FULL);
 });
 
+test('a title stands in the corner, at the end or as a caption', () => {
+  const says = (place) => { const c = structuredClone(FULL); c.parts[0].segments[0].title = { text: 'Meanwhile', duration: 1, ...(place && { place }) }; return read({ cut: c, made: 'scenes' }).cut.parts[0].segments[0].title.place; };
+  for (const place of [undefined, 'end', 'caption']) assert.equal(says(place), place);
+  assert.throws(() => says('top'));
+});
+
 test('the list says what a cut needs', () => {
   const { entry } = read({ cut: TIDES, made: 'joined', by: ' Mina ', note: '' });
   assert.equal(entry.by, 'Mina');
