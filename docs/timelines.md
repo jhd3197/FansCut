@@ -79,6 +79,8 @@ laid over them. A cut in several parts gets a chapter for each part.
 - It has the folders of your films in it, so share the cut itself, not this file.
 - An editor must be able to read your films. Many can't open every MKV. EffectCraft 0.27
   plays them, but a film with TrueHD sound is silent there.
+- EffectCraft reads every film to the end before it opens the cut. With big films on a server that takes
+  many minutes.
 - What you change there doesn't come back to FansCut.
 
 ## Notes
