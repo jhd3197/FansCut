@@ -977,7 +977,7 @@ class Core:
                       ) -> dict[str, tuple[str | None, float | None]]:
         """Every source in the recipe -> (file, duration) of the user's copy, or None."""
         try:
-            episodes = {e.id: e for e in self.library.episodes(key)}
+            episodes = {e.id: e for e in self.library.episodes(key, only=doc["sources"])}
         except (NotFoundError, ClientError):
             episodes = {}  # movie-only timeline: no series attached
         out: dict[str, tuple[str | None, float | None]] = {}
