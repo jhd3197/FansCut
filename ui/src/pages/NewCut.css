@@ -11,3 +11,6 @@
 .nc-part-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .nc-preview-items { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
 .nc-preview-err { margin: 0; color: var(--danger, #c44); font-size: 13px; }
+.nc-films { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.nc-films .check { padding: 3px 0; }
+@media (pointer: coarse) { .nc-films .check { min-height: 44px; align-items: center; } }

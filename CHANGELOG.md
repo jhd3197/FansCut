@@ -20,6 +20,52 @@ Scenes that are slowed down move smoothly now, they stuttered before.
 
 The length on the page of a cut now counts scenes that are slowed down or held.
 
+## 0.1.15
+
+**Clearer pages.** Changes across the app, from a look at every page:
+
+- A cut's page and its build page say so when the movie is made already, also when the job that
+  made it is gone. Both then offer to build it again.
+- **Health** starts with the files that are broken. Films that differ, languages, editions and
+  better file names are folded away below, and the search looks through all of it. An old "can't
+  be reached" goes away once that source answers.
+- **New cut** has a search over your films.
+- A show's seasons have a picture from their first episode. A season only shows **Canon only** and
+  the other presets for a show with canon and filler. Audio without a language no longer says
+  there is no English track.
+- Joining films has one name everywhere. An idea for joined films offers **Join into one movie**
+  first, and **Build one big file** says that it builds.
+- The build page names your films in place of their codes, and fits on a phone.
+- The advanced editor has the app's colours, and is one column on a phone.
+- Two pages that ask for the same still at once both get it.
+
+**FansCut says when there is a newer version.** The menu shows it, and **Settings**, then **About**
+has the way to get it. FansCut asks GitHub once a day, sends nothing about you, and never updates by
+itself. To turn it off: **Settings**, **All**, **Caches & network**, **New versions**.
+
+The menu has a link to give FansCut a star on GitHub. FansCut also asks for one, once, after you get
+your first cut.
+
+**A cut can go on in a video editor.** On the page where you change a cut, **More** has **Save for a
+video editor**. It saves a file that EffectCraft, DaVinci Resolve and Final Cut Pro open, with every
+scene in its place, taken from your own films. Colour, titles, fades and transitions don't come along,
+and FansCut says which ones your cut has.
+
+**Open in EffectCraft.** If EffectCraft is on the computer FansCut runs on, **More** can open a cut, or
+only some of its scenes, right in there, for titles and effects. FansCut cuts the scenes out of your
+films first, so it opens at once, and every scene is a layer of its own. FansCut itself doesn't need it,
+and without EffectCraft the button isn't there.
+
+**Colour done by EffectCraft can't start on the wrong picture any more.** For some films the scene
+could begin a little early.
+
+A finished film with **Part 2** or **Part II** in its file name, such as `Tide.Pool.Part.2.mkv`,
+was taken for an unfinished download. **Health** warned about it, and with a second copy next to it
+the wrong file could be used.
+
+New versions aren't sent to WinGet automatically for now. The Windows installer on the release page
+is always the newest.
+
 ## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet

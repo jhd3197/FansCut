@@ -9,6 +9,7 @@ import { Hero, Top } from '../components/Top.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { sourceSummary } from '../lib/labels.js';
 import { useApi } from '../lib/store.js';
+import { cutTo } from '../lib/virtual.js';
 import { useJoinFilms } from '../lib/useJoinFilms.js';
 import { KIND_LABEL, STATUS_CLASS, SuggestionArt, SuggestionTile, TimelineTile, suggestionMeta, suggestionStatus, suggestionTo, useInstall } from './Discover.jsx';
 
@@ -108,7 +109,11 @@ export function SuggestionPage() {
     || (cat.data?.cuts || []).map((c) => ({ ...c, from_catalogue: true })).find((x) => x.id === id);
   const community = s?.kind === 'community';
   const owned = (cuts.data?.cuts || []).filter((c) => c.kind !== 'virtual');
-  const installed = s && owned.find((c) => (community ? c.id === s.installed : c.title === s.title));
+  const installed = s && owned.find((c) => (community ? c.id === s.installed
+    : c.title === s.title || (s.kind === 'collection_merge' && c.title === `${s.name} — merged`))); // its title before 0.1.15
+  // every film of it, already joined without a new file
+  const joined = s?.kind === 'collection_merge' && (cuts.data?.cuts || []).find((c) => c.kind === 'virtual' && s.tmdb_ids?.length && s.tmdb_ids.every((t) => c.tmdb_ids?.includes(t)));
+  const joins = s?.kind === 'collection_merge' && !joined && s.keys?.length > 1;
   const updates = useApi(community && installed ? '/cuts/updates' : null, { quiet: true });
   const settings = useApi('/settings', { quiet: true });
   const unknown = community && sourceSummary(settings.data)?.on === 0;
@@ -129,7 +134,7 @@ export function SuggestionPage() {
 
   const title = s.name || s.title;
   const isPlaylist = s.kind === 'watch_order';
-  const meta = [KIND_LABEL[s.kind] || s.kind, community ? `by ${s.source.split('/')[0]}` : suggestionMeta(s), s.category, s.stars > 0 && starsOf(s.stars)].filter(Boolean).join(' · ');
+  const meta = [KIND_LABEL[s.kind] || s.kind, community ? `by ${s.source.split('/')[0]}` : suggestionMeta(s), !['Joined films', 'Merges'].includes(s.category) && s.category, s.stars > 0 && starsOf(s.stars)].filter(Boolean).join(' · ');
 
   // everything else built from the same films or show: the other template, community
   // cuts (Took), and cuts already installed
@@ -151,19 +156,20 @@ export function SuggestionPage() {
   return (
     <div className="page">
       <Top crumbs={[crumb.root]} />
-      <Hero title={s.title} art={<SuggestionArt s={s} />} meta={meta} buttons={<>
+      <Hero title={title} art={<SuggestionArt s={s} />} meta={meta} buttons={<>
+        {joined && <Link className="btn btn-primary" to={cutTo(joined)} state={from}>Open as one movie</Link>}
+        {joins && (
+          <button type="button" className="btn btn-primary" disabled={joining} title="Played straight from the films, with nothing rendered or copied"
+            onClick={() => join({ title, movies: s.keys })}>Join into one movie</button>
+        )}
         {installed && !isPlaylist
-          ? <Link className="btn btn-primary" to={`/cuts/${enc(installed.id)}`} state={from}>Open your cut</Link>
+          ? <Link className={`btn${joins || joined ? '' : ' btn-primary'}`} to={`/cuts/${enc(installed.id)}`} state={from}>Open your cut</Link>
           : unknown ? <Link className="btn btn-primary" to="/settings">Show FansCut your films</Link> : (
-            <button type="button" className="btn btn-primary" disabled={adding || s.status === 'missing'} onClick={() => install(s, from)}>
-              {adding ? 'Adding' : isPlaylist ? 'Make the playlist in Plex' : 'Add this cut'}
+            <button type="button" className={`btn${joins || joined ? '' : ' btn-primary'}`} disabled={adding || s.status === 'missing'} onClick={() => install(s, from)}>
+              {adding ? 'Adding' : isPlaylist ? 'Make the playlist in Plex' : s.kind === 'collection_merge' ? 'Build one big file' : 'Add this cut'}
             </button>
           )}
         {newer && <button type="button" className="btn" disabled={updating} onClick={update}>{updating ? 'Getting it' : 'Get the new version'}</button>}
-        {s.kind === 'collection_merge' && s.keys?.length > 1 && (
-          <button type="button" className="btn" disabled={joining} title="Played straight from the films, with nothing rendered or copied"
-            onClick={() => join({ title: s.name || s.title, movies: s.keys })}>Join without a new file</button>
-        )}
         {(s.url || s.repo) && <a className="btn" href={s.url || `https://github.com/${s.repo}`} target="_blank" rel="noreferrer">See it on GitHub</a>}
       </>}>
         {s.tagline && <p style={{ margin: 0 }}>{s.tagline}</p>}

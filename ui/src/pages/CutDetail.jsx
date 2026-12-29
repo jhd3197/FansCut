@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
+import { toast } from '../lib/toast.js';
 import { askTo } from '../lib/agent.js';
 import { rise } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
@@ -16,6 +17,7 @@ import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
 import { useApi } from '../lib/store.js';
 import { ArtPoster, enc, hm } from '../components/kit.jsx';
 import { Top } from '../components/Top.jsx';
+import { downloadText } from '../components/Recipe.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu } from '../components/ui.jsx';
 import { filmColours } from '../components/v2.jsx';
 import { CutPlayer } from '../components/CutPlayer.jsx';
@@ -24,6 +26,18 @@ import { sharePath } from '../lib/community.js';
 import { ShareAsk } from './Community.jsx';
 import { filmsBySource } from './CutScenes.jsx';
 import './CutDetail.css';
+
+// The cut as a file that video editors open. What it can't hold is said, so nobody looks for it there.
+export async function saveForEditor(id) {
+  try {
+    const f = await api(`/timelines/${enc(id)}/editor`);
+    downloadText(f.name, f.text, 'application/xml');
+    const not = f.left_out.length ? ` It leaves out: ${f.left_out.join(', ')}.` : '';
+    toast(`Saved. Open it in EffectCraft, DaVinci Resolve or Final Cut Pro.${not}`, { ms: 12000 });
+  } catch (e) {
+    toast(e.message, { ok: false });
+  }
+}
 
 // "github.com/owner/repo" or a full URL -> a link; anything else -> null.
 export function repoUrl(credits = {}) {
@@ -364,7 +378,10 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
   const rendering = render && ACTIVE.includes(render.status);
   const syncing = sync && ACTIVE.includes(sync.status);
   const stamp = (s) => String(s || '').slice(0, 19);
-  const built = render?.status === 'done' && stamp(render.updated_at) >= stamp(tl.updated_at);
+  // the job says so, or the film is in the output folder: made elsewhere, or the job list was cleared
+  const made = useApi('/cuts/made', { quiet: true });
+  const built = (render?.status === 'done' && stamp(render.updated_at) >= stamp(tl.updated_at)) || made.data?.ids?.includes(id);
+  const looking = made.loading && !made.data;
   const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
   const { data: at } = useApi(film && cutType(doc) !== 'movie' ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
 
@@ -433,14 +450,14 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
   }
 
   if (built) {
-    return <BuiltBand id={id} job={render.id} length={`${fmtTime(total)} · ${segs.length} scene${segs.length === 1 ? '' : 's'}`} plex={plex} busy={busy || working} build={() => build(false)} />;
+    return <BuiltBand id={id} job={render?.id} length={`${fmtTime(total)} · ${segs.length} scene${segs.length === 1 ? '' : 's'}`} plex={plex} busy={busy || working} build={() => build(false)} />;
   }
 
   const failed = render && render.status === 'failed' && stamp(render.updated_at) >= stamp(tl.updated_at) ? render.message : '';
   return (
     <section className="build-band cutp-band" aria-label="Build">
       <div>
-        <div className="hd cutp-band-hd">This is a preview.</div>
+        <div className="hd cutp-band-hd">{looking ? 'Looking for the finished movie' : 'This is a preview.'}</div>
         {encode && e && !e.gpu && <div className="cutp-dim cutp-band-sub">Your graphics card is off. <Link to="/settings?part=making">Use it</Link></div>}
         {at?.under && <div className="cutp-dim cutp-band-sub">It goes under {at.under} in Plex. {underHow(at.under)}</div>}
         {required.length > 0 && <div className="cutp-band-sub c-danger">Missing {required.map((m) => m.note || doc.sources[m.src]?.note || m.src).join(', ')}</div>}
@@ -451,7 +468,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
       {e && <span className="mono tiny cutp-soft">{about(e.seconds)}{e.best?.bytes ? ` · ${gb(e.best.bytes)}` : ''}</span>}
       <div className="row wrap" style={{ gap: 8 }}>
         {[film && [true, 'Build and add to Plex'], [false, film ? 'Only build' : 'Build this cut']].filter(Boolean).map(([toPlex, label], i) => (
-          <button key={label} type="button" className={`btn${i ? '' : ' btn-primary'}`} disabled={busy || working || required.length > 0 || Boolean(noRoom)} onClick={() => build(toPlex)}
+          <button key={label} type="button" className={`btn${i ? '' : ' btn-primary'}`} disabled={busy || working || looking || required.length > 0 || Boolean(noRoom)} onClick={() => build(toPlex)}
             title={required.length ? 'A film this cut needs is not in your library' : undefined}>{label}</button>
         ))}
         <Link className="btn" to={`/cuts/${enc(id)}/arrange`}>Open editor</Link>
@@ -523,6 +540,7 @@ export function CutDetail() {
   const [posterOpen, setPosterOpen] = useUrlState('poster');
   const player = useRef(null);
   const crumb = useCrumbRoot();
+  const inEffectCraft = useApi('/effectcraft', { quiet: true });
   const doc = tl.data?.doc;
   const segs = useMemo(() => flatSegments(doc).segs, [doc]);
   const filmOf = useMemo(() => filmsBySource(doc, films.data?.films), [doc, films.data]);
@@ -560,6 +578,8 @@ export function CutDetail() {
           ['Find scenes', { to: `/cuts/${enc(id)}/find` }],
           segs.length > 0 && ['Ask your AI to change it', { to: askTo({ cut: id }) }],
           ['New poster', () => setPosterOpen('1')],
+          segs.length > 0 && inEffectCraft.data?.ready && ['Open in EffectCraft', { to: `/cuts/${enc(id)}/effectcraft` }],
+          segs.length > 0 && ['Save for a video editor', () => saveForEditor(id)],
         ]} />
       </Top>
       <div className="cutp">

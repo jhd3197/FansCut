@@ -110,7 +110,10 @@ def scan_series_dir(d: Path) -> list[Episode]:
     return [eps[k] for k in sorted(eps)]
 
 
-_TEMP = re.compile(r"(^muxing|\.tmp\b|\.part\b|\.partial\b)", re.IGNORECASE)
+# A mux or a download that isn't finished. Only the end of a name counts: "Tide.Pool.Part.2.mkv"
+# is a whole film.
+TEMP_NAME = re.compile(r"^(muxing|~)|\.(tmp|part|partial)(\.\w+)?$|\.(crdownload|!qb)$",
+                       re.IGNORECASE)
 # Plex reads "{tmdb-555}", Jellyfin "[tmdbid-555]"
 _TMDB_TAG = re.compile(r"[{\[]tmdb(?:id)?[=-](\d+)[}\]]", re.IGNORECASE)
 _TVDB_TAG = re.compile(r"[{\[]tvdb(?:id)?[=-](\d+)[}\]]", re.IGNORECASE)
@@ -138,7 +141,7 @@ def list_movies_folder(root: Path) -> list[Movie]:
     for d, inside in zip(folders, files, strict=True):
         # a half-finished mux ("muxing.tmp.mkv") never wins over a finished file
         vids = sorted((p for p in inside if not _is_sample(p, d)),
-                      key=lambda p: bool(_TEMP.search(p.name)))
+                      key=lambda p: bool(TEMP_NAME.search(p.name)))
         if not vids:
             continue
         tmdb = _TMDB_TAG.search(d.name)

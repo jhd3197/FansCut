@@ -3,8 +3,10 @@ import { api, seriesPath } from '../lib/api.js';
 import { useAct } from '../lib/hooks.js';
 import { Dialog, Notice } from './ui.jsx';
 
-export function downloadJson(name, data) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+export const downloadJson = (name, data) => downloadText(name, JSON.stringify(data, null, 2), 'application/json');
+
+export function downloadText(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();
   URL.revokeObjectURL(url);

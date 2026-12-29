@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { askTo } from '../lib/agent.js';
 import { useAct } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
+import { REPO, starDone } from '../lib/star.js';
 import { toast } from '../lib/toast.js';
 import { ConnectFilms } from '../components/ConnectFilms.jsx';
 import { Top } from '../components/Top.jsx';
@@ -13,15 +14,13 @@ import { Settings } from './Settings.jsx';
 import { allSettings } from './settings/model.js';
 import './SettingsHome.css';
 
-const REPO = 'https://github.com/jhd3197/FansCut';
-
 function Row({ name, info, children }) {
   return <li><div><b>{name}</b>{info && <span>{info}</span>}</div>{children}</li>;
 }
 
 // A link that looks like the row's button; `href` leaves FansCut.
-const Go = ({ to, href, children, label }) => (href
-  ? <a className="btn" href={href} target="_blank" rel="noreferrer" aria-label={label}>{children}</a>
+const Go = ({ to, href, children, label, onClick }) => (href
+  ? <a className="btn" href={href} target="_blank" rel="noreferrer" aria-label={label} onClick={onClick}>{children}</a>
   : <Link className="btn" to={to} aria-label={label}>{children}</Link>);
 
 const host = (url) => { try { return new URL(url).host; } catch { return url; } };
@@ -84,9 +83,16 @@ function Ai() {
 
 function About() {
   const { version } = useApi('/status', { quiet: true }).data || {};
+  const update = useApi('/update', { quiet: true }).data;
   return (
     <ul className="set-rows">
-      <Row name={`FansCut ${version || ''}`}><Go href={`${REPO}/releases`}>What’s new</Go></Row>
+      {update?.newer && (
+        <Row name={`FansCut ${update.latest} is out`} info={update.docker ? 'Run docker compose pull, then docker compose up -d' : 'Your films, cuts and settings stay as they are'}>
+          <Go href={update.url} label={`${update.docker ? 'See what’s new in' : 'Get'} FansCut ${update.latest}`}>{update.docker ? 'What’s new' : 'Get it'}</Go>
+        </Row>
+      )}
+      <Row name={`FansCut ${version || ''}`} info={update?.newer ? 'The one you have' : undefined}><Go href={`${REPO}/releases`}>What’s new</Go></Row>
+      <Row name="Like it?" info="A star helps other people find FansCut"><Go href={REPO} onClick={starDone}>Star on GitHub</Go></Row>
       <Row name="Something’s broken"><Go href={`${REPO}/issues`}>Report it</Go></Row>
       <Row name="Your own scripts"><Go href="/docs">API docs</Go></Row>
     </ul>

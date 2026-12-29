@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
 
@@ -209,10 +210,24 @@ def test_mixed_lists_are_not_franchise_groups():
 
 
 def test_folder_scan_sorts_temp_files_last():
-    from fanscut.library.scan import _TEMP
+    from fanscut.library.scan import TEMP_NAME
 
-    assert _TEMP.search("Film.tmp.mkv") and _TEMP.search("Film.partial.mkv")
-    assert _TEMP.search("muxing.mkv") and not _TEMP.search("Film.tmpl.mkv")
+    for name in ("Film.tmp.mkv", "Film.partial.mkv", "Film.part.mkv", "Film.mkv.part",
+                 "muxing.mkv", "~Film.mkv", "Film.mkv.crdownload", "Film.mkv.!qB"):
+        assert TEMP_NAME.search(name), name
+    for name in ("Film.tmpl.mkv", "Tide.Pool.Part.2.2011.1080p.mkv", "Tide.Pool.Part.II.mkv",
+                 "Tide.Pool.Partial.Eclipse.2010.mkv", "Tide Pool - Part 2 (2011).mkv"):
+        assert not TEMP_NAME.search(name), name
+
+
+def test_a_second_part_wins_over_the_download_beside_it(tmp_path):
+    from fanscut.library.scan import list_movies_folder
+
+    folder = tmp_path / "Tide Pool Part 2 (2011)"
+    folder.mkdir()
+    for name in ("Tide.Pool.Part.2.2011.mkv", "A.new.copy.tmp.mkv"):
+        (folder / name).write_bytes(b"x")
+    assert [Path(m.file).name for m in list_movies_folder(tmp_path)] == ["Tide.Pool.Part.2.2011.mkv"]
 
 
 def test_harry_potter_groups_all_eight_films_even_when_plex_tags_three():
