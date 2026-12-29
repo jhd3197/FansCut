@@ -72,16 +72,21 @@ class Host(Protocol):
     worker: Worker
 
     @property
-    def cfg(self) -> Config: ...
+    def cfg(self) -> Config:
+        """The settings as they are now."""
 
     @property
-    def prober(self) -> Callable[[str], dict[str, Any]]: ...
+    def prober(self) -> Callable[[str], dict[str, Any]]:
+        """What is known of a film."""
 
-    def get_timeline(self, tid: str, with_doc: bool = True) -> dict[str, Any]: ...
+    def get_timeline(self, tid: str, with_doc: bool = True) -> dict[str, Any]:
+        """The cut; NotFoundError when it isn't there."""
 
-    def timeline_scenes(self, tid: str) -> tuple[str, list[fcpxml.Part]]: ...
+    def timeline_scenes(self, tid: str) -> tuple[str, list[fcpxml.Part]]:
+        """Its title and its parts, lined up to the user's films."""
 
-    def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]: ...
+    def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]:
+        """Which sound track of each film, and warnings."""
 
 
 class Projects:
