@@ -16,6 +16,8 @@ names the others under `extras`. [How to add them](docs/community.md#shorts-song
 picture, there at once, for a funny trailer or a short edit. Choose it in the editor under
 **Title card**, then **Where**.
 
+Scenes that are slowed down move smoothly now, they stuttered before.
+
 The length on the page of a cut now counts scenes that are slowed down or held.
 
 ## 0.1.14

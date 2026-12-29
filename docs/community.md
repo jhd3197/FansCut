@@ -88,7 +88,7 @@ The main cut lists them, in the order people see them:
   fingerprints. An extra can't have extras.
 
 FansCut finds only what the main cut lists. When the main cut gets a new version, the extras
-somebody made follow it. FansCut 0.1.14 and older show the main cut and leave the rest out.
+somebody made follow it. FansCut 0.1.15 and older show the main cut and leave the rest out.
 
 A link to a cut opens a page on fanscut.com with a button that opens the cut in your own
 FansCut. The website doesn't list the shared cuts or say what is in one. If your FansCut runs

@@ -380,7 +380,10 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         if sp != 1.0:
             chain.append(f"setpts=PTS/{sp:.6f}")
         # hold, a dissolve past the end of the file and edges between frames all land here
-        chain += [f"fps={fps}", exact_frames(frames[k] + xd[k + 1])]
+        # slower means pictures are missing: mix the two around each one, repeating them stutters
+        mixed = f"framerate=fps={fps}:interp_start=0:interp_end=255:scene=100"
+        rate = mixed if sp < 1 else f"fps={fps}"
+        chain += [rate, exact_frames(frames[k] + xd[k + 1])]
         if cropped:
             chain.append(cropped)
         if v.get("mirror"):

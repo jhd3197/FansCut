@@ -99,6 +99,15 @@ def test_speed_keeps_pitch(tmp_path, media, speed):
     assert peak_freq(pcm(out)) == pytest.approx(440, abs=15)  # atempo: same pitch
 
 
+def test_slow_scenes_move_in_every_picture(tmp_path, media):
+    out = render(tmp_path, [seg(media["a"], 1, 3, speed=0.6)])
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "0.5", "-t", "2", "-i", str(out), "-an",
+                          "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+    v = np.frombuffer(raw, np.uint8).reshape(-1, 120 * 160).astype(float)
+    change = np.abs(np.diff(v, axis=0)).mean(1)
+    assert np.percentile(change, 5) > np.median(change) * 0.3  # a repeated picture has no change
+
+
 def test_hold_freezes_the_last_frame(tmp_path, media):
     out = render(tmp_path, [seg(media["a"], 1, 3, hold=1.5)])
     assert duration(out) == pytest.approx(3.5, abs=0.1)
