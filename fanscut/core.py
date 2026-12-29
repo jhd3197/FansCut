@@ -38,13 +38,14 @@ from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
 from .library.service import Library, same_show, tmdb_of
-from .models import LABELS, TRIM_KINDS, Episode, Movie, Series
+from .models import LABELS, TRIM_KINDS, Episode, Movie, Segment, Series
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
 from .timeline import room
+from .updates import Updates
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
@@ -127,6 +128,9 @@ class Core:
         from .timeline.made import Made
 
         self.made = Made(self)
+        from .timeline import effectcraft as in_effectcraft
+
+        self.in_effectcraft = in_effectcraft.Projects(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -149,6 +153,7 @@ class Core:
                     programs.KIND: self.programs.run,
                     "virtual_plex": self.in_plex.add,
                     "cut_plex": self.built_in_plex.add,
+                    in_effectcraft.KIND: self.in_effectcraft.make,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync,
                     "share": self.shares.send}
@@ -163,6 +168,8 @@ class Core:
                                     on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
         self.apply_config(cfg)
+        self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
+                               and not self.cfg.catalogues.offline)
         self.scheduler = Scheduler({
             "prune": ("Trim the art cache, finished jobs and old catalogue replies",
                       lambda _c: self.prune()),
@@ -493,7 +500,7 @@ class Core:
         stem = plan.safe_name(f"{series.title}{suffix} - fan cut")
         titles = {e.id: f"{e.id} {e.title}".strip() for e in episodes}
         provisional = self.cfg.output_dir / f"{stem}.{self.cfg.ffmpeg.container}"
-        amap, warnings = self._audio_map(cut)
+        amap, warnings = self.audio_tracks(cut.segments)
         rp = plan.build_plan(cut, self.cfg.ffmpeg, provisional, workdir, self.prober, titles, mode,
                              audio_map=amap, hdr_params=self._hdr_params)
         rp.warnings.extend(warnings)
@@ -790,6 +797,32 @@ class Core:
         out = {**doc, "_missing": sorted(missing)}
         return out
 
+    def timeline_scenes(self, tid: str) -> tuple[str, list[tuple[str, list[Segment]]]]:
+        """The cut's title and its parts, with the times lined up to the user's films."""
+        from .timeline import render as tl_render
+
+        doc, key, report = self._timeline_ctx(tid)
+        files = self._source_files(key, doc)
+        off, _view, _label = self._toggle_state(doc, files, None, None)
+        corr, skip = tl_render.corrected_map(report), self._skip_set(report)
+        parts = []
+        for pi, part in enumerate(doc["parts"]):
+            segments, _warnings = tl_render.part_segments(doc, pi, files, corr, skip, off)
+            if segments:
+                parts.append((part["title"], segments))
+        if not parts:
+            raise ValueError("This cut has no scenes yet")
+        return doc["title"], parts
+
+    def timeline_for_editor(self, tid: str) -> dict[str, Any]:
+        """The cut as a file for a video editor."""
+        from .timeline import fcpxml
+
+        title, parts = self.timeline_scenes(tid)
+        return {"name": f"{plan.safe_name(title)}.fcpxml",
+                "text": fcpxml.write(title, parts, self.prober),
+                "left_out": fcpxml.left_out([s for _t, ss in parts for s in ss])}
+
     def timeline_sync_report(self, tid: str) -> dict[str, Any] | None:
         row = self.db.one("SELECT report, updated_at FROM timeline_syncs WHERE timeline_id = ?",
                           (tid,))
@@ -970,14 +1003,14 @@ class Core:
         report = self.timeline_sync_report(tid)
         return json.loads(row["doc"]), row["series_key"], report or {}
 
-    def _audio_map(self, cut: CutPlan) -> tuple[dict[str, int], list[str]]:
+    def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
         lang = self.cfg.render.language
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
             return amap, warnings
-        files = dict.fromkeys(s.audio_file or s.file for s in cut.segments)
+        files = dict.fromkeys(s.audio_file or s.file for s in segments)
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
@@ -1080,7 +1113,7 @@ class Core:
                 parts.append({"part": pi + 1, "title": part["title"], "skipped": True,
                               "warnings": warns})
                 continue
-            amap, awarn = self._audio_map(cut)
+            amap, awarn = self.audio_tracks(cut.segments)
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality,
@@ -1237,7 +1270,7 @@ class Core:
                 if not cut.segments:
                     warnings.append(f"part {pi + 1} ({part['title']}): nothing to render")
                     continue
-                amap, awarn = self._audio_map(cut)
+                amap, awarn = self.audio_tracks(cut.segments)
                 warnings += awarn
                 out = self._timeline_part_path(show, doc, pi, part["title"])
                 workdir = Path(tmp) / f"part{pi + 1}"
@@ -1751,18 +1784,28 @@ class Core:
         digest = hashlib.sha256(raw.encode()).hexdigest()[:16]
         return self.cfg.data_dir / "previews" / f"{digest}.{ext}"
 
+    @staticmethod
+    def _keep(tmp: Path, out: Path) -> None:
+        """Two pages can ask for the same still at once: each makes its own, and either will do."""
+        try:
+            tmp.replace(out)
+        except PermissionError:  # Windows, while the other one is being sent
+            tmp.unlink(missing_ok=True)
+            if not out.is_file():
+                raise
+
     def _clip(self, file: str, t: float) -> Path:
         """10 s around t (5 s each side) as a tiny mp4, cached in data_dir/previews."""
         out = self._preview_path(file, f"{t:.2f}", "mp4")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.mp4")
+            tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.mp4")
             ffmpeg.run_capture(
                 [self.cfg.ffmpeg.binary, "-v", "error", "-ss", f"{max(t - 5, 0):.3f}", "-t", "10",
                  "-i", file, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
                  "-vf", "scale=640:-2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                  "-movflags", "+faststart", str(tmp)])
-            tmp.replace(out)
+            self._keep(tmp, out)
         return out
 
     def _frame(self, file: str, t: float, crop: str | None = None) -> Path:
@@ -1777,7 +1820,7 @@ class Core:
         out = self._preview_path(file, f"frame|{t:.3f}|{crop or ''}|tm{int(hdr)}", "jpg")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.jpg")
+            tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.jpg")
             vf = "scale=640:-2"
             if crop:
                 w, h, x, y = crop.split(":")
@@ -1797,7 +1840,7 @@ class Core:
                 grab(vf)
             if not tmp.is_file():  # past the end: ffmpeg exits 0 and writes nothing
                 raise NotFoundError("no frame at that time")
-            tmp.replace(out)
+            self._keep(tmp, out)
         return out
 
     def preview_clip(self, key: str, episode_id: str, t: float) -> Path:
@@ -2467,6 +2510,8 @@ class Core:
         return g["name"], g["movies"]
 
     def _merge_doc(self, name: str, movies: list[Any]) -> dict[str, Any]:
+        from .suggest import joined_title
+
         sources, segments = {}, []
         for m in movies:
             if not m.file:
@@ -2476,7 +2521,7 @@ class Core:
             sources[src] = {"kind": "movie", "tmdb": m.tmdb_id, "duration": dur,
                             "note": m.title}
             segments.append({"src": src, "start": 0.0, "end": round(float(dur), 3)})
-        return {"schema": 2, "kind": "timeline", "title": f"{name} — merged",
+        return {"schema": 2, "kind": "timeline", "title": joined_title(name),
                 "series": {"title": name}, "sources": sources,
                 "parts": [{"title": name, "segments": segments}],
                 "credits": {"author": "FansCut template", "based_on": "Plex collection"}}

@@ -45,6 +45,10 @@ publish, and the version in `fanscut/__init__.py` is the source of truth.
 
 ## WinGet
 
+New versions are **not** submitted to Microsoft for now. A release still tests the
+installer, and the submission is skipped. To submit again from the next tag on, set the
+Actions variable `WINGET_SUBMIT` to `true` in the repository's settings.
+
 After a stable tag publishes, the WinGet job builds the three manifests for
 `jhd3197.FansCut` from the versioned installer URL and GitHub's SHA-256 digest.
 It uses Inno Setup's `/CURRENTUSER` because FansCut needs a writable folder.
@@ -55,12 +59,15 @@ install and uninstall, and upgrades from the previous release with a file in
 Pull requests touching the WinGet scripts or release workflows run the same
 checks against the latest stable release, without submitting anything.
 
-A separate runner submits the tested files to
+With `WINGET_SUBMIT` on, a separate runner submits the tested files to
 [winget-pkgs](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+in%3Atitle+jhd3197.FansCut).
 Set the FansCut Actions secret `WINGET_TOKEN` to a dedicated
 [classic GitHub token with public_repo scope](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
 The repository's default token cannot open pull requests in Microsoft's repository.
 Keep the submitting account's fork of `winget-pkgs` available.
+
+If the log says the fork could not be synced, press **Sync fork** on GitHub in the
+submitting account's `winget-pkgs`, on `master`, and re-run the failed job.
 
 If submission fails, check for an existing PR and renew the secret if needed.
 Re-run the failed job in Actions. The release is already published, so leave
@@ -75,14 +82,18 @@ dry run: it builds and smoke-tests the full standalone matrix from the branch
 you select, and uploads the artifacts (`standalone-all`, including
 `SHA256SUMS`). It does not create a tag, a GitHub release, or a GHCR publish.
 
+`dev` is the exception: with `dev_docker_only`, a dry run on `dev` builds only the
+container image, so no download is tested. To try the downloads before a release,
+run it on a branch that is at the same commit as `dev`.
+
 To dry-run the docker-only dev-image path from a feature branch (the same
 path a push to `dev` uses), check **simulate_dev_push**. The reusable
 workflow builds the image and never logs in or pushes. That input is dry-run
 only: a run with `dry_run: false` fails fast. Until this input exists on
 `main`, dispatch it with the CLI against a branch that already has the field.
 
-From the CLI: `gh workflow run release.yml --ref dev -f dry_run=true`. Add
-`-f simulate_dev_push=true` for the docker-only path. Any branch works once
+From the CLI: `gh workflow run release.yml --ref your-branch -f dry_run=true`. Add
+`-f simulate_dev_push=true` for the docker-only path. Any other branch works once
 this workflow exists on the default branch (`main`). The branch part of
 asset names is sanitized to `[A-Za-z0-9._-]`.
 

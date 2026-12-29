@@ -10,10 +10,10 @@ plays. Seven films of 67 GB take about 9 MB, which is the intermissions.
 
 1. Under **My cuts**, open **Join a series**. FansCut looks for film series in your
    library and shows which ones can be joined. Choose **Join**. A collection's
-   page has the same thing as **Join into one movie**, and a merge under **Ideas**
-   as **Join without a new file**. A series with films that don't fit the others
-   says so: tick **With a copy that fits**, or find it under **With a copy**, and
-   FansCut [converts those first](#a-copy-that-fits).
+   page and a joined series under **Ideas** have the same thing as **Join into one
+   movie**. A series with films that don't fit the others says so: tick **With a
+   copy that fits**, or find it under **With a copy**, and FansCut
+   [converts those first](#a-copy-that-fits).
 2. FansCut checks that the films fit together, then reads where everything is
    in each one. That happens once per film and takes about half a minute for a
    large film on a network drive.

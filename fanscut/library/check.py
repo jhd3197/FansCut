@@ -36,12 +36,11 @@ from ..render import ffmpeg
 from ..render.subs import beside
 from ..virtual.check import language_code
 from . import known, scan
+from .scan import TEMP_NAME
 
 Finding = dict[str, Any]
 Prober = Callable[[str], dict[str, Any]]
 
-TEMP_NAME = re.compile(r"(^muxing|\.tmp\b|\.part\b|\.partial\b|\.crdownload$|\.!qb$|^~)",
-                       re.IGNORECASE)
 EDITION_TAG = re.compile(r"\{edition-([^}]+)\}", re.IGNORECASE)
 EDITION_WORDS = [("Extended", re.compile(r"extended", re.I)),
                  ("Theatrical", re.compile(r"theatrical", re.I)),

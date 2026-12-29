@@ -3,7 +3,7 @@
 export const GOING = ['queued', 'running'];
 
 // The job's subject without the verb the server puts in front ("Render X" -> "X").
-export const jobTitle = (j) => j.title.replace(/^Add (.+) to Plex$/, '$1')
+export const jobTitle = (j) => j.title.replace(/^Add (.+) to Plex$/, '$1').replace(/^Open (.+) in EffectCraft$/, '$1')
   .replace(/^(Render|Sync|Index scenes of|Measure signals of|Tag|Search|Prepare) /, '').replace(/ · fast 1080p$/, '');
 
 // "39 minutes", "1 h 05 min", "a minute"

@@ -72,6 +72,7 @@ class NetworkCfg(BaseModel):
     timeout: float = 10.0  # seconds for Sonarr/Radarr/Plex calls (tests use 8)
     proxy: str = ""  # outbound HTTP(S) proxy for internet calls, e.g. http://proxy:3128
     proxy_bypass_local: bool = True  # LAN/loopback servers (Plex, *arr) skip the proxy
+    check_updates: bool = True  # ask GitHub once a day if there is a newer FansCut
 
 
 class PathsCfg(BaseModel):
