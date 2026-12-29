@@ -61,6 +61,9 @@ def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
     if mode != "copy" and any(carries_on(a, b, heard_from(a)[1] + a.duration, 0.05)
                               for a, b in pairwise(cut.segments)):
         payload["sound"] = 2
+    # a copied scene brought pictures from before its start up to 0.1.15
+    if mode == "copy" and any(s.start > 0 for s in cut.segments):
+        payload["copied"] = 2
     # MKV is the original format. Preserve existing MKV filenames on upgrade.
     if ff.container != "mkv":
         payload["container"] = ff.container

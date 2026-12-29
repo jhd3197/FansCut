@@ -1,8 +1,8 @@
 """Turn a cut list into ffmpeg commands without running anything.
 
-Fast path: stream copy through the concat demuxer (inpoint/outpoint). That cuts
-on keyframes, so edges can be a little loose, and it needs every file to share
-codecs and shape. Otherwise one filter_complex trims and joins everything and
+Fast path: stream copy through the concat demuxer (inpoint/outpoint). That starts
+at keyframes (copying.py), so edges are a little loose, and it needs every file to
+share codecs and shape. Otherwise one filter_complex trims and joins everything and
 re-encodes (libx264, or NVENC if configured), which is frame accurate.
 
 One command does one thing after another and leaves most of a PC idle, so the picture of
@@ -84,6 +84,10 @@ class RenderPlan:
     old: reuse.Film | None = None  # the film that some pieces are copied from
     fps: float = 0.0
     made: list[reuse.Old] = field(default_factory=list)  # its own pieces, for the next build
+    scenes: list[Segment] = field(default_factory=list)  # to copy, see copying.settle
+    titles: dict[str, str] = field(default_factory=dict)  # of the chapters
+    comment: str = ""
+    settled: bool = False  # `scenes` start where a copy can start
 
     @property
     def copied_seconds(self) -> float:
@@ -121,7 +125,7 @@ def unfinished(output: Path) -> Path:
     return output.with_name(f"{output.stem}.part{output.suffix}")
 
 
-def _concat_quote(path: str) -> str:
+def concat_quote(path: str) -> str:
     # the demuxer resolves relative entries against the list file, not the cwd
     return "'" + os.path.abspath(path).replace("'", "'\\''") + "'"
 
@@ -141,6 +145,11 @@ def _join_adjacent(segs: list[Segment]) -> list[Segment]:
     return out
 
 
+def _is_whole(s: Segment, info: dict[str, Any]) -> bool:
+    length = info.get("duration") or 0
+    return bool(s.start <= EDGE and length and s.end >= length - EDGE)
+
+
 def chapters_for(segs: list[Segment], titles: dict[str, str]) -> list[dict[str, Any]]:
     chapters: list[dict[str, Any]] = []
     t = 0.0
@@ -154,7 +163,7 @@ def chapters_for(segs: list[Segment], titles: dict[str, str]) -> list[dict[str, 
     return chapters
 
 
-def _ffmetadata(chapters: list[dict[str, Any]], comment: str = "") -> str:
+def chapter_file(chapters: list[dict[str, Any]], comment: str = "") -> str:
     lines = [";FFMETADATA1", *([f"comment={_meta_escape(comment)}"] if comment else [])]
     for c in chapters:
         lines += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={round(c['start'] * 1000)}",
@@ -243,6 +252,7 @@ def _picture_args(ff: FFmpegCfg, codec: str = "h264", transfer: str = "",
 # as raw pictures: a few minutes of a film that plays out of order would fill a PC.
 SEEK_GAP = 120.0  # a segment this far past the previous one of its run starts a new input
 SEEK_BACK = 2.0  # nor may it start more than this before the end of that one
+EDGE = 0.1  # seconds: this close to it is the start or the end of a file
 SEEK_MARGIN = 15.0  # seek this much early: J-cut lead audio, keyframe-accurate seeking
 # What is read but not used is decoded all the same. That costs nothing for sound; a minute
 # of 4K takes as long as opening the file again a few times.
@@ -433,7 +443,10 @@ def build_plan(
     old: reuse.Film | None = None,
     stereo: bool = False,
     comment: str = "",
+    exact: bool = False,
 ) -> RenderPlan:
+    """`exact`: scenes have to start and end where they say, so in auto mode only whole files
+    are copied."""
     segs = _join_adjacent(cut.segments)
     if not segs:
         raise ValueError("the cut is empty: nothing to render")
@@ -470,6 +483,8 @@ def build_plan(
         why = why or ("edit operations need re-encoding" if edited else None)
         why = why or ("the sound becomes stereo" if stereo and audio and _surround(
             segs, infos, audio_map or {}) else None)
+        why = why or ("scenes start or end in the middle of a film" if exact and not all(
+            _is_whole(s, infos[s.file]) for s in segs) else None)
         mode = "encode" if why else "copy"
     elif mode == "encode" and not fast:
         why = "re-encode requested"
@@ -479,7 +494,7 @@ def build_plan(
     tmp = unfinished(output)
     base = [ff.binary, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
     meta = ["-f", "ffmetadata", "-i", str(workdir / "chapters.ffmeta")]
-    files = {"chapters.ffmeta": _ffmetadata(chapters, comment)}
+    files = {"chapters.ffmeta": chapter_file(chapters, comment)}
     tail = ["-movflags", "+faststart"] if output.suffix == ".mp4" else []
     pieces: list[Piece] = []
     pieces_dir: Path | None = None
@@ -491,7 +506,7 @@ def build_plan(
     if mode == "copy":
         listing = []
         for s in segs:
-            listing += [f"file {_concat_quote(s.file)}", f"inpoint {s.start:.3f}",
+            listing += [f"file {concat_quote(s.file)}", f"inpoint {s.start:.3f}",
                         f"outpoint {s.end:.3f}"]
         files["concat.txt"] = "\n".join(listing) + "\n"
         cmd = [*base, "-f", "concat", "-safe", "0", "-i", str(workdir / "concat.txt"), *meta,
@@ -604,7 +619,7 @@ def build_plan(
                     piece.plain = [*base, *_input_args(opened), graph_from,
                                    str(workdir / f"plain{i}.txt"), *ends_with]
                 if old and there:
-                    files[f"copy{i}.txt"] = reuse.copy_list(old, there, _concat_quote)
+                    files[f"copy{i}.txt"] = reuse.copy_list(old, there, concat_quote)
                     piece.copy_from = there.start / fps
                     piece.copy = [*base, "-f", "concat", "-safe", "0",
                                   "-i", str(workdir / f"copy{i}.txt"), "-map", "0:v:0",
@@ -614,7 +629,7 @@ def build_plan(
                                        if a <= g[0] <= b],
                                       [whole.starts[k + 1] - whole.starts[k]
                                        for k in range(a, b + 1)], whole.starts[a]))
-                listing += [f"file {_concat_quote(str(path))}", f"duration {seconds:.6f}"]
+                listing += [f"file {concat_quote(str(path))}", f"duration {seconds:.6f}"]
             files["pieces.txt"] = "\n".join(listing) + "\n"
             graph = whole.sound()
             # An encoded sound starts a few ms before 0:00, and has to keep doing so
@@ -636,4 +651,5 @@ def build_plan(
                       pieces=pieces, pieces_dir=str(pieces_dir) if pieces_dir else "",
                       surround=surround, probe_binary=ff.probe_binary, codec=codec, old=old,
                       fps=fps, made=mine, sound=alongside, on_card=mode == "encode" and ff.nvenc,
-                      tables=tables)
+                      tables=tables, scenes=segs if mode == "copy" else [], titles=titles or {},
+                      comment=comment)

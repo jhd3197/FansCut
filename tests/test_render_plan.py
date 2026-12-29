@@ -13,7 +13,7 @@ from fanscut.render import plan as rp
 
 
 def q(path):
-    """The concat-list line for a path, the way _concat_quote writes it on this OS."""
+    """The concat-list line for a path, the way concat_quote writes it on this OS."""
     return "file '" + os.path.abspath(path).replace("'", "'\\''") + "'"
 
 VID = {"codec": "h264", "width": 1280, "height": 720, "pix_fmt": "yuv420p", "fps": 24.0}

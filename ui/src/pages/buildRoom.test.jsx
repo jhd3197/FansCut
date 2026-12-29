@@ -55,3 +55,27 @@ it('does not promise that the 1080p one fits when it does not', async () => {
   await open();
   expect(box.querySelector('[role="alert"]').textContent).toBe(`There is not enough free space. ${why}`);
 });
+
+it('copies the scenes when that is asked for, and does not speak of the graphics card then', async () => {
+  est = { seconds: 3600, reasons: [], best: option('Best', ''), fast: null, copy: { ...option('Quick copy', ''), seconds: 60 }, card: null };
+  await open();
+  expect(box.textContent).toContain('Your graphics card makes it');
+  const [best, copy] = box.querySelectorAll('input[name="quality"]');
+  expect(best.checked).toBe(true);
+  expect(copy.closest('label').textContent).toContain('Scenes can start a few seconds early');
+  await act(async () => copy.click());
+  await settle();
+  expect(box.textContent).not.toContain('Your graphics card makes it');
+  await act(async () => start().click());
+  await settle();
+  const sent = fetch.mock.calls.filter(([url]) => String(url).endsWith('/render')).map(([, o]) => JSON.parse(o.body));
+  expect(sent.at(-1)).toMatchObject({ quality: 'best', mode: 'copy' });
+  expect(sent.at(-1).dry_run).toBeUndefined();
+  expect(sent.find((b) => b.dry_run && b.mode === 'copy')).toBeTruthy();
+});
+
+it('has no choice to make when there is only one way', async () => {
+  est = { seconds: 100, reasons: [], best: option('Best', ''), fast: null, copy: null, card: null };
+  await open();
+  expect(box.querySelectorAll('input[name="quality"]')).toHaveLength(0);
+});

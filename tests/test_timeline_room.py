@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from fanscut.core import Core
 from fanscut.render import plan, run
 from fanscut.server import create_app
-from fanscut.timeline import room
+from fanscut.timeline import made, room
 from tests.conftest import make_video, needs_ffmpeg
 
 GB = 1_000_000_000
@@ -190,6 +190,41 @@ def test_a_build_waits_its_turn_when_another_one_fills_the_disk(films, monkeypat
         " ('b1', 'timeline_render', 'running', '{}', '{}', '2026-01-01', '2026-01-01')")
     assert films.get(f"/api/timelines/{tid}/estimate").json()["best"]["no_room"] == ""
     assert films.post(f"/api/timelines/{tid}/render", json={}).status_code == 200
+
+
+@needs_ffmpeg
+def test_a_build_that_takes_long_can_copy_the_scenes_instead(films, cfg, tmp_path, monkeypatch):
+    said = tmp_path / "media" / "Tide Pool" / "Tide Pool - S01E01.en.srt"
+    said.write_text("1\n00:00:02,000 --> 00:00:03,000\nLow tide.\n", encoding="utf-8")
+    doc = deepcopy(TL)
+    del doc["parts"][0]["segments"][1]["xfade_ms"]
+    tid = add(films, doc)
+
+    def estimate() -> dict:
+        return films.get(f"/api/timelines/{tid}/estimate").json()
+
+    est = estimate()
+    # both films are alike, but its scenes have to start on the right picture
+    assert est["reasons"][1] == "re-encoded: scenes start or end in the middle of a film"
+    assert est["copy"] is None  # it is quick as it is
+    monkeypatch.setattr(Core, "LONG", 5)
+    assert estimate()["copy"]["name"] == "Quick copy"
+    job = films.post(f"/api/timelines/{tid}/render", json={"mode": "copy"}).json()
+    films.core.worker.run_pending()
+    done = films.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "done", done["message"]
+    assert done["result"]["stats"][0]["mode"] == "copy"
+    # the second scene starts at 1.0 and not at 0.5, where there is no keyframe: so do its lines
+    (srt,) = cfg.output_dir.rglob("*.srt")
+    assert "00:00:04,000 --> 00:00:05,000" in srt.read_text(encoding="utf-8")
+    # it is not as long as the cut, and known as its movie all the same
+    monkeypatch.setattr(made, "ROUGH", 0.2)
+    monkeypatch.setattr(made, "LEAST", 1)
+    assert films.get("/api/cuts/made").json()["ids"] == [tid]
+
+    # films that differ, or a scene with effects, can't be copied
+    monkeypatch.setattr(plan, "compatible", lambda _infos: "files differ in size")
+    assert estimate()["copy"] is None
 
 
 # -- a whole show -------------------------------------------------------------------------

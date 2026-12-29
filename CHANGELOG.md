@@ -31,6 +31,16 @@ A cut's page opens quickly while a movie is being made. When the films are on a 
 "Looking at your films" could take half a minute then, because FansCut asked for the same few files
 hundreds of times. It asks once for each now.
 
+**Scenes from a single film start where the cut says.** A cut that takes all its scenes from one film,
+or from films in the same format, used to be copied without encoding it again. That is quick, but a copy
+can't start at just any picture, so there were up to a few seconds of wrong pictures around each join.
+Such a cut is encoded now, and every scene starts and ends on the right picture. That takes longer.
+When it takes more than ten minutes, the build page also offers a **Quick copy**: done in minutes, with
+scenes that can start a few seconds early.
+
+A show without its openings and recaps is still copied, and its joins are clean now. A cut or a show
+that you made before stays as it is until you build it again.
+
 ## 0.1.15
 
 **Clearer pages.** Changes across the app, from a look at every page:
