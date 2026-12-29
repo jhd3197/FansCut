@@ -3,7 +3,7 @@
 ## Unreleased
 
 **A cut can go on in a video editor.** On the page where you change a cut, **More** has **Save for a
-video editor**. It saves a file that DaVinci Resolve, Final Cut Pro and FilmCraft open, with every
+video editor**. It saves a file that EffectCraft, DaVinci Resolve and Final Cut Pro open, with every
 scene in its place, taken from your own films. Colour, titles, fades and transitions don't come along,
 and FansCut says which ones your cut has.
 

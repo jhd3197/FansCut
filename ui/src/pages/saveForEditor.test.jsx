@@ -17,7 +17,7 @@ it('saves the file and says what it leaves out, or why it could not', async () =
   answer(200, { name: 'Low Tide.fcpxml', text: '<fcpxml/>', left_out: ['colour', 'titles'] });
   await saveForEditor('t1');
   expect(saved).toEqual(['Low Tide.fcpxml']);
-  expect(said.at(-1)).toEqual(['Saved. Open it in DaVinci Resolve, Final Cut Pro or FilmCraft. It leaves out: colour, titles.', true]);
+  expect(said.at(-1)).toEqual(['Saved. Open it in EffectCraft, DaVinci Resolve or Final Cut Pro. It leaves out: colour, titles.', true]);
   answer(400, { detail: 'S01E02 has no file in this library' });
   await saveForEditor('t1');
   expect(saved).toHaveLength(1);

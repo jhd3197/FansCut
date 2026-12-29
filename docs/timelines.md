@@ -68,7 +68,8 @@ index, whose CI checks each entry.
 ### In a video editor
 
 To go on in a real video editor, choose **More**, then **Save for a video editor** on the page where
-you change a cut. The file is FCPXML, which DaVinci Resolve, Final Cut Pro and FilmCraft open. It has
+you change a cut. The file is FCPXML, which [EffectCraft](https://github.com/storytold/effectcraft), DaVinci
+Resolve and Final Cut Pro open. In EffectCraft: **File**, **Import**, **Timeline Interchange File**. It has
 the scenes in order, each cut to its times in your own films, with their speed, volume and any sound
 laid over them. A cut in several parts gets a chapter for each part.
 
@@ -76,8 +77,8 @@ laid over them. A cut in several parts gets a chapter for each part.
 - The file says where your films are on the computer that runs FansCut. An editor on another computer
   asks you to find them.
 - It has the folders of your films in it, so share the cut itself, not this file.
-- An editor must be able to read your films. Many can't open every MKV or play every kind of
-  sound: FilmCraft shows a film with E-AC-3 or TrueHD sound, but without the sound.
+- An editor must be able to read your films. Many can't open every MKV. EffectCraft 0.27
+  plays them, but a film with TrueHD sound is silent there.
 - What you change there doesn't come back to FansCut.
 
 ## Notes

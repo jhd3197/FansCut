@@ -1,4 +1,4 @@
-"""A cut as FCPXML, the file video editors open: DaVinci Resolve, Final Cut Pro, FilmCraft.
+"""A cut as FCPXML, the file video editors open: EffectCraft, DaVinci Resolve, Final Cut Pro.
 
 It points at the user's own films and holds no video. The scenes come in order, each cut to its
 times, with their speed, volume and borrowed sound, and a chapter where a part starts. What the

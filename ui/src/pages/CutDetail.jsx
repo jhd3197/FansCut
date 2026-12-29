@@ -33,7 +33,7 @@ export async function saveForEditor(id) {
     const f = await api(`/timelines/${enc(id)}/editor`);
     downloadText(f.name, f.text, 'application/xml');
     const not = f.left_out.length ? ` It leaves out: ${f.left_out.join(', ')}.` : '';
-    toast(`Saved. Open it in DaVinci Resolve, Final Cut Pro or FilmCraft.${not}`, { ms: 12000 });
+    toast(`Saved. Open it in EffectCraft, DaVinci Resolve or Final Cut Pro.${not}`, { ms: 12000 });
   } catch (e) {
     toast(e.message, { ok: false });
   }

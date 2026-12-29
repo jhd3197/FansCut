@@ -125,8 +125,8 @@ def export_timeline(core: CoreDep, tid: str,
 
 @router.get("/timelines/{tid}/editor")
 def timeline_for_editor(core: CoreDep, tid: str) -> dict[str, Any]:
-    """The cut as FCPXML, for DaVinci Resolve, Final Cut Pro or FilmCraft. It names the user's
-    own files, so it is not for sharing. `left_out`: what of the cut the file can't hold."""
+    """The cut as FCPXML, for EffectCraft, DaVinci Resolve or Final Cut Pro. It names the
+    user's own files, so it is not for sharing. `left_out`: what of the cut the file can't hold."""
     return core.timeline_for_editor(tid)
 
 
