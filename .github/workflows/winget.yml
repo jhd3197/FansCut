@@ -122,9 +122,10 @@ jobs:
           }
           Uninstall-FansCutRelease
 
+  # Off unless the repository variable WINGET_SUBMIT is true. See docs/RELEASING.md.
   submit:
     needs: test
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'jhd3197/FansCut'
+    if: vars.WINGET_SUBMIT == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'jhd3197/FansCut'
     runs-on: windows-2025
     timeout-minutes: 10
     steps:

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.15
 
 **Clearer pages.** Changes across the app, from a look at every page:
 
@@ -38,6 +38,13 @@ and without EffectCraft the button isn't there.
 
 **Colour done by EffectCraft can't start on the wrong picture any more.** For some films the scene
 could begin a little early.
+
+A finished film with **Part 2** or **Part II** in its file name, such as `Tide.Pool.Part.2.mkv`,
+was taken for an unfinished download. **Health** warned about it, and with a second copy next to it
+the wrong file could be used.
+
+New versions aren't sent to WinGet automatically for now. The Windows installer on the release page
+is always the newest.
 
 ## 0.1.14
 
