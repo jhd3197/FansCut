@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.16
 
 **A cut can bring shorts, songs and a trailer.** The page of a cut from GitHub lists what else is in its
 repository, and each one has a button of its own. You only make the ones you want. In Plex they
