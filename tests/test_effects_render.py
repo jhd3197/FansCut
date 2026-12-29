@@ -201,6 +201,19 @@ def test_end_title_stands_on_black_while_the_sound_goes_on(tmp_path):
     assert np.abs(pcm(out)[int(3.5 * 48000):int(4.8 * 48000)]).max() > 0.05
 
 
+def test_caption_is_large_low_and_there_at_once(tmp_path):
+    big = src(tmp_path / "big.mkv", size="640x360")
+    words = {"text": "Harbor Lights", "duration": 1}
+    plain, corner, out = (render(tmp_path, [seg(big, 1, 3, **fx)], name) for name, fx in (
+        ("plain.mkv", {}), ("corner.mkv", {"title": words}),
+        ("caption.mkv", {"title": {**words, "place": "caption"}})))
+    new, small = (np.abs(gray(f, 0.2) - gray(plain, 0.2)) > 40 for f in (out, corner))
+    rows, cols = np.nonzero(new)
+    assert new.sum() > 2 * small.sum()
+    assert abs(cols.min() + cols.max() - 640) < 16 and rows.min() > 240 and rows.max() < 335
+    assert np.abs(gray(out, 1.5) - gray(plain, 1.5)).mean() < 2  # gone, and the picture stays
+
+
 @pytest.mark.parametrize(("text", "end"), [("W" * 80, 3), ("Tide Pool", 1.6)])
 def test_end_title_fits_the_picture_and_a_short_scene(tmp_path, text, end):
     big = src(tmp_path / "big.mkv", seconds=4, size="640x360")

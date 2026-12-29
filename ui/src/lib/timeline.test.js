@@ -88,6 +88,8 @@ describe('segment effects', () => {
     expect(fxList(s)).toEqual(['fade', 'end title']);
     expect(titleAt(s, 10)).toEqual({ at: 7, seconds: 3 });
     expect(titleAt(s, 4)).toEqual({ at: 2, seconds: 2 }); // the picture gets half of a short scene
+    setFx(s, 'title.place', 'caption');
+    expect(titleAt(s, 2)).toEqual({ at: 0, seconds: 2 }); // over the picture, from the start
     setFx(s, 'title.place', '');
     expect(s.title).toEqual({ text: 'Harbor Lights', duration: 3 });
     expect(titleAt(s, 2)).toEqual({ at: 0, seconds: 2 });
