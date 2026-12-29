@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Windows installs with WinGet.** FansCut submits each stable release to the WinGet
+catalog for review. Once listed, it installs for your Windows account with
+`winget install --exact --id jhd3197.FansCut`.
+
 **A movie you have already isn't made again.** **Make this movie** now looks for a finished one
 first: in the output folder, and next to what FansCut put in Plex. It finds it when the cut was
 added a second time, when FansCut was set up anew, and when the file has another name. The page
