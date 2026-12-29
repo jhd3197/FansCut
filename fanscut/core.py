@@ -192,6 +192,7 @@ class Core:
         """List the library again, then get the posters pages will ask for, so none of them
         has to wait for Plex. The first round starts with FansCut."""
         listed = self.library.warm()
+        self.built_in_plex.trailers.mend()
         movies, series = self.library.list_movies()[0], self.library.list_series()[0]
         return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
                 "covers": self.categories.draw(stop)}

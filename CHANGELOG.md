@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+A trailer, song or short that goes under a cut in Plex isn't in the library a second time any more,
+as a movie of its own. Ones that are there twice are put right after the update.
+
 ## 0.1.17
 
 A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,
