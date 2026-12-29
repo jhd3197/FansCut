@@ -2,24 +2,6 @@
 
 ## Unreleased
 
-**A cut can bring shorts, songs and a trailer.** The page of a cut from GitHub lists what else is in its
-repository, and each one has a button of its own. You only make the ones you want. In Plex they
-go under the movie you made from that cut: trailers with its trailers, songs and shorts with its
-shorts. If that movie isn't in Plex yet, they wait and are added with it. A short tells one side of
-the story, such as where somebody was while the movie looked elsewhere, and keeps surround sound.
-
-**A cut file says what it is.** `"type"` is `movie`, `short`, `song` or `trailer`. A teaser is a trailer
-now, and the ones you have keep working. The main cut of a repository stays `fanscut.json` and
-names the others under `extras`. [How to add them](docs/community.md#shorts-songs-and-trailers-in-the-same-repository).
-
-**Captions.** The title of a scene can be a caption now: large words low in the middle of the
-picture, there at once, for a funny trailer or a short edit. Choose it in the editor under
-**Title card**, then **Where**.
-
-Scenes that are slowed down move smoothly now, they stuttered before.
-
-The length on the page of a cut now counts scenes that are slowed down or held.
-
 A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,
 and its songs and trailers go under it.
 
@@ -40,6 +22,26 @@ scenes that can start a few seconds early.
 
 A show without its openings and recaps is still copied, and its joins are clean now. A cut or a show
 that you made before stays as it is until you build it again.
+
+## 0.1.16
+
+**A cut can bring shorts, songs and a trailer.** The page of a cut from GitHub lists what else is in its
+repository, and each one has a button of its own. You only make the ones you want. In Plex they
+go under the movie you made from that cut: trailers with its trailers, songs and shorts with its
+shorts. If that movie isn't in Plex yet, they wait and are added with it. A short tells one side of
+the story, such as where somebody was while the movie looked elsewhere, and keeps surround sound.
+
+**A cut file says what it is.** `"type"` is `movie`, `short`, `song` or `trailer`. A teaser is a trailer
+now, and the ones you have keep working. The main cut of a repository stays `fanscut.json` and
+names the others under `extras`. [How to add them](docs/community.md#shorts-songs-and-trailers-in-the-same-repository).
+
+**Captions.** The title of a scene can be a caption now: large words low in the middle of the
+picture, there at once, for a funny trailer or a short edit. Choose it in the editor under
+**Title card**, then **Where**.
+
+Scenes that are slowed down move smoothly now, they stuttered before.
+
+The length on the page of a cut now counts scenes that are slowed down or held.
 
 ## 0.1.15
 
