@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet
 catalog for review. Once listed, it installs for your Windows account with
