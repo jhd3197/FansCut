@@ -51,7 +51,7 @@ jobs:
       contents: read
   release:
     needs: [backend, frontend, browser]
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.11
     permissions:
       contents: write
       packages: write
@@ -86,6 +86,8 @@ jobs:
       default_port: "6464"
       data_dir_env: FANSCUT_DATA_DIR
       smoke_imports: fanscut.server,numpy,PIL,prompture
+      # Builds two small cuts with every download's own Python and FFmpeg.
+      smoke_script: scripts/release_smoke.py
       installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"
       platforms: all
     secrets:

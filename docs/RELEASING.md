@@ -81,7 +81,7 @@ you.
 ## How the workflow is wired
 
 `.github/workflows/release.yml` calls
-`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6`.
+`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.11`.
 `pipeline_ref` is omitted so it defaults to that same tag.
 
 A tagged `vX.Y.Z` release publishes GHCR as `latest`, `X.Y.Z`, `X.Y`, and
@@ -103,6 +103,9 @@ FansCut-specific inputs:
 - `data_dir_env: FANSCUT_DATA_DIR` (standalone launchers and the smoke
   test; the app must create that folder)
 - `smoke_imports: fanscut.server,numpy,PIL,prompture`
+- `smoke_script: scripts/release_smoke.py`: every download builds two small cuts
+  with its own Python and FFmpeg, and a cut that comes out wrong stops the
+  release
 - `installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"`
 - `platforms: all`
 
