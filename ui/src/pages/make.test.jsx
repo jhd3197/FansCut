@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { resetStore } from '../lib/store.js';
 import { onRise } from '../lib/crowd.js';
+import { subscribeToasts } from '../lib/toast.js';
 import { joinable } from './JoinShelf.jsx';
 import { Make } from './Make.jsx';
 import { joinedName } from './PickFilms.jsx';
@@ -167,6 +168,25 @@ it('offers what else the repo has, and makes only the one that is pressed', asyn
   expect(posted).toEqual([['/api/cuts/make', { url: 'https://github.com/me/tide', extra: 'cuts/first-song.cut.json', to_plex: true }]]);
   expect(box.textContent).toContain('Making it now');
   expect(button('Make this movie')).toBeDefined(); // the main cut is as it was
+});
+
+it('makes all that are left with one press, and says which one did not start', async () => {
+  const song = (n, more) => extra({ file: `cuts/n${n}.cut.json`, title: `Tide ${n}`, seconds: 600, ...more });
+  const gone = song(4, { films: [{ title: 'Tide Pool Two', have: false, optional: false }] });
+  answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 4 }];
+  answers['/api/cuts/extras'] = [200, { extras: [song(1), song(2, { installed: 's2', made: 'C:/out/Tide 2' }), song(3), gone] }];
+  await open();
+  expect(box.textContent).toContain('About 20 minutes');
+  answers['/api/cuts/extras'] = [200, { extras: [song(1, { installed: 's1' }), song(3)], failed: [{ title: 'Tide 3', why: 'there is no room' }] }];
+  answers['/api/jobs'] = [200, { jobs: [{ id: 'r', kind: 'timeline_render', status: 'queued', payload: { timeline_id: 's1' }, updated_at: '2026-12-28T11:00:00' }] }];
+  let said = []; const stop = subscribeToasts((all) => { said = all.map((t) => t.text); });
+  await act(async () => button('Make the other 2').click());
+  await settle();
+  stop();
+  expect(posted).toEqual([['/api/cuts/extras', { url: 'https://github.com/me/tide', to_plex: true }]]);
+  expect(said).toEqual(['Tide 3 didn’t start: there is no room.']);
+  expect(button('Make the other 2')).toBeUndefined(); // one is left, and it has its own button
+  expect(button('Make it')).toBeDefined();
 });
 
 it('puts many extras under a heading for each kind', async () => {

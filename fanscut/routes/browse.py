@@ -106,6 +106,17 @@ def make_cut(one: OneClickDep, body: MakeBody) -> dict[str, Any]:
     return one.make(body.url, body.id, body.to_plex, body.quality, body.extra)
 
 
+class MakeExtrasBody(BaseModel):
+    url: str = Field(max_length=300)
+    to_plex: bool = False
+
+
+@router.post("/cuts/extras", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
+def make_extras(one: OneClickDep, body: MakeExtrasBody) -> dict[str, Any]:
+    """Make all the shorts, songs and trailers of a cut that aren't made yet."""
+    return one.make_extras(body.url, body.to_plex)
+
+
 @router.get("/cuts/{tid}/films")
 def cut_films(one: OneClickDep, tid: str) -> dict[str, Any]:
     """What a cut in My cuts takes from each film."""

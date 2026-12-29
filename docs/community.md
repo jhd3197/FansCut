@@ -54,7 +54,9 @@ A trailer you add goes [under its film in Plex](timelines.md#trailers-songs-and-
 once you built it.
 
 If the cut comes with shorts, songs or trailers, its page lists them under **More from** and its name.
-**Make it** makes that one and nothing else. From five on, each kind has a heading.
+**Make it** makes that one and nothing else. **Make all** makes the ones that aren't made yet, the
+shortest first, and says how long that takes. In Plex they go under the cut. From five on, each kind
+has a heading.
 
 ## Shorts, songs and trailers in the same repository
 
@@ -115,6 +117,7 @@ more when you open a link to a cut it doesn't know yet. The service is in this r
 | `GET /api/community/{id}` | One of them |
 | `POST /api/community/{id}/add` | Make it from your files |
 | `GET /api/cuts/extras?url=` | The shorts, songs and trailers in the repository of a cut |
+| `POST /api/cuts/extras` | Make all of those that aren't made yet: `{"url": "", "to_plex": true}`. Answers with the ones that `started` and that `failed` |
 | `POST /api/cuts/make` | Make a cut from a repository: `{"url": ""}`, and `"extra": "cuts/trailer.cut.json"` for one of those |
 | `DELETE /api/community/{id}` | Take your own one down |
 | `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |

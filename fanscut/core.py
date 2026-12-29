@@ -9,6 +9,7 @@ import contextlib
 import datetime as _dt
 import itertools
 import json
+import math
 import re
 import tempfile
 import threading
@@ -1635,11 +1636,28 @@ class Core:
 
     LONG = 600  # seconds: a build that takes this long comes with the choice to copy instead
     FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
+    # What a new movie in 1080p is drawn to, in bits/s, when a graphics card makes it. Measured
+    # on parts of 28 films and episodes at the default CRF: small files grow, most of them two to
+    # four times, and large ones shrink.
+    SETTLES = {"h264": 12_000_000, "hevc": 7_000_000}
+    BY_PROCESSOR = 1 / 3  # x264 and x265 need less for the same picture
+
+    def _encoded(self, video: dict[str, Any], rate: float, codec: str) -> float:
+        """Bytes a second of a film that has `rate` now, once it is encoded again."""
+        size = int(video.get("width") or 0) * int(video.get("height") or 0) or 1920 * 1080
+        to = self.SETTLES[codec] / 8 * math.sqrt(size / (1920 * 1080))
+        return math.sqrt(rate * to * (1 if self.cfg.ffmpeg.nvenc else self.BY_PROCESSOR))
 
     def _sized(self, dry: dict[str, Any], fast: bool) -> list[dict[str, Any]]:
         """The parts of a dry run that are built, each with about how many `bytes` it will be."""
         parts = [p for p in dry["parts"] if not p.get("skipped")]
         rate: dict[str, float] = {}  # the films' own bytes a second
+
+        def video(file: str) -> dict[str, Any]:
+            try:
+                return self.prober(file).get("video") or {}
+            except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
+                return {}
 
         def of(file: str) -> float:
             if file not in rate:
@@ -1651,9 +1669,13 @@ class Core:
             return rate[file]
 
         for p in parts:
-            size = sum(s["duration"] * (self.FAST_BITRATE / 8 if fast else of(s["file"])
-                                        * (1.0 if p["mode"] == "copy" else 0.8))
-                       for s in p["segments"])
+            looks = {s["file"]: video(s["file"]) for s in p["segments"]}
+            hdr = any(plan.is_hdr({"video": v}) for v in looks.values())
+            codec = self.cfg.ffmpeg.video_codec
+            codec = codec if codec != "auto" else "hevc" if hdr else "h264"
+            each = {f: self.FAST_BITRATE / 8 if fast else of(f) if p["mode"] == "copy"
+                    else self._encoded(v, of(f), codec) for f, v in looks.items()}
+            size = sum(s["duration"] * each[s["file"]] for s in p["segments"])
             if p["copied"]:  # the film it is copied from says how big that is
                 size += p["copied"] * (of(p["output"]) - size / p["runtime"])
             p["bytes"] = round(size)
@@ -2089,7 +2111,7 @@ class Core:
         genres_of = {m.tmdb_id: m.genres for m in movies if m.tmdb_id and m.genres}
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
         shows = {s.tvdb_id: s for s in series if s.tvdb_id}
-        installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
+        installed = {r["repo"].lower(): r["timeline_id"] for r in self.db.query(
             "SELECT repo, timeline_id FROM installs WHERE path = ?", (community.MAIN,))}
         out = []
         stars = self._stars()
@@ -2104,7 +2126,7 @@ class Core:
                         "tagline": e["tagline"],
                         "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
                         "source": e["slug"], "poster": e["poster"], "art": art,
-                        "installed": installed.get(e["slug"]),
+                        "installed": installed.get(e["slug"].lower()),
                         "stars": stars.get(e["slug"].lower(), 0),
                         "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
@@ -2151,8 +2173,9 @@ class Core:
         branch, sha = self._github().head(repo, ref)
         done = self._install(repo, branch, sha, extra or community.MAIN)
         if not extra:
-            for row in self.db.query("SELECT path FROM installs WHERE repo = ? AND path != ?"
-                                     " AND sha != ?", (repo.slug, community.MAIN, sha)):
+            for row in self.db.query("SELECT path FROM installs WHERE repo = ? COLLATE NOCASE"
+                                     " AND path != ? AND sha != ?",
+                                     (repo.slug, community.MAIN, sha)):
                 with contextlib.suppress(AppError):  # gone from the repo: what is here stays
                     self._install(repo, branch, sha, row["path"])
         return done
@@ -2162,7 +2185,9 @@ class Core:
 
         clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
                                    self._fill_movie_durations)
-        row = self.db.one("SELECT * FROM installs WHERE repo = ? AND path = ?", (repo.slug, path))
+        # "Took" and "took" are the same repo to GitHub
+        row = self.db.one("SELECT * FROM installs WHERE repo = ? COLLATE NOCASE AND path = ?",
+                          (repo.slug, path))
         now = _dt.datetime.now().isoformat(timespec="seconds")
         summary = ""
         old = self.db.one("SELECT doc FROM timelines WHERE id = ?",
@@ -2177,7 +2202,8 @@ class Core:
             tid = self.create_timeline(self._timeline_key(clean), clean)["id"]
             changed = True
         poster = self._fetch_poster(repo.slug, clean.get("poster") or next(
-            (e["poster"] for e in self._index() if e["slug"] == repo.slug), ""), tid)
+            (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()),
+            ""), tid)
         self.db.execute(
             "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
             " installed_at, updated_at) VALUES (?,?,?,?,?,?,COALESCE((SELECT installed_at FROM"

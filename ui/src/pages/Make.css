@@ -51,6 +51,7 @@
 .make-film-takes b { color: var(--c); font-weight: 600; }
 .make-film-takes > span { flex: none; }
 .make-by { margin: 14px 0 0; }
+.make-all { flex: 1 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 4px 18px; }
 .make-kind + .make-kind { margin-top: 26px; }
 .make-kind h3 { margin: 0 0 8px; font: 700 18px/1.2 var(--display); }
 .make-extra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 0; border-top: 1px solid #1F5553; }
