@@ -64,6 +64,22 @@ jobs:
           # On hosted Server 2025, winget install with a local manifest can
           # stall before launching the installer. Let WinGet verify the files,
           # then run Inno's silent switches and the manifest's user override.
+          function Invoke-InnoSetup($exe, $log, $extraOptions) {
+            Write-Host "Running $exe"
+            # Launch directly on the non-interactive runner. ShellExecute can
+            # block before returning a process handle to the timeout below.
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            foreach ($option in @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log") + $extraOptions) {
+              $info.ArgumentList.Add($option)
+            }
+            $process = [Diagnostics.Process]::Start($info)
+            if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) {
+              if (Test-Path $log) { Get-Content $log -Tail 25 }
+              throw "Inno Setup failed or timed out for $exe"
+            }
+          }
           function Install-FansCutRelease($manifest) {
             $installer = Get-Content "$manifest/jhd3197.FansCut.installer.yaml" -Raw
             if ($installer -notmatch '(?m)^  Custom: (/CURRENTUSER)\s*$') { throw 'Missing user switch' }
@@ -76,17 +92,11 @@ jobs:
             if ($files.Count -ne 1) { throw "Expected one installer for $manifest" }
             $hash = (Get-FileHash $files[0].FullName).Hash
             if (!$installer.Contains("InstallerSha256: $hash")) { throw 'Installer digest mismatch' }
-            $log = "$target\setup.log"
-            $options = @('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $scope, "/LOG=`"$log`"")
-            $process = Start-Process -FilePath $files[0].FullName -ArgumentList $options -PassThru -WindowStyle Hidden
-            if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) {
-              if (Test-Path $log) { Get-Content $log -Tail 25 }
-              throw "Inno Setup failed or timed out for $manifest"
-            }
+            Invoke-InnoSetup $files[0].FullName "$target\setup.log" @('/SP-', $scope)
           }
           function Uninstall-FansCutRelease {
-            $process = Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
-            if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $key)) { throw 'FansCut is still installed' }
+            Invoke-InnoSetup "$folder\unins000.exe" "$env:RUNNER_TEMP\uninstall.log" @()
+            if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
           }
           Install-FansCutRelease manifest
           $app = Get-ItemProperty -LiteralPath $key
