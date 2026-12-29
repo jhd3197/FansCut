@@ -32,6 +32,7 @@ from . import art, notify, onelook, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
+from .catalogues import tvmaze
 from .catalogues.http import CachedHttp
 from .config import Config
 from .fillers import anifiller, jikan_flags
@@ -47,6 +48,7 @@ from .scheduler import Scheduler
 from .schema import Database, dumps
 from .timeline import room
 from .updates import Updates
+from .virtual.check import language_code
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
@@ -169,6 +171,7 @@ class Core:
         self.worker = schema.worker(self.jobs, {k: self._pin(fn) for k, fn in handlers.items()},
                                     on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
+        self._no_name: dict[int, float] = {}  # a show's number -> when to ask for its name again
         self.apply_config(cfg)
         self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
                                and not self.cfg.catalogues.offline)
@@ -977,7 +980,7 @@ class Core:
                       ) -> dict[str, tuple[str | None, float | None]]:
         """Every source in the recipe -> (file, duration) of the user's copy, or None."""
         try:
-            episodes = {e.id: e for e in self.library.episodes(key)}
+            episodes = {e.id: e for e in self.library.episodes(key, only=doc["sources"])}
         except (NotFoundError, ClientError):
             episodes = {}  # movie-only timeline: no series attached
         out: dict[str, tuple[str | None, float | None]] = {}
@@ -1008,7 +1011,7 @@ class Core:
 
     def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
-        lang = self.cfg.render.language
+        lang = language_code(self.cfg.render.language)
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
@@ -1017,7 +1020,7 @@ class Core:
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
-                        if (t.get("language") or "").lower() == lang.lower()), None)
+                        if language_code(t.get("language") or "") == lang), None)
             if idx is None:
                 warnings.append(f"no '{lang}' audio track in {Path(f).name}; using the first")
             elif idx > 0:
@@ -2232,13 +2235,34 @@ class Core:
         return doc
 
     def _timeline_key(self, doc: dict[str, Any]) -> str:
-        match = same_show(self.library.list_series()[0], doc["series"])
+        about = doc["series"]
+        shows = self.library.list_series()[0]
+        match = same_show(shows, about)
+        if match is None and (named := self.show_called(doc)):
+            match = same_show(shows, {**about, **named})  # a plain folder only has names
         if match:
             return match.key
         movie = next((s for s in doc["sources"].values() if s.get("kind") == "movie"), None)
         if movie:
             return f"movie:{movie['tmdb']}"
         raise AppError("no series or movie from this cut is in the library")
+
+    def show_called(self, doc: dict[str, Any]) -> dict[str, Any] | None:
+        """{title, year?} of the show a cut's episodes are from, by its number. Its file may only
+        have that, to keep real names out of public files."""
+        tvdb = doc["series"].get("tvdb_id")
+        if not tvdb or all(s.get("kind") == "movie" for s in doc["sources"].values()):
+            return None
+        if time.time() < self._no_name.get(tvdb, 0):
+            return None
+        try:
+            named = tvmaze.show(self.http_jikan, tvdb)
+        except ClientError:
+            named = {}
+        if named.get("title"):
+            return {k: v for k, v in named.items() if v}
+        self._no_name[tvdb] = time.time() + 600  # a page asks often: not each time in vain
+        return None
 
     def _fetch_poster(self, slug: str, url: str, tid: str) -> str:
         from . import community
@@ -2432,15 +2456,14 @@ class Core:
     # -- first-run suggestions ----------------------------------------------------
     def _lang_ok(self, path: str | None) -> str | None:
         """None if fine, else the reason this file fails the preferred-language check."""
-        lang = self.cfg.render.language
+        lang = language_code(self.cfg.render.language)
         if not lang or not path:
             return None
         try:
             tracks = self.prober(path).get("audio_tracks") or []
         except OSError:
             return None  # file not reachable; the missing-file check reports it instead
-        if tracks and not any((t.get("language") or "").lower() == lang.lower()
-                              for t in tracks):
+        if tracks and not any(language_code(t.get("language") or "") == lang for t in tracks):
             return f"no '{lang}' audio track"
         return None
 

@@ -3,12 +3,13 @@ lining up and building it in one go. The page shows no scene names, so it gives 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from pathlib import Path
 from typing import Any
 
-from marcarr.common.errors import AppError, NotFoundError
+from marcarr.common.errors import AppError, ClientError, NotFoundError
 
 from . import community, onelook
 from .art import art_ref
@@ -18,6 +19,7 @@ from .render import ffmpeg
 from .render.plan import Quality
 from .timeline import effects, room
 from .timeline import recipe as tl_recipe
+from .virtual.check import LANGUAGES, language_code
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
@@ -39,6 +41,7 @@ class OneClick:
         poster = str(doc.get("poster") or "")
         return {**seen, **self._how_long(doc, key, seen["runtime"]),
                 "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
+                "sound": self._sound(doc, key),
                 "repo": repo.url, "installed": row, "updated": "",
                 "poster": poster if poster.startswith("https://") else ""}
 
@@ -103,7 +106,8 @@ class OneClick:
         elif not going and not seen["made"]:
             no_room = self._no_room(tid, (doc, key, report))
         main = self.core.main_cut(doc["extra_of"]) if doc.get("extra_of") else None
-        return {**seen, **long, "no_room": no_room, "installed": tid,
+        return {**seen, **long, "no_room": no_room, "sound": self._sound(doc, key),
+                "installed": tid,
                 "extra_of": {"id": main[0], "title": main[1]} if main else None,
                 "waits": self.core.built_in_plex.trailers.waits(doc),
                 "updated": when["updated_at"] if when else "",
@@ -152,7 +156,36 @@ class OneClick:
                 "type": tl_recipe.cut_type(doc), "extras": len(doc.get("extras", [])),
                 "made": str(made.parent) if made else "",  # where a finished one is
                 "by": credits.get("author") or "", "parts": len(doc["parts"]),
-                "runtime": round(runtime) if kept else 0, "films": films}
+                "runtime": round(runtime) if kept else 0, "films": films,
+                "show": self._show(doc, key)}
+
+    def _show(self, doc: dict[str, Any], key: str) -> dict[str, Any] | None:
+        """The show of a cut that is made from episodes only."""
+        if any(s.get("kind") == "movie" for s in doc["sources"].values()):
+            return None
+        with contextlib.suppress(NotFoundError, ClientError):
+            here = self.core.library.get_series(key)
+            return {"title": here.title, "art": art_ref(here)}
+        named = self.core.show_called(doc) or doc["series"]
+        return {"title": str(named.get("title") or ""), "art": None}
+
+    def _sound(self, doc: dict[str, Any], key: str) -> dict[str, Any] | None:
+        """The languages every file here has sound in, and the one it gets as things are. None:
+        there is nothing to choose."""
+        spoken: list[list[str]] = []
+        for f in (f for f, _d in self.core._source_files(key, doc).values() if f):
+            try:
+                tracks = self.core.prober(f).get("audio_tracks") or []
+            except Exception:  # noqa: BLE001 - gone or unreadable: making it says so
+                continue
+            spoken.append([language_code(t.get("language") or "und") for t in tracks])
+        first = spoken[0] if spoken else []
+        both = [c for c in dict.fromkeys(first) if c != "und" and all(c in s for s in spoken)]
+        if len(both) < 2:
+            return None
+        wanted = language_code(self.core.cfg.render.language)
+        return {"now": wanted if wanted in both else first[0] if first[0] in both else "",
+                "languages": [{"code": c, "name": LANGUAGES.get(c, c.upper())} for c in both]}
 
     def _listed(self, tmdb: int | None) -> str:
         """What the community list calls a film that isn't here. A cut's file may only have its

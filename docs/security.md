@@ -62,6 +62,10 @@ changes a shared cut or takes it down stays in FansCut's database, and no page o
 API reply shows it. A cut from the community is checked field by field before it
 is used, like any cut file.
 
+A cut made from episodes says which show it is by a number. If no show in your library has that
+number, FansCut sends it to TVmaze to ask for the name. Nothing else goes with it, and
+`catalogues.offline: true` turns it off.
+
 ## Your files
 
 The library is read-only to FansCut; cuts are written to the output folder

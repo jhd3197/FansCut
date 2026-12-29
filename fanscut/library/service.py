@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, partial
 from pathlib import Path
@@ -317,14 +317,21 @@ class Library:
         return cands[0] if cands else None
 
     # -- episodes -------------------------------------------------------------
-    def episodes(self, key: str) -> list[Episode]:
+    def episodes(self, key: str, only: Collection[str] | None = None) -> list[Episode]:
+        """The episodes of a show. `only`: the ids of those whose length is needed. A cut takes a
+        few from a long show, and measuring a file can take a second or more."""
         src, _, ident = key.partition(":")
         if src not in ("sonarr", "plex", "folder") or not ident:
             raise NotFoundError(f"bad series key {key}")
-        eps: list[Episode] = self._cached(f"eps:{key}", partial(self._episodes_of, src, ident))
+        name, some = f"eps:{key}", None
+        if only is not None and not self.cache.peek(name):
+            some = frozenset(only)
+            name = f"{name} {' '.join(sorted(some))}"
+        eps: list[Episode] = self._cached(name, partial(self._episodes_of, src, ident, some))
         return eps
 
-    def _episodes_of(self, src: str, ident: str) -> list[Episode]:
+    def _episodes_of(self, src: str, ident: str,
+                     only: frozenset[str] | None = None) -> list[Episode]:
         if src == "folder":
             root = Path(self.cfg.library.folder.path) / ident
             base = Path(self.cfg.library.folder.path).resolve()
@@ -335,7 +342,8 @@ class Library:
             eps = self._sonarr_episodes(ident)
         else:
             eps = self._plex_episodes(ident)
-        if todo := [e for e in eps if e.file and e.duration is None and self.prober]:
+        if todo := [e for e in eps if e.file and e.duration is None and self.prober
+                    and (only is None or e.id in only)]:
             with ThreadPoolExecutor(scan.READERS) as pool:  # a second or more for each file
                 list(pool.map(self._measure, todo))
         return sorted(eps, key=lambda e: (e.season, e.number))

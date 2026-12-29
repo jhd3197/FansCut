@@ -44,10 +44,13 @@ If someone sent you the GitHub address of a cut, paste it into the search at the
 that page. The cut opens with what it takes from each film, and **Make this
 movie** does the rest: it adds the cut, lines up your files, builds the movie and puts it in
 Plex if Plex is set up. If FansCut finds the finished movie in the output folder
-already, it doesn't build it again.
+already, it doesn't build it again. If your files have sound in several languages, choose one next to
+the button. FansCut keeps that for the next cut.
 
-A film is found by its TMDB id. Virtual movies also find it by title and year, for a library
-of plain folders. Your release can be another one than the sharer's; the fingerprints find
+A film is found by its TMDB id, and a show by its number at TheTVDB. Plain folders only have names,
+so FansCut asks [TVmaze](https://www.tvmaze.com) what the show with that number is called, and looks
+for a folder with that name. If yours has another name, put the number in it, like
+`My name for it {tvdb-12345}`. Virtual movies also find a film by title and year. Your release can be another one than the sharer's; the fingerprints find
 the same places in it.
 
 A trailer you add goes [under its film in Plex](timelines.md#trailers-songs-and-shorts-go-under-their-film)

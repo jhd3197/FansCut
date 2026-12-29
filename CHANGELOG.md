@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+A cut made from the episodes of a show finds them in a plain folder, without Plex or Sonarr. Before,
+its page said that all of them were missing. The page also says which show it needs, speaks of
+episodes and not of films, and opens faster for a long show.
+
+If your files have sound in several languages, you choose one next to the button that makes the
+movie. Before, it took the first one, unless you knew the setting.
+
 When a cut brings songs, trailers or shorts, its page has one button that makes all of them. It says
 how long that takes, starts with the shortest, and puts them in Plex under the cut.
 

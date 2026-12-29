@@ -102,3 +102,23 @@ def test_episodes_are_measured_at_once_and_a_broken_one_hides_nothing(tmp_path, 
     assert [e.number for e in found] == list(range(1, 21))
     assert [e.duration for e in found] == [None if n == 7 else float(n) for n in range(1, 21)]
     assert 1 < max(together) <= scan.READERS
+
+
+def test_a_cut_measures_only_the_episodes_it_takes(tmp_path, cfg):
+    put(tmp_path, *(f"Harbor Lights/Harbor Lights S01E{n:02}.mkv" for n in range(1, 21)))
+    read = []
+
+    def prober(path):
+        read.append(path[-6:-4])
+        return {"duration": 60.0}
+
+    cfg.library.folder.path = str(tmp_path)
+    library = Library(cfg, prober)
+    for _ in range(2):
+        found = library.episodes("folder:Harbor Lights", only=["S01E02", "S01E03", "FILM1"])
+        assert len(found) == 20 and [e.number for e in found if e.duration] == [2, 3]
+    assert sorted(read) == ["02", "03"]
+    assert all(e.duration for e in library.episodes("folder:Harbor Lights"))
+    read.clear()  # all of them are known now, so nothing is read for a cut
+    assert all(e.duration for e in library.episodes("folder:Harbor Lights", only=["S01E09"]))
+    assert not read
