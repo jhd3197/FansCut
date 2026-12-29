@@ -53,6 +53,9 @@ def test_what_a_killed_build_left_behind_is_no_reason_to_refuse(tmp_path):
     (pieces / "0001.mp4").write_bytes(b"x" * 25)
     assert room.needed([part(out, 40)]) == 45
     assert room.needed([part(out, 40, in_pieces=False)]) == 30  # doesn't touch the pieces
+    # the pieces of a show are not called like its file
+    show = {**part(tmp_path / "Tide Pool.0a1b2c.mkv", 40), "pieces_dir": str(pieces)}
+    assert room.needed([show]) == 55
 
 
 def test_it_says_how_much_is_needed_and_free_and_where(tmp_path, monkeypatch):
@@ -186,6 +189,85 @@ def test_a_build_waits_its_turn_when_another_one_fills_the_disk(films, monkeypat
         " ('b1', 'timeline_render', 'running', '{}', '{}', '2026-01-01', '2026-01-01')")
     assert films.get(f"/api/timelines/{tid}/estimate").json()["best"]["no_room"] == ""
     assert films.post(f"/api/timelines/{tid}/render", json={}).status_code == 200
+
+
+# -- a whole show -------------------------------------------------------------------------
+SHOW = f"/api/series/{KEY}/render"
+
+
+def fits(films, **body) -> str:
+    r = films.post(SHOW, json={"dry_run": True, **body})
+    assert r.status_code == 200, r.text
+    return r.json()["no_room"]
+
+
+def build_show(films, **body) -> dict:
+    job = films.post(SHOW, json=body).json()
+    films.core.worker.run_pending()
+    return films.get(f"/api/jobs/{job['id']}").json()
+
+
+@needs_ffmpeg
+def test_a_show_that_does_not_fit_stops_before_it_encodes(films, cfg, monkeypatch):
+    assert fits(films) == ""
+    free(monkeypatch, 1000)
+    why = fits(films)
+    assert why.startswith("It needs up to ") and why.endswith(" is free.")
+    monkeypatch.setattr(run, "execute", lambda *_a: pytest.fail("it was encoded"))
+    done = build_show(films)
+    assert done["status"] == "failed"
+    assert done["message"] == "There is not enough free space. " + why
+    assert not cfg.output_dir.exists()
+
+
+@needs_ffmpeg
+def test_a_show_needs_its_own_size_and_twice_that_in_pieces(films, cfg, tmp_path, monkeypatch):
+    episodes = sum(f.stat().st_size for f in (tmp_path / "media").rglob("*.mkv"))
+
+    def fits_in(times: float, **body) -> bool:
+        free(monkeypatch, round(episodes * times))
+        return fits(films, **body) == ""
+
+    assert fits_in(1.1) and not fits_in(0.9)  # copied as it is
+    assert fits_in(0.9, mode="encode") and not fits_in(0.7, mode="encode")
+    monkeypatch.setattr(plan, "PIECE_SECONDS", 3.0)
+    assert fits_in(1.7, mode="encode") and not fits_in(1.5, mode="encode")
+    # what a killed build left behind goes when the next one starts
+    left = cfg.output_dir / ".Tide Pool - fan cut.pieces"
+    left.mkdir(parents=True)
+    (left / "0001.mp4").write_bytes(b"x" * round(episodes * 0.2))
+    assert fits_in(1.5, mode="encode")
+    done = build_show(films, mode="encode")
+    assert done["status"] == "done", done["message"]
+    assert not left.exists()
+
+
+@needs_ffmpeg
+def test_nobody_knows_what_is_free_or_the_show_is_there(films, monkeypatch):
+    free(monkeypatch, None)
+    assert fits(films) == ""
+    done = build_show(films)
+    assert done["status"] == "done", done["message"]
+    free(monkeypatch, 0)
+    assert fits(films) == ""
+    done = build_show(films)
+    assert done["status"] == "done" and done["result"]["cached"]
+    # making it again does need the space
+    assert fits(films, refresh=True)
+    assert build_show(films, refresh=True)["status"] == "failed"
+
+
+@needs_ffmpeg
+def test_a_show_is_looked_at_again_when_it_is_its_turn(films, monkeypatch):
+    free(monkeypatch, 0)
+    films.core.db.execute(
+        "INSERT INTO jobs (id, kind, status, payload, result, created_at, updated_at) VALUES"
+        " ('b1', 'render', 'running', '{}', '{}', '2026-01-01', '2026-01-01')")
+    assert fits(films) == ""
+    job = films.post(SHOW, json={}).json()
+    films.core.db.execute("UPDATE jobs SET status = 'done' WHERE id = 'b1'")
+    films.core.worker.run_pending()
+    assert films.get(f"/api/jobs/{job['id']}").json()["status"] == "failed"
 
 
 # -- one button ---------------------------------------------------------------------------

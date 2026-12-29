@@ -1,4 +1,4 @@
-"""Whether the disk has room for a cut while it is built.
+"""Whether the disk has room for a cut, or for a show, while it is built.
 
 The movie is there twice for a moment when it is made in pieces: they lie next to it until it
 is joined out of them (render/plan.py). Pieces that are copied from the film before lie there
@@ -37,17 +37,20 @@ def needed(parts: list[dict[str, Any]]) -> int:
         if p["reused"]:
             continue
         out = Path(p["output"])
-        more -= _left_over(out, p["in_pieces"])
+        more -= _left_over(p)
         most = max(most, more + p["bytes"] * (2 if p["in_pieces"] else 1))
         more += p["bytes"] - _bytes(out)
     return round(most)
 
 
-def _left_over(out: Path, in_pieces: bool) -> int:
-    """What a build that was killed left behind: the next one starts by deleting it."""
+def _left_over(p: dict[str, Any]) -> int:
+    """What a build that was killed left behind: the next one starts by deleting it. The pieces
+    of a show aren't called like its file, so its part says where they are (`pieces_dir`)."""
+    out = Path(p["output"])
     left = _bytes(plan.unfinished(out))
-    if in_pieces:
-        left += sum(_bytes(f) for f in reuse.beside(out).glob("*"))
+    if p["in_pieces"]:
+        pieces = Path(p.get("pieces_dir") or reuse.beside(out))
+        left += sum(_bytes(f) for f in pieces.glob("*"))
     return left
 
 

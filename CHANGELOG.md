@@ -11,7 +11,8 @@ quality, choose **Change the cut** and build it there.
 **A movie that doesn't fit isn't started.** FansCut now looks at the free space before it builds a
 cut. If there is too little, it says how much the movie needs while it is made, how much is free
 and on which disk. **Make this movie** says so before you press it, and offers the smaller 1080p
-version if that one fits.
+version if that one fits. A show without filler, openings and recaps is looked at in the same way,
+and **Build cut** on the page of a season says so before you start.
 
 Without the films, **Community** showed whole cuts last, below every teaser. They come first now,
 with their poster and which films they need.
