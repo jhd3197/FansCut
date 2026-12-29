@@ -45,6 +45,7 @@ from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
 from .timeline import room
+from .updates import Updates
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
@@ -163,6 +164,8 @@ class Core:
                                     on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
         self.apply_config(cfg)
+        self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
+                               and not self.cfg.catalogues.offline)
         self.scheduler = Scheduler({
             "prune": ("Trim the art cache, finished jobs and old catalogue replies",
                       lambda _c: self.prune()),
