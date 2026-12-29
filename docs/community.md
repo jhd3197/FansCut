@@ -37,8 +37,8 @@ A cut you added from the community can't be shared again as yours.
 ## Add a shared cut
 
 **Community** is in the menu. Whole cuts come first, then teasers, each with a button that adds
-it: to Plex if Plex is set up, otherwise to FansCut. Cuts you lack a film for are at the end, and
-say what is missing. **Make it with what I have** leaves those films out.
+it: to Plex if Plex is set up, otherwise to FansCut. Cuts and teasers you lack a film for are at
+the end, whole cuts first, and say what is missing. **Make it with what I have** leaves those films out.
 
 If someone sent you the GitHub address of a cut, paste it into the search at the top of
 that page. The cut opens with what it takes from each film, and **Make this

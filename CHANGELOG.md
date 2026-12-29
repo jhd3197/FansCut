@@ -13,6 +13,9 @@ cut. If there is too little, it says how much the movie needs while it is made, 
 and on which disk. **Make this movie** says so before you press it, and offers the smaller 1080p
 version if that one fits.
 
+Without the films, **Community** showed whole cuts last, below every teaser. They come first now,
+with their poster and which films they need.
+
 ## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,

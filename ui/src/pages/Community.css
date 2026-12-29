@@ -24,9 +24,10 @@
 .comm-teaser > .btn { margin-top: auto; }
 
 .comm-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hover); border-radius: 12px; overflow: hidden; }
+.comm-cards + .comm-rows { margin-top: 12px; }
 .comm-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 12px 14px; }
 .comm-rows li + li { border-top: 1px solid var(--hover); }
-.comm-rows li > span:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.comm-rows li > span:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .comm-rows li > span:first-child > .comm-dim { display: block; }
 .comm-rows li > span:first-child > a { color: var(--porcelain); }
 .comm-rows li > span:first-child > a:hover { color: var(--sky-text); }

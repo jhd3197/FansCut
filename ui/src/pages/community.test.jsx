@@ -130,6 +130,18 @@ describe('the community page', () => {
     expect([...teasers.querySelectorAll('.btn')].map((x) => x.getAttribute('aria-label'))).toEqual(['Add: High Water']);
   });
 
+  it('puts whole cuts first for somebody without the films, with what they lack', async () => {
+    answers['/api/community'] = { up: true, on: true, asks: [], cuts: [{ ...lacking, id: 'spray', name: 'Spray', made: 'scenes', teaser: true, count: 36, seconds: 122 }, lacking] };
+    answers['/api/catalogue'] = { cuts: [{ id: 'repo:me/shore', name: 'Shore', source: 'me/shore', tagline: 'One long day', sources: [], status: 'missing', needs: 'You have none of its 3 films', installed: null, stars: 3 }] };
+    await open('/community');
+    const [only, ...more] = box.querySelectorAll('section');
+    expect(more).toEqual([]);
+    expect([...only.querySelectorAll('.comm-name, .comm-rows b')].map((x) => x.textContent)).toEqual(['Reef', 'Shore', 'Spray']);
+    expect(only.querySelectorAll('.comm-card')[1].textContent).toContain('You have none of its 3 films');
+    expect([...only.querySelectorAll('.btn')].map((x) => [x.textContent, x.getAttribute('href')])).toEqual([
+      ['Look', '/community/reef'], ['Look', '/discover/repo%3Ame%2Fshore'], ['Look', '/community/spray']]);
+  });
+
   it('says which ones are teasers', async () => {
     const teaser = { made: 'scenes', teaser: true, count: 36, seconds: 122 };
     answers['/api/community'] = { up: true, on: true, asks: [], cuts: [cut(teaser), { ...lacking, ...teaser }] };
