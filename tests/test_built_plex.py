@@ -263,3 +263,71 @@ def test_a_folder_as_plex_has_it():
     assert remote_path("/mnt/database/a", maps) == "/mnt/database/a"
     assert map_path(remote_path("/mnt/data/cuts/a", maps), maps) == "/mnt/data/cuts/a"
     assert plexes.below("C:\\Out", "c:/out/Low Tide") and not plexes.below("/out", "/output/a")
+
+
+def made_again(client, tid) -> dict:
+    """The one button, pressed for a cut in My cuts."""
+    out = client.post("/api/cuts/make", json={"id": tid, "to_plex": True})
+    assert out.status_code == 202, out.text
+    client.core.worker.run_pending()
+    answer: dict = out.json()
+    return answer
+
+
+def renders(client) -> int:
+    return [j["kind"] for j in client.get("/api/jobs").json()["jobs"]].count("timeline_render")
+
+
+@needs_ffmpeg
+def test_a_cut_added_twice_is_not_made_twice(client, plex):
+    film = Path(build(client, cut(client, built=False))["outputs"][0])
+    twin = cut(client, built=False)  # the same cut, as another one in My cuts
+    assert client.get(f"/api/cuts/{twin}/films").json()["made"] == str(film.parent)
+    out = made_again(client, twin)
+    assert out["made"] and renders(client) == 1
+    seen = client.get(f"/api/cuts/{twin}/in-plex").json()
+    assert seen["added"] == {"library": "FansCut movies"} and seen["folder"] == str(film.parent)
+    # in Plex too there is only the one
+    assert len([f for f in plex.items if "output" in f]) == 1
+
+    # a scene more is another movie, although the first one is still there
+    doc = client.get(f"/api/timelines/{twin}").json()["doc"]
+    doc["parts"][0]["segments"].append({"src": "M901", "start": 4, "end": 5})
+    client.put(f"/api/timelines/{twin}", json=doc).raise_for_status()
+    assert client.get(f"/api/cuts/{twin}/films").json()["made"] == ""
+
+
+@needs_ffmpeg
+def test_a_new_fanscut_knows_a_film_without_a_mark(client, plex, monkeypatch):
+    """Made before films had a mark, by a FansCut whose memory is gone."""
+    from fanscut.timeline import made
+
+    with monkeypatch.context() as m:
+        m.setattr(made, "mark", lambda doc, off: "")
+        film = Path(build(client, cut(client, built=False))["outputs"][0])
+    film = film.rename(film.with_name("Something else.mkv"))
+    client.core.db.execute("DELETE FROM renders")
+    client.core.db.execute("DELETE FROM jobs")
+    twin = cut(client, built=False)
+    assert client.get(f"/api/cuts/{twin}/films").json()["made"] == str(film.parent)
+    # the same length, but one film ends sooner in it: that is another cut
+    doc = client.get(f"/api/timelines/{twin}").json()["doc"]
+    a, b = doc["parts"][0]["segments"]
+    a["end"], b["end"] = a["end"] - 1, b["end"] + 1
+    client.put(f"/api/timelines/{twin}", json=doc).raise_for_status()
+    assert client.get(f"/api/cuts/{twin}/films").json()["made"] == ""
+
+
+def test_the_mark_is_the_cut_and_not_its_name():
+    from fanscut.timeline.made import mark
+
+    doc = {"title": "Low Tide", "series": {"title": "Tide Pool"},
+           "sources": {"M901": {"kind": "movie", "tmdb": 901, "duration": 6},
+                       "ONE": {"kind": "movie", "tmdb": 901}},
+           "parts": [{"segments": [{"src": "M901", "start": 1, "end": 3.5}]}]}
+    seg = doc["parts"][0]["segments"][0]
+    same = {**doc, "title": "Ebb", "parts": [{"title": "x", "segments": [
+        {**seg, "src": "ONE", "start": 1.0, "note": "why", "anchors": {"start": {}}}]}]}
+    assert mark(doc, set()) == mark(same, set())
+    for change in ({"end": 3.4}, {"audio": {"volume": 0.5}}, {"speed": 0.9}):
+        assert mark({**doc, "parts": [{"segments": [{**seg, **change}]}]}, set()) != mark(doc, set())

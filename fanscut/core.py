@@ -44,9 +44,11 @@ from .render import ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
+from .timeline import room
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
+TimelineCtx = tuple[dict[str, Any], str, dict[str, Any]]  # a cut, its series, its sync report
 # PQ / HLG to SDR for stills (zimg): linear light, BT.709 primaries, Hable curve
 HDR_TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
               "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
@@ -122,6 +124,9 @@ class Core:
         from .timeline.plex import BuiltInPlex
 
         self.built_in_plex = BuiltInPlex(self)
+        from .timeline.made import Made
+
+        self.made = Made(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -946,7 +951,7 @@ class Core:
                     p, s = ps.split(":")
                     out.add((int(p), int(s)))
         return out
-    def _timeline_ctx(self, tid: str) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    def _timeline_ctx(self, tid: str) -> TimelineCtx:
         row = self.db.one("SELECT * FROM timelines WHERE id = ?", (tid,))
         if row is None:
             raise NotFoundError(f"timeline {tid} not found")
@@ -1038,11 +1043,18 @@ class Core:
     def timeline_dry_run(self, tid: str, mode: plan.Mode = "auto", variant: str | None = None,
                          toggles: dict[str, bool] | None = None,
                          quality: plan.Quality = "best", reusing: bool = False) -> dict[str, Any]:
-        """What a build would do. `reusing`: also what it can copy from the film that is there."""
+        """What a build would do. `reusing`: also what it can take from the film that is there."""
+        return self._dry_run(tid, self._timeline_ctx(tid), mode, variant, toggles, quality,
+                             reusing)
+
+    def _dry_run(self, tid: str, ctx: TimelineCtx, mode: plan.Mode, variant: str | None,
+                 toggles: dict[str, bool] | None, quality: plan.Quality, reusing: bool
+                 ) -> dict[str, Any]:
+        """`tid` is empty for a cut that isn't in My cuts."""
         from .timeline import render as tl_render
         from .timeline import teaser
 
-        doc, key, report = self._timeline_ctx(tid)
+        doc, key, report = ctx
         files = self._source_files(key, doc)
         corr = tl_render.corrected_map(report)
         skip = self._skip_set(report)
@@ -1067,6 +1079,9 @@ class Core:
                           "reason": rp.reason, "output": rp.output,
                           "runtime": round(cut.final_runtime, 1),
                           "copied": round(rp.copied_seconds, 1),
+                          "in_pieces": bool(rp.pieces),
+                          "reused": reusing and self.renders.hit(self._part_hash(
+                              tid, pi, quality, cut, rp, amap)) is not None,
                           "segments": [{**asdict(s), "duration": round(s.duration, 3)}
                                        for s in cut.segments],
                           "command": rp.command, "files": rp.files,
@@ -1075,6 +1090,13 @@ class Core:
                 "toggles": tview,
                 "runtime": round(sum(p.get("runtime", 0) for p in parts), 1),
                 "layout": "movie" if len(doc["parts"]) == 1 else "show", "parts": parts}
+
+    def _part_hash(self, tid: str, pi: int, quality: plan.Quality, cut: CutPlan,
+                   rp: plan.RenderPlan, amap: dict[str, int]) -> str:
+        """What a built part is known by."""
+        h = render_hash(f"timeline:{tid}:{pi + 1}" + (":fast" if quality == "fast" else ""), cut,
+                        rp.mode, self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
+        return self.renders.key_for(h, rp.output)
 
     def _film_there(self, out: Path) -> reuse.Film | None:
         """The film from an earlier build of this part, to copy unchanged pieces from."""
@@ -1099,7 +1121,7 @@ class Core:
         return (self.cfg.output_dir / show / "Season 01"
                 / tl_render.part_filename(show, pi + 1, part_title, ext))
 
-    def submit_timeline_render(self, tid: str, mode: str = "auto", keep: bool | None = None,
+    def submit_timeline_render(self, tid: str, mode: plan.Mode = "auto", keep: bool | None = None,
                                refresh: bool = False,
                                require_sync: bool = True, variant: str | None = None,
                                toggles: dict[str, bool] | None = None,
@@ -1113,6 +1135,10 @@ class Core:
         tg.resolve(doc, set(), variant, toggles)  # unknown variant/toggle -> 400 now
         if to_plex:
             self.built_in_plex.allowed(doc)
+        # one that comes right after a sync is under way already: the job says it
+        if require_sync and (why := self.timeline_no_room(tid, None, mode, variant, toggles,
+                                                          quality, refresh)):
+            raise AppError(room.FULL + why)
         label = tg.variant_label(doc, variant)
         name = f"Render {doc['title']}" + (f" ({label})" if label else "")
         return self.worker.submit("timeline_render", name + (" · fast 1080p" if quality == "fast"
@@ -1140,9 +1166,8 @@ class Core:
 
     def _job_timeline_render(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .render import subs
-        from .render.cache import render_hash
+        from .timeline import made, teaser
         from .timeline import render as tl_render
-        from .timeline import teaser
 
         tid = payload["timeline_id"]
         self._wait_for_sync(tid, ctx)
@@ -1167,9 +1192,16 @@ class Core:
                 for pi in range(len(doc["parts"]))]
         if not any(cut.segments for cut, _ in cuts):
             raise AppError("Nothing to render. Check the selected variant and skipped scenes.")
+        asked: plan.Mode = payload.get("mode") or "auto"
+        if why := self.timeline_no_room(tid, (doc, key, report), asked, payload.get("variant"),
+                                        payload.get("toggles"), payload.get("quality") or "best",
+                                        bool(payload.get("refresh")), its_turn=True):
+            raise AppError(room.FULL + why)
         show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
+        # a film that lacks scenes is not the whole cut, so it doesn't say it is
+        sign = made.mark(doc, off) if movie_mode and not skip else ""
         show_dir = self.cfg.output_dir / show
         show_dir.mkdir(parents=True, exist_ok=True)
         trailer = teaser.goes_under(doc) is not None
@@ -1203,12 +1235,10 @@ class Core:
                 old = None if payload.get("refresh") else self._film_there(out)
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
-                                     quality=quality, old=old, stereo=teaser.is_teaser(doc))
+                                     quality=quality, old=old, stereo=teaser.is_teaser(doc),
+                                     comment=sign)
                 # a fast build never stands in for a best one, nor the other way round
-                h = render_hash(f"timeline:{tid}:{pi + 1}"
-                                + (":fast" if quality == "fast" else ""), cut, rp.mode,
-                                self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
-                h = self.renders.key_for(h, str(out))
+                h = self._part_hash(tid, pi, quality, cut, rp, amap)
                 n_parts = len(doc["parts"])
                 if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
                     ctx.phase(3, 5, "Cut and join",
@@ -1223,7 +1253,8 @@ class Core:
                         rp = plan.build_plan(graded, self.cfg.ffmpeg, out, workdir,
                                              self.prober, mode=mode, audio_map=amap,
                                              hdr_params=self._hdr_params, quality=quality,
-                                             old=old, stereo=teaser.is_teaser(doc))
+                                             old=old, stereo=teaser.is_teaser(doc),
+                                             comment=sign)
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
                               f" · {self._how(rp)}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)
@@ -1543,13 +1574,60 @@ class Core:
 
     FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
 
-    def timeline_estimate(self, tid: str, variant: str | None = None) -> dict[str, Any]:
+    def _sized(self, dry: dict[str, Any], fast: bool) -> list[dict[str, Any]]:
+        """The parts of a dry run that are built, each with about how many `bytes` it will be."""
+        parts = [p for p in dry["parts"] if not p.get("skipped")]
+        rate: dict[str, float] = {}  # the films' own bytes a second
+
+        def of(file: str) -> float:
+            if file not in rate:
+                try:
+                    rate[file] = Path(file).stat().st_size / max(
+                        float(self.prober(file).get("duration") or 0), 1)
+                except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
+                    rate[file] = self.FAST_BITRATE / 8
+            return rate[file]
+
+        for p in parts:
+            size = sum(s["duration"] * (self.FAST_BITRATE / 8 if fast else of(s["file"])
+                                        * (1.0 if p["mode"] == "copy" else 0.8))
+                       for s in p["segments"])
+            if p["copied"]:  # the film it is copied from says how big that is
+                size += p["copied"] * (of(p["output"]) - size / p["runtime"])
+            p["bytes"] = round(size)
+        return parts
+
+    def _no_room(self, parts: list[dict[str, Any]], its_turn: bool = False) -> str:
+        """Why these parts can't be built now, or nothing. While something else is built nobody
+        can tell, because its pieces go when it ends: a build looks again when it's its turn."""
+        if not its_turn and self.db.one("SELECT 1 FROM jobs WHERE status = 'running' AND kind IN"
+                                        " ('render', 'timeline_render')"):
+            return ""
+        return room.missing(parts, self.cfg.output_dir)
+
+    def timeline_no_room(self, tid: str, ctx: TimelineCtx | None = None,
+                         mode: plan.Mode = "auto", variant: str | None = None,
+                         toggles: dict[str, bool] | None = None, quality: plan.Quality = "best",
+                         refresh: bool = False, its_turn: bool = False) -> str:
+        """Why this build doesn't fit on the disk, or nothing. For a cut that isn't in My cuts,
+        `tid` is empty and `ctx` has it."""
+        try:
+            dry = self._dry_run(tid, ctx or self._timeline_ctx(tid), mode, variant, toggles,
+                                quality, reusing=not refresh)
+        except (AppError, ValueError, OSError):
+            return ""  # something else is wrong with it, and the build says what
+        return self._no_room(self._sized(dry, quality == "fast"), its_turn)
+
+    def timeline_estimate(self, tid: str, variant: str | None = None,
+                          ctx: TimelineCtx | None = None) -> dict[str, Any]:
         """CutDetail's "Build on this PC" and Build's Best / Fast choice: how long, how big,
-        and why. `fast` is None when it would make the same thing as `best`. `card` says how
-        long both would take on this PC's graphics card, when it works and isn't used; `gpu`
-        is True when there is nothing to turn on."""
-        dry = self.timeline_dry_run(tid, "auto", variant, reusing=True)
-        live = [p for p in dry["parts"] if not p.get("skipped")]
+        and why. `fast` is None when it would make the same thing as `best`. `no_room` says why
+        one of them doesn't fit on the disk. `card` says how long both would take on this PC's
+        graphics card, when it works and isn't used; `gpu` is True when there is nothing to
+        turn on. `ctx`: as in timeline_no_room."""
+        ctx = ctx or self._timeline_ctx(tid)
+        dry = self._dry_run(tid, ctx, "auto", variant, None, "best", reusing=True)
+        live = self._sized(dry, False)
         files = {s["file"] for p in live for s in p["segments"] if s.get("file")}
         infos: dict[str, dict[str, Any]] = {}
         for f in files:
@@ -1566,19 +1644,13 @@ class Core:
         graded = [s for s in fx if (s["fx"].get("video") or {}).get("grade")
                   and not s["fx"].get("speed")]
         ec = bool(self.cfg.render.effectcraft_cli and self.cfg.render.effectcraft_grade)
-        # the sources' own bitrate (bits per output second), weighted by what each part uses
-        rate = {}
-        for f, i in infos.items():
-            try:
-                rate[f] = Path(f).stat().st_size * 8 / max(float(i.get("duration") or 0), 1)
-            except OSError:
-                continue
-
         on_card = self.cfg.ffmpeg.nvenc
 
-        def option(fast: bool, copied: list[float], gpu: bool = on_card) -> dict[str, Any]:
-            seconds, basis, size = 0.0, "measured", 0.0
-            for p, there in zip(live, copied, strict=True):
+        def option(fast: bool, parts: list[dict[str, Any]], anew: bool = False,
+                   gpu: bool = on_card) -> dict[str, Any]:
+            seconds, basis = 0.0, "measured"
+            copied = [0.0 if anew else p["copied"] for p in parts]
+            for p, there in zip(parts, copied, strict=True):
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
                 if mode == "copy":
                     speed = self._measured_speed(mode, res, fast, gpu)
@@ -1591,15 +1663,10 @@ class Core:
                     basis = "typical"
                 seconds += (p["runtime"] - there) / speed + there / self.TYPICAL_SPEED["copy"]
                 seconds += 10  # opening files and writing the part
-                for sg in p["segments"]:
-                    bps = (self.FAST_BITRATE if fast
-                           else rate.get(sg.get("file"), self.FAST_BITRATE)
-                           * (1.0 if mode == "copy" else 0.8))
-                    size += sg.get("duration", 0) * bps / 8
             if ec and graded:
                 seconds += sum(s["duration"] for s in graded) / 0.5
-            return {"seconds": round(seconds), "bytes": round(size), "basis": basis,
-                    "copied": round(sum(copied)),
+            return {"seconds": round(seconds), "bytes": sum(p["bytes"] for p in parts),
+                    "basis": basis, "copied": round(sum(copied)),
                     "label": ("Quick build" if seconds < 120 else "Build" if seconds < 1800
                               else "Long build")}
 
@@ -1615,21 +1682,22 @@ class Core:
         if fx:
             reasons.append(f"{len(fx)} effect segment{'s' if len(fx) != 1 else ''}"
                            + (" through EffectCraft" if ec and graded else ""))
-        best = {**option(False, [p["copied"] for p in live]),
+        best = {**option(False, live), "no_room": self._no_room(live),
                 "name": f"Best · {res_name}{' HDR' if hdr else ''}"}
         if best["copied"]:
             reasons.append(f"{_minutes(best['copied'])} taken from the film before")
         fast = None
         if plan.fast_differs(list(infos.values())):
-            quick = self.timeline_dry_run(tid, "auto", variant, quality="fast", reusing=True)
-            fast = {**option(True, [p["copied"] for p in quick["parts"] if not p.get("skipped")]),
+            quick = self._sized(self._dry_run(tid, ctx, "auto", variant, None, "fast",
+                                              reusing=True), True)
+            fast = {**option(True, quick), "no_room": self._no_room(quick),
                     "name": "Fast · 1080p"}
         card = None
         if not on_card and (fast or any(p["mode"] != "copy" for p in live)) and ffmpeg.card_works(
                 self.cfg.ffmpeg, hdr or self.cfg.ffmpeg.video_codec == "hevc"):
-            none = [0.0] * len(live)  # what the processor made is not copied into it
-            card = {"best": option(False, none, True)["seconds"],
-                    "fast": option(True, none, True)["seconds"] if fast else None}
+            # what the processor made is not copied into it
+            card = {"best": option(False, live, True, True)["seconds"],
+                    "fast": option(True, live, True, True)["seconds"] if fast else None}
         return {**{k: best[k] for k in ("seconds", "label", "basis")}, "reasons": reasons,
                 "best": best, "fast": fast, "parts": len(live), "gpu": card is None, "card": card,
                 "runtime": dry["runtime"]}

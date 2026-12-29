@@ -30,7 +30,7 @@
 .make-acts { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 16px; }
 .make-acts .cta:only-child { flex-grow: 0; }
 .make-newer { margin-top: 18px; }
-.make-newer .txt { font-size: inherit; }
+.make-p .txt { font-size: inherit; }
 .make-poster { flex: 0 1 320px; width: 320px; max-width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; }
 
 .make-from { margin-top: 36px; }

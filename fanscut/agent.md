@@ -137,7 +137,8 @@ Say in a few words what you made and how long it is, and ask what they would cha
 
 ## 5. Build it, when they say so
 
-`GET /api/timelines/ID/estimate` says how long it takes. Tell them, and ask. Then:
+`GET /api/timelines/ID/estimate` says how long it takes. If `best` has a `no_room`, the movie doesn't
+fit on their disk, and it says why: `fast` is smaller. Tell them, and ask. Then:
 
 1. `POST /api/timelines/ID/sync` matches the cut to their files. Do it again whenever the cut has
    changed. Follow the job as in step 1 until it's done.

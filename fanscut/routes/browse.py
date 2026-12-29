@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
@@ -81,6 +81,7 @@ class MakeBody(BaseModel):
     url: str | None = Field(default=None, max_length=300)
     id: str | None = Field(default=None, max_length=100)
     to_plex: bool = False
+    quality: Literal["best", "fast"] = "best"  # fast: 1080p, smaller
 
 
 @router.get("/cuts/look", dependencies=[Depends(rate_limit("look", 30, 60))])
@@ -92,7 +93,7 @@ def look_at_cut(one: OneClickDep, url: Annotated[str, Query(max_length=300)]) ->
 @router.post("/cuts/make", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
 def make_cut(one: OneClickDep, body: MakeBody) -> dict[str, Any]:
     """One button: add the cut when it isn't there yet, then make the movie."""
-    return one.make(body.url, body.id, body.to_plex)
+    return one.make(body.url, body.id, body.to_plex, body.quality)
 
 
 @router.get("/cuts/{tid}/films")
