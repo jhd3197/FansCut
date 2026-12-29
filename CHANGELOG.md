@@ -27,6 +27,10 @@ A whole series joined into one movie starts and jumps faster when its files are 
 FansCut looks at 32 files at once now, not 8. With 62 episodes, a jump waited about a second for
 that, and waits about a third of a second now.
 
+A cut's page opens quickly while a movie is being made. When the films are on a server or NAS,
+"Looking at your films" could take half a minute then, because FansCut asked for the same few files
+hundreds of times. It asks once for each now.
+
 ## 0.1.15
 
 **Clearer pages.** Changes across the app, from a look at every page:

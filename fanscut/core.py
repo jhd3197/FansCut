@@ -27,7 +27,7 @@ from marcarr.common.net import apply_proxy
 from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
-from . import art, notify, schema
+from . import art, notify, onelook, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
@@ -114,6 +114,7 @@ class Core:
         self._own_session = session is None
         self.session = session or requests.Session()
         self.jobs = schema.job_store(db)
+        self._hdr: dict[str, tuple[tuple[int, int], str]] = {}  # see _hdr_params
         self.renders = RenderStore(db)
         from .virtual.finder import SetFinder
         from .virtual.plex import InPlex
@@ -1044,7 +1045,18 @@ class Core:
         return replace(cut, segments=segs)
 
     def _hdr_params(self, path: str) -> str:
-        return ffmpeg.hdr10_params(self.cfg.ffmpeg, path)
+        """Asked each time a cut's page is opened, so what a film said is kept for that file."""
+        try:
+            st = onelook.stat(path)
+        except OSError:
+            return ""
+        now, had = (st.st_mtime_ns, st.st_size), self._hdr.get(path)
+        if had and had[0] == now:
+            return had[1]
+        said = ffmpeg.hdr10_params(self.cfg.ffmpeg, path)
+        if said:  # nothing can also mean that the drive didn't answer
+            self._hdr[path] = now, said
+        return said
 
     def _timeline_series_title(self, key: str, doc: dict[str, Any]) -> str:
         try:
@@ -1629,7 +1641,7 @@ class Core:
         def of(file: str) -> float:
             if file not in rate:
                 try:
-                    rate[file] = Path(file).stat().st_size / max(
+                    rate[file] = onelook.stat(file).st_size / max(
                         float(self.prober(file).get("duration") or 0), 1)
                 except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
                     rate[file] = self.FAST_BITRATE / 8
@@ -1652,6 +1664,7 @@ class Core:
             return ""
         return room.missing(parts, self.cfg.output_dir)
 
+    @onelook.once()
     def timeline_no_room(self, tid: str, ctx: TimelineCtx | None = None,
                          mode: plan.Mode = "auto", variant: str | None = None,
                          toggles: dict[str, bool] | None = None, quality: plan.Quality = "best",
@@ -1665,6 +1678,7 @@ class Core:
             return ""  # something else is wrong with it, and the build says what
         return self._no_room(self._sized(dry, quality == "fast"), its_turn)
 
+    @onelook.once()
     def timeline_estimate(self, tid: str, variant: str | None = None,
                           ctx: TimelineCtx | None = None) -> dict[str, Any]:
         """CutDetail's "Build on this PC" and Build's Best / Fast choice: how long, how big,

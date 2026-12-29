@@ -21,6 +21,7 @@ from typing import Any
 
 from marcarr.common.db import Database
 
+from .. import onelook
 from ..config import FFmpegCfg
 from ..planner import CutPlan
 from .effects import carries_on, heard_from
@@ -33,7 +34,7 @@ def render_hash(series_key: str, cut: CutPlan, mode: str, ff: FFmpegCfg,
     sources = {s.file for s in cut.segments} | {s.audio_file for s in cut.segments if s.audio_file}
     for path in sources:
         try:
-            st = os.stat(path)
+            st = onelook.stat(path)
             files[path] = [st.st_mtime, st.st_size]
         except OSError:
             files[path] = None

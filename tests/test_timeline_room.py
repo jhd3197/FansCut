@@ -1,6 +1,7 @@
 """A build that doesn't fit on the disk is not started, and says why."""
 
 import json
+import os
 import shutil
 from copy import deepcopy
 from pathlib import Path
@@ -309,6 +310,24 @@ def test_the_page_says_so_first_and_offers_the_smaller_one(films, github, monkey
     monkeypatch.setattr(Core, "_measured_speed", lambda _s, _m, _r, fast, _g: 0.01 if fast else 1)
     assert films.get(f"/api/cuts/{out['id']}/films").json()["seconds"] > 100
     assert [j["payload"]["quality"] for j in renders(films)] == ["fast"]
+
+
+@needs_ffmpeg
+def test_the_page_looks_at_each_film_once(films, github, tmp_path, monkeypatch):
+    """On a network drive that a build reads from, every look can take a second."""
+    tid, media = add(films), str(tmp_path / "media")
+    pages = [lambda: films.get("/api/cuts/look", params={"url": REPO}),
+             lambda: films.get(f"/api/cuts/{tid}/films"),
+             lambda: films.get(f"/api/timelines/{tid}/estimate")]
+    for page in pages:
+        page().raise_for_status()
+    asked, stat = [], os.stat
+    monkeypatch.setattr(os, "stat", lambda p, *a, **k: asked.append(str(p)) or stat(p, *a, **k))
+    for page in pages:
+        asked.clear()
+        page().raise_for_status()
+        looks = [p for p in asked if p.startswith(media) and p.endswith(".mkv")]
+        assert len(looks) == len(set(looks)) == 2
 
 
 @needs_ffmpeg
