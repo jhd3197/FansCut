@@ -59,7 +59,7 @@ jobs:
       - name: Check silent per-user install, upgrade and uninstall
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}_is1'
+          $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
           $folder = "$env:LOCALAPPDATA\Programs\FansCut"
           # On hosted Server 2025, winget install with a local manifest can
           # stall before launching the installer. Let WinGet verify the files,
@@ -99,6 +99,13 @@ jobs:
             if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
           }
           Install-FansCutRelease manifest
+          $entries = @(Get-ChildItem $uninstall | Where-Object { $_.GetValue('DisplayName') -like 'FansCut*' })
+          if ($entries.Count -ne 1) { throw 'Expected one FansCut entry under the current user' }
+          $code = $entries[0].PSChildName
+          Write-Host "Installed product code is $code"
+          $key = Join-Path $uninstall $code
+          $installer = Get-Content 'manifest/jhd3197.FansCut.installer.yaml' -Raw
+          if (!$installer.Contains("ProductCode: '$code'")) { throw 'Incorrect WinGet product code' }
           $app = Get-ItemProperty -LiteralPath $key
           if ($app.DisplayVersion -ne $env:VERSION -or $app.Publisher -ne 'FansCut' -or
               !(Test-Path "$folder\FansCut.bat")) {
