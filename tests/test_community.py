@@ -456,13 +456,15 @@ def _mock_extras(rsps, sha=SHA1, **docs):
 def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()
-    _mock_extras(sonarr_mock)
+    slow = {"src": "AUJ", "start": 1.0, "end": 3.0, "speed": 0.5, "hold": 1}
+    _mock_extras(sonarr_mock, trailer=_short("Took trailer", "trailer", parts=[
+        {"title": "Took trailer", "segments": [slow]}]))
     url = "https://github.com/jhd3197/took"
     assert client.get("/api/cuts/look", params={"url": url}).json()["extras"] == 3
     # one that is listed but not there is left out, and looking adds nothing
     seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
     assert [(e["title"], e["type"], e["runtime"], e["installed"]) for e in seen] == [
-        ("Took trailer", "trailer", 2, None), ("Took song", "song", 2, None)]
+        ("Took trailer", "trailer", 5, None), ("Took song", "song", 2, None)]
     assert client.get("/api/cuts").json()["cuts"] == []
 
     # an extra without its main cut

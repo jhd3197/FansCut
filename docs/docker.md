@@ -89,7 +89,7 @@ If Plex knows that folder by another path, map it as below, with `/output` as
 `local`.
 
 Keep this folder separate from your originals. FansCut writes nothing next to
-your source files, except a [trailer or song](timelines.md#trailers-and-songs-go-under-their-film) you add to
+your source files, except a [trailer, song or short](timelines.md#trailers-songs-and-shorts-go-under-their-film) you add to
 Plex, and only when you mount the library without `:ro`.
 
 ## Sonarr, Radarr and Plex paths

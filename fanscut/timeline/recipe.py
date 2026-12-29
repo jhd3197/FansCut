@@ -15,7 +15,8 @@ seconds, ordering, and lossy cut-point anchors.
      "credits": {"author": "...", "based_on": "...", "license": "..."}}
 
 `type` says what the cut is: "movie" (the same as leaving it out; several parts are a show),
-"trailer" or "song", which is scenes over one of the film's own songs or speeches. `extras`
+"trailer", "song", which is scenes over one of the film's own songs or speeches, or "short",
+which tells one side of a story and is watched next to the movie, not in place of it. `extras`
 names the other cut files in the same repo ("cuts/first-song.cut.json"), and `extra_of` in such
 a file is the repo ("owner/name") whose main cut it belongs to; adding it from there fills it in.
 
@@ -57,8 +58,8 @@ MIN_AUDIO = 5  # bytes: one row of 39 bits
 MAX_TOGGLES = 50
 MAX_VARIANTS = 20
 MAX_NOTES = 50  # on the whole cut
-MAX_EXTRAS = 20
-TYPES = ("movie", "trailer", "song")
+MAX_EXTRAS = 50
+TYPES = ("movie", "short", "song", "trailer")
 EXTRA_RE = re.compile(r"^cuts/[a-z0-9][a-z0-9-]{0,59}\.cut\.json$")
 REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
 TRAILER_WORD = re.compile(r"\b(teaser|trailer)\b", re.I)

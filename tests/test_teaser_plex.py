@@ -295,6 +295,9 @@ def test_what_a_teaser_goes_under():
     assert teaser.name({"title": "Tide Pool: Two", "type": "trailer"}) == "Tide Pool Two teaser"
     assert teaser.name({"title": "The Tide Teaser", "type": "trailer"}) == "The Tide Teaser"
     assert teaser.name({"title": "Tide Pool", "type": "song"}) == "Tide Pool song"
+    assert teaser.name({"title": "Where the tide went", "type": "short"}) == "Where the tide went"
+    assert [teaser.in_stereo({"type": t}) for t in ("song", "trailer", "short", "movie")] == [
+        True, True, False, False]
 
 
 def test_the_shows_folder_is_the_one_plex_names(cfg):
@@ -331,7 +334,7 @@ def test_the_mark_is_kept_on_the_cut(client):
 
 
 def extra(client, title, kind) -> str:
-    at = {"song": 1.5, "trailer": 2.5}[kind]
+    at = {"short": 0.5, "song": 1.5, "trailer": 2.5}[kind]
     parts = [{"title": title, "segments": [{"src": s, "start": at, "end": at + 1}
                                            for s in ("M902", "M901")]}]
     return cut(client, title, films=(901, 902), category="", type=kind,
@@ -361,6 +364,10 @@ def test_an_extra_goes_under_its_cut(client, plex, tmp_path):
     seen = client.get(f"/api/cuts/{trailer}/in-plex").json()
     assert seen["under"] == "Both Tides" and seen["added"]
     assert "Trailers/Both Tides trailer.mkv" in there(movie.parent)
+
+    # a short is next to the song
+    build(client, extra(client, "Where the tide went", "short"), to_plex=True)
+    assert "Shorts/Where the tide went.mkv" in there(movie.parent)
 
     # the copy is not taken for the movie, nor for a film
     assert client.get(f"/api/cuts/{main}/films").json()["made"] == str(movie.parent)

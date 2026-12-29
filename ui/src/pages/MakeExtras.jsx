@@ -10,9 +10,10 @@ import { fmtTime } from '../lib/time.js';
 import { listed, sentence } from '../lib/words.js';
 import { enc } from '../components/kit.jsx';
 
-const KIND = { trailer: 'Trailer', song: 'Song', movie: 'Movie' };
+const KIND = { short: 'Short', song: 'Song', trailer: 'Trailer', movie: 'Movie' };
+const MANY = 5; // from here on, each kind gets a heading
 
-function Extra({ extra, url, jobs, reload }) {
+function Extra({ extra, kind, url, jobs, reload }) {
   const { act, busy } = useAct();
   const mine = jobsOf(jobs, extra.installed);
   const step = stepOf(extra, mine);
@@ -30,7 +31,7 @@ function Extra({ extra, url, jobs, reload }) {
     <li className="make-extra">
       <div>
         <b>{extra.installed ? <Link to={`/cuts/${enc(extra.installed)}`}>{extra.title}</Link> : extra.title}</b>
-        <span>{KIND[extra.type]}, {fmtTime(extra.runtime)}{extra.tagline && `. ${sentence(extra.tagline)}`}</span>
+        <span>{kind && `${KIND[extra.type]}, `}{fmtTime(extra.runtime)}{extra.tagline && `. ${sentence(extra.tagline)}`}</span>
         {said && <span role="status" className={step === 'making' ? '' : 'is-look'}>{said}</span>}
       </div>
       {step === 'done' && extra.installed && <Link className="cta s line" to={`/cuts/${enc(extra.installed)}`} aria-label={`Open ${extra.title}`}>Open</Link>}
@@ -52,10 +53,15 @@ export function Extras({ url, title, jobs, onChange }) {
   useEffect(() => { reload(); }, [reload, at]);
   if (!extras.length) return null;
   const again = () => Promise.all([reload(), onChange()]);
+  const kinds = [...new Set(extras.map((e) => e.type))]; // in the order the cut lists them
+  const apart = extras.length >= MANY && kinds.length > 1;
+  const list = (some) => <ul>{some.map((e) => <Extra key={e.file} extra={e} kind={!apart} url={url} jobs={jobs} reload={again} />)}</ul>;
   return (
     <section className="make-from" aria-labelledby="make-extras">
       <div className="make-from-head"><h2 id="make-extras">More from {title}</h2></div>
-      <ul>{extras.map((e) => <Extra key={e.file} extra={e} url={url} jobs={jobs} reload={again} />)}</ul>
+      {apart ? kinds.map((k) => (
+        <div key={k} className="make-kind"><h3>{KIND[k]}s</h3>{list(extras.filter((e) => e.type === k))}</div>
+      )) : list(extras)}
     </section>
   );
 }

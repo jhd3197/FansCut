@@ -16,8 +16,8 @@ from .core import Core, TimelineCtx
 from .library import known
 from .render import ffmpeg
 from .render.plan import Quality
+from .timeline import effects, room
 from .timeline import recipe as tl_recipe
-from .timeline import room
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
@@ -111,15 +111,16 @@ class OneClick:
         are off unless asked for are left out, as they are in the movie."""
         files = self.core._source_files(key, doc)
         off = self.core._toggle_state(doc, files, None, None)[0]
-        kept = [(g["src"], float(g["start"]), float(g["end"]))
+        kept = [(g["src"], float(g["start"]), float(g["end"]),
+                 effects.out_duration(float(g["start"]), float(g["end"]), g))
                 for pi, p in enumerate(doc["parts"], 1) for si, g in enumerate(p["segments"], 1)
                 if (pi, si) not in off]
-        runtime = sum(b - a for _s, a, b in kept) or 1.0
+        runtime = sum(n for *_seg, n in kept) or 1.0
         stretches: dict[str, list[tuple[float, float, float]]] = {}
         at = 0.0
-        for src, a, b in kept:
+        for src, a, b, n in kept:
             stretches.setdefault(src, []).append((a, b, at))
-            at += b - a
+            at += n
         films = []
         for src, segs in stretches.items():
             s = doc["sources"][src]

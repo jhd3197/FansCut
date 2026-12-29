@@ -14,7 +14,7 @@ It stores no media. A cut repo holds fanscut.json (a schema-2 timeline) at
 its root; installing fetches it at a pinned commit and records the SHA so a
 later update can tell whether anything changed.
 
-A repo can hold more cuts that go with it, such as a trailer or a song. Each is a cut
+A repo can hold more cuts that go with it, such as a trailer, a song or a short. Each is a cut
 file of its own, cuts/<name>.cut.json, whose `type` says what it is; fanscut.json lists
 them under `extras`. They are offered on the page of the main cut and never added unasked.
 """

@@ -4,7 +4,7 @@ A build lands in the output folder, and most of the time no Plex library has tha
 The film's own folder joins the library the joined movies are in (virtual/plex.py), or a
 new one like it, so Plex shows one library with everything FansCut made. The rest of the
 output folder stays out of it. It is a plain file: it plays without FansCut running.
-A trailer or a song goes under its film instead (teaser.py)."""
+A trailer, a song or a short goes under its film instead (teaser.py)."""
 
 from __future__ import annotations
 

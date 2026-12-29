@@ -1084,7 +1084,7 @@ class Core:
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality,
-                                 stereo=teaser.is_short(doc),
+                                 stereo=teaser.in_stereo(doc),
                                  hdr_params=self._hdr_params if reusing else None,
                                  old=self._film_there(out) if reusing else None)
             parts.append({"part": pi + 1, "title": part["title"], "mode": rp.mode,
@@ -1249,7 +1249,7 @@ class Core:
                 old = None if payload.get("refresh") else self._film_there(out)
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
-                                     quality=quality, old=old, stereo=teaser.is_short(doc),
+                                     quality=quality, old=old, stereo=teaser.in_stereo(doc),
                                      comment=sign)
                 # a fast build never stands in for a best one, nor the other way round
                 h = self._part_hash(tid, pi, quality, cut, rp, amap)
@@ -1267,7 +1267,7 @@ class Core:
                         rp = plan.build_plan(graded, self.cfg.ffmpeg, out, workdir,
                                              self.prober, mode=mode, audio_map=amap,
                                              hdr_params=self._hdr_params, quality=quality,
-                                             old=old, stereo=teaser.is_short(doc),
+                                             old=old, stereo=teaser.in_stereo(doc),
                                              comment=sign)
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
                               f" · {self._how(rp)}")

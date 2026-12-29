@@ -267,7 +267,7 @@ export function plexStep(s) {
   return s.job?.status === 'failed' ? 'failed' : 'new';
 }
 
-// What a cut is: 'movie', 'trailer' or 'song'. Up to 0.1.14 only its category said it's a trailer.
+// What a cut is: 'movie', 'short', 'song' or 'trailer'. Up to 0.1.14 only its category said it's a trailer.
 // In Plex the last two go under their film, which takes them only from its own folder.
 export const cutType = (doc) => doc?.type || (/\b(teaser|trailer)\b/i.test(doc?.category || '') ? 'trailer' : 'movie');
 export const underHow = (title) => `FansCut puts a copy in the folder of ${title} for that.`;

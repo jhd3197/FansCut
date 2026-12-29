@@ -86,7 +86,8 @@ What makes a cut feel right:
 - Times are seconds in that film. One part makes one film.
 - Give the cut a name of its own. Don't use the name of the film, its characters or its studio.
 - A teaser or trailer also has `"type": "trailer"`, next to `title`, and scenes over a song have
-  `"type": "song"`. In Plex they then go under their film and are no film of their own.
+  `"type": "song"`. One side of the story, watched next to the film, is `"type": "short"`. In Plex
+  they then go under their film and are no film of their own.
 - `desc` says what a scene is. `note` says why it is cut that way. Both are shared with the cut, so
   don't quote lines from the film in them.
 - Leave `credits` out until the cut is shared.
@@ -102,7 +103,7 @@ A scene can also have these, all optional:
 | `"video": {"fade_in": 1, "fade_out": 1}` | The picture, from black and to black, in seconds. |
 | `"audio": {"fade_in": 1, "fade_out": 1, "volume": 0.8}` | The scene's own sound. |
 | `"audio": {"src": "M901", "start": 5210}` | Sound from somewhere else in a film, under this picture. |
-| `"title": {"text": "Low Water", "duration": 4, "place": "end"}` | A title on black at the scene's end. |
+| `"title": {"text": "Low Water", "duration": 4, "place": "end"}` | A title on black at the scene's end. With `"place": "caption"`, large words over the picture. |
 
 Speed, crop, colour and the rest are in
 https://github.com/jhd3197/FansCut/blob/main/docs/timelines.md#edit-operations
@@ -144,7 +145,7 @@ fit on their disk, and it says why: `fast` is smaller. Tell them, and ask. Then:
    changed. Follow the job as in step 1 until it's done.
 2. `POST /api/timelines/ID/render` with `{}` starts the build, or `{"to_plex": true}` to put it in
    Plex as well. `{"quality": "fast"}` makes a smaller 1080p file, good for a first look. Follow
-   that job too. For a trailer or a song, `to_plex` puts a copy in the film's own folder, in
+   that job too. For a trailer, a song or a short, `to_plex` puts a copy in the film's own folder, in
    `Trailers` or `Shorts`, because Plex takes them only from there. Tell them that before you ask.
 
 The film is then on http://127.0.0.1:6464/cuts/ID
@@ -176,7 +177,7 @@ signed in, ask them to run `gh auth login` themselves.
    [![Open in FansCut](https://fanscut.com/badge/open-in-fanscut.svg)](https://fanscut.com/community/OWNER/REPO/)
    ```
 
-   A trailer or a song for this cut goes in the same repository, as `cuts/NAME.cut.json`. List it in
+   A trailer, a song or a short for this cut goes in the same repository, as `cuts/NAME.cut.json`. List it in
    `fanscut.json`: `"extras": ["cuts/NAME.cut.json"]`.
 4. Show them all the files and the name of the repository. Say that it will be public, and that the
    commit carries the name and email address git has for them. Wait for their yes.

@@ -169,6 +169,16 @@ it('offers what else the repo has, and makes only the one that is pressed', asyn
   expect(button('Make this movie')).toBeDefined(); // the main cut is as it was
 });
 
+it('puts many extras under a heading for each kind', async () => {
+  const types = ['short', 'song', 'song', 'song', 'trailer'];
+  answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 5 }];
+  answers['/api/cuts/extras'] = [200, { extras: types.map((type, i) => extra({ file: `cuts/n${i}.cut.json`, title: `Tide ${i}`, type })) }];
+  await open();
+  const kinds = [...box.querySelectorAll('.make-kind')];
+  expect(kinds.map((k) => [k.querySelector('h3').textContent, k.querySelectorAll('li').length])).toEqual([['Shorts', 1], ['Songs', 3], ['Trailers', 1]]);
+  expect(kinds[1].textContent).not.toContain('Song,'); // the heading says it
+});
+
 it('says what an extra belongs to, and that it waits for it in Plex', async () => {
   answers['/api/settings'] = [200, { library: { plex: { url: 'http://plex' } } }];
   answers['/api/cuts/look'] = [200, { ...look, title: 'Tide trailer', tagline: '', runtime: 110, type: 'trailer', extras: 0, waits: true, extra_of: { id: 't1', title: 'Tide' } }];

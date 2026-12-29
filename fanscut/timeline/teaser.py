@@ -1,4 +1,4 @@
-"""A trailer or a song in Plex: under its film or show, and not a film of its own.
+"""A trailer, a song or a short in Plex: under its film or show, and not a film of its own.
 
 Plex takes one only from a folder "Trailers" or "Shorts" in the film's own folder, so Add to
 Plex puts a copy there. It is the one place where FansCut writes in a library: a new file, which
@@ -39,11 +39,14 @@ class Kind:
     suffix: str  # of a file next to a film, so no media server takes it for one
     word: str  # what it is called when its title is the film's own name
     said: re.Pattern[str]  # a title that says it already
+    stereo: bool = True  # a few minutes that people also play in a browser or a chat
 
 
 KINDS = {TRAILER: Kind("Trailers", "-trailer", "Teaser",
                        re.compile(r"\b(teaser|trailer)\b", re.I)),
-         "song": Kind("Shorts", "-short", "Song", re.compile(r"\bsong\b", re.I))}
+         "song": Kind("Shorts", "-short", "Song", re.compile(r"\bsong\b", re.I)),
+         # one side of the story, up to an hour, watched like a film; any title of its own will do
+         "short": Kind("Shorts", "-short", "Short", re.compile(""), stereo=False)}
 FOLDERS = {k.folder for k in KINDS.values()}
 SEASON = re.compile(r"(season|series|staffel|saison|temporada|stagione|specials|s)[\s._-]*\d*",
                     re.I)
@@ -54,12 +57,17 @@ def is_teaser(doc: dict[str, Any]) -> bool:
 
 
 def is_short(doc: dict[str, Any]) -> bool:
-    """A trailer or a song: a few minutes that people also play in a browser or a chat."""
+    """Whether it goes with a film, and is none itself."""
     return cut_type(doc) in KINDS
 
 
+def in_stereo(doc: dict[str, Any]) -> bool:
+    kind = KINDS.get(cut_type(doc))
+    return kind is not None and kind.stereo
+
+
 def goes_under(doc: dict[str, Any]) -> dict[str, Any] | None:
-    """The film a trailer or song is of, as its source, {} for a show, or {"extra_of": repo}
+    """The film a trailer, song or short is of, as its source, {} for a show, or {"extra_of": repo}
     for one that came with another cut. None: it is no such thing, or one of several films,
     which has none to go under."""
     if not is_short(doc) or len(doc["parts"]) != 1:
@@ -316,5 +324,5 @@ class Trailers:
                 self.core.in_plex.client.refresh_item(item["rating_key"])
 
 
-__all__ = ["FOLDERS", "KINDS", "TRAILER", "Place", "Trailers", "goes_under", "is_short",
-           "is_teaser", "name"]
+__all__ = ["FOLDERS", "KINDS", "TRAILER", "Place", "Trailers", "goes_under", "in_stereo",
+           "is_short", "is_teaser", "name"]

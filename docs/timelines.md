@@ -33,7 +33,7 @@ If one of your Plex libraries already has the output folder, FansCut uses that
 one. Plex must be able to open the output folder: on another computer or in a
 container, [give both the same folder](docker.md#plex-and-the-output-folder).
 
-### Trailers and songs go under their film
+### Trailers, songs and shorts go under their film
 
 A trailer is no film of its own, also when it has the film's name. **Add to Plex** puts it
 under the film, or the show, as its trailer. Plex takes a trailer only from the film's own
@@ -43,11 +43,11 @@ delete the cut. What you built stays in the output folder.
 
 This is for a cut with `"type": "trailer"` in its cut file: a trailer you started on a film's
 page, a teaser from the community, or a cut you ticked as a teaser when you shared it. A song,
-`"type": "song"`, works the same way and goes in `Shorts`. Older cut files say it with the
+`"type": "song"`, and a short, `"type": "short"`, work the same way and go in `Shorts`. Older cut files say it with the
 category "Teaser" or "Trailer", and that still counts.
 
 - **Made from one film or one show,** it goes under that one.
-- **[In the repository of a cut](community.md#trailers-and-songs-in-the-same-repository),** it goes
+- **[In the repository of a cut](community.md#shorts-songs-and-trailers-in-the-same-repository),** it goes
   under the movie you made from that cut. If that movie isn't in Plex yet, the trailer waits and is
   added with it.
 - **Made from several films, on its own,** it is a film to Plex, like any other cut.
@@ -157,7 +157,9 @@ Segments take optional edit operations, all applied to your own footage:
 - `title`: words on the picture (bundled Inter), small in the corner as the scene starts.
   With `"place": "end"` it is an end title: the picture fades out and the words stand large
   in the middle of black for the scene's last seconds, while its sound goes on. The scene
-  gets no longer, so give it a `hold` if the fade comes too early
+  gets no longer, so give it a `hold` if the fade comes too early. With `"place": "caption"`
+  they are large, low in the middle with a black edge, and there at once: for the jokes in a
+  short, fast edit
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
 Plain parts keep the stream-copy path. HDR sources re-encode to HEVC 10-bit
