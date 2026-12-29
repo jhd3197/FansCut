@@ -89,6 +89,15 @@ def cross_site(request: Request) -> bool:
     return (urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower())
 
 
+def on_this_computer(request: Request) -> bool:
+    """Whether whoever asks sits at the computer FansCut runs on. A proxy that hands on what
+    others ask is on this computer too, but it says so in a header."""
+    handed_on = any(h in request.headers for h in
+                    ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "via"))
+    return (not handed_on and _is_loopback(_hostname(request.headers.get("host", "")))
+            and request.client is not None and _is_loopback(request.client.host))
+
+
 def presented_key(request: Request) -> str:
     """The key a request carries: X-Api-Key, ?apikey=, Basic auth password, or the cookie."""
     key = request.headers.get("x-api-key") or request.query_params.get("apikey") or ""

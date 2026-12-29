@@ -15,6 +15,7 @@ network:
   timeout: 10            # seconds to wait for Sonarr/Radarr/Plex
   proxy: ""              # outbound proxy for internet calls, e.g. http://proxy:3128
   proxy_bypass_local: true  # LAN servers skip the proxy
+  check_updates: true    # ask GitHub once a day if there is a newer FansCut
 
 art:
   cache_remote: false    # fetch TMDB/TVDB art through FansCut (browsers never contact them)

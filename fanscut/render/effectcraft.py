@@ -6,8 +6,7 @@ EffectCraft is:
 
   a. cut out with handles into something EffectCraft reads: HEVC Main10 MP4
      (stream copy when the source is HEVC, else a 10-bit re-encode) plus WAV.
-     It can't read HEVC-in-MKV, E-AC3 or TrueHD; its Matroska support is
-     VP9/AV1/Opus only.
+     A small MP4 of the scene opens at once, where a film is read to its end first.
   b. turned into an EffectCraft project by engine commands (no .ecproj
      template, no raw values from a recipe: only FansCut's validated numbers),
      with Lumetri Color for the grade, in a Rec.2100 PQ / HLG output space when
@@ -23,7 +22,9 @@ list at render time.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from ..models import Segment
 from . import ffmpeg
 
 HANDLE = 1.0  # seconds kept either side, so EffectCraft has context at the edges
+SEEK_BACK = 3 / 23  # seconds ffmpeg steps back before it looks for a keyframe (ffmpeg_demux.c)
 
 
 class EffectCraftError(FFmpegError):
@@ -78,49 +80,66 @@ def project_commands(piece: Path, info: dict[str, Any], grade: dict[str, float]
     return steps
 
 
-def cut_piece(ff: FFmpegCfg, seg: Segment, info: dict[str, Any], workdir: Path,
-              name: str) -> tuple[Path, float]:
-    """HEVC MP4 of [start - HANDLE, end + HANDLE]; returns (file, offset of seg.start in it)."""
+def cut_piece(ff: FFmpegCfg, seg: Segment, info: dict[str, Any], workdir: Path, name: str,
+              copies: tuple[str, ...] = ("hevc",),
+              cancel: threading.Event | None = None) -> tuple[Path, float]:
+    """MP4 of [start - HANDLE, end + HANDLE]; returns (file, offset of seg.start in it).
+    Pictures in one of the `copies` codecs are copied, which is quick and loses nothing;
+    others become HEVC."""
     a = max(seg.start - HANDLE, 0.0)
     b = seg.end + HANDLE
     out = workdir / f"{name}.mp4"
-    v = info.get("video") or {}
-    if v.get("codec") == "hevc":
-        # stream copy keeps every bit (and the HDR SEI); the cut lands on a keyframe
-        # at or before `a`, so measure where seg.start ends up
-        args = ["-ss", f"{a:.3f}", "-i", seg.file, "-t", f"{b - a + 2:.3f}", "-map", "0:v:0",
-                "-c:v", "copy", "-tag:v", "hvc1"]
+    codec = (info.get("video") or {}).get("codec")
+    key = _keyframe_before(ff, seg.file, a) if codec in copies else None
+    if key is None:
+        at = a
+        # without B-frames the first picture is at 0, in every program that reads the file
+        args = ["-c:v", "libx265", "-preset", "fast", "-crf", "12", "-pix_fmt", "yuv420p10le",
+                "-x265-params", "bframes=0:log-level=error", "-tag:v", "hvc1"]
     else:
-        args = ["-ss", f"{a:.3f}", "-i", seg.file, "-t", f"{b - a:.3f}", "-map", "0:v:0",
-                "-c:v", "libx265", "-preset", "fast", "-crf", "12", "-pix_fmt", "yuv420p10le",
-                "-tag:v", "hvc1"]
-    ffmpeg.run_capture([ff.binary, "-v", "error", "-y", *args, "-an", "-movflags", "+faststart",
-                        str(out)], timeout=1800)
-    first = _first_pts(ff, out)
-    # with -ss before -i the copy starts at the keyframe; its timestamps restart at 0,
-    # so the segment begins `seg.start - keyframe` seconds in
-    offset = seg.start - a + max(-first, 0.0) if v.get("codec") != "hevc" else \
-        seg.start - _keyframe_before(ff, seg.file, a)
-    return out, round(offset, 3)
+        at = key + SEEK_BACK + 0.01
+        args = ["-c:v", "copy", "-avoid_negative_ts", "make_zero",
+                *(["-tag:v", "hvc1"] if codec == "hevc" else [])]
+    length = max(b - at, 0.5)
+    ffmpeg.run_with_progress(
+        [ff.binary, "-v", "error", "-y", "-progress", "pipe:1", "-ss", f"{at:.4f}", "-i", seg.file,
+         "-t", f"{length:.3f}", "-map", "0:v:0", *args, "-an", "-movflags", "+faststart",
+         str(out)], length, lambda _p: None, cancel)
+    zero = a if key is None else key - _first_pts(ff, out)  # the film's time where the piece is 0
+    return out, round(seg.start - zero, 4)
+
+
+def _packets(ff: FFmpegCfg, path: str, interval: str) -> tuple[list[tuple[float, bool]], float]:
+    """(time, is a keyframe) of the pictures there, and the time the file starts at."""
+    raw = ffmpeg.run_capture([ff.probe_binary, "-v", "error", "-select_streams", "v:0",
+                              "-read_intervals", interval, "-show_entries",
+                              "packet=pts_time,flags:format=start_time", "-of", "json", path],
+                             timeout=300)
+    doc = json.loads(raw or b"{}")
+    start = float((doc.get("format") or {}).get("start_time") or 0)
+    return [(float(p["pts_time"]), "K" in p.get("flags", ""))
+            for p in doc.get("packets", []) if "pts_time" in p], start
 
 
 def _first_pts(ff: FFmpegCfg, path: Path) -> float:
-    raw = ffmpeg.run_capture([ff.probe_binary, "-v", "error", "-select_streams", "v:0",
-                              "-read_intervals", "%+#1", "-show_entries", "frame=pts_time",
-                              "-of", "json", str(path)], timeout=120)
-    frames = json.loads(raw or b"{}").get("frames") or [{}]
-    return float(frames[0].get("pts_time") or 0.0)
+    packets, _start = _packets(ff, str(path), "%+#1")
+    return packets[0][0] if packets else 0.0
 
 
-def _keyframe_before(ff: FFmpegCfg, path: str, t: float) -> float:
-    """The keyframe a stream-copy seek to `t` starts from."""
-    raw = ffmpeg.run_capture([ff.probe_binary, "-v", "error", "-select_streams", "v:0",
-                              "-skip_frame", "nokey", "-read_intervals",
-                              f"{max(t - 12, 0):.3f}%{t + 0.001:.3f}", "-show_entries",
-                              "frame=pts_time", "-of", "json", path], timeout=300)
-    keys = [float(f["pts_time"]) for f in json.loads(raw or b"{}").get("frames", [])
-            if f.get("pts_time") is not None and float(f["pts_time"]) <= t + 1e-3]
-    return max(keys) if keys else 0.0
+def _keyframe_before(ff: FFmpegCfg, path: str, t: float) -> float | None:
+    """The keyframe to copy from for a piece that has `t` in it, on the clock `-ss` goes by.
+    ffmpeg looks for one a little before the time it is asked for, so one that has another
+    right behind it can't be aimed at. None when there is none near."""
+    head, start = _packets(ff, path, "%+#1")
+    t = max(t, head[0][0] - start if head else 0)  # sound can start a little before the picture
+    for back in (12, 60):
+        packets, _s = _packets(ff, path, f"{max(t + start - back, 0):.3f}%{t + start + 0.2:.3f}")
+        keys = sorted({p for p, is_key in packets if is_key})
+        good = [k for k, after in zip(keys, [*keys[1:], math.inf], strict=True)
+                if k <= t + start + 1e-3 and after - k > SEEK_BACK + 0.02]
+        if good:
+            return good[-1] - start
+    return None
 
 
 def render_segment(cli: str, ff: FFmpegCfg, seg: Segment, info: dict[str, Any],

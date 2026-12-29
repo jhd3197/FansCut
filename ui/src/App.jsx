@@ -22,6 +22,7 @@ import { SeasonPage } from './pages/Season.jsx';
 import { EpisodePage } from './pages/Episode.jsx';
 import { CutDetail, CutPosterRedirect } from './pages/CutDetail.jsx';
 import { CutScenes } from './pages/CutScenes.jsx';
+import { EffectCraftPage } from './pages/EffectCraft.jsx';
 import { LibraryTag, LibraryTags } from './pages/LibraryTags.jsx';
 import { AskAI } from './pages/AskAI.jsx';
 import { NewCutPage } from './pages/NewCut.jsx';
@@ -188,6 +189,7 @@ export function App() {
           <Route path="/cuts/:id" element={<CutPage />} />
           <Route path="/cuts/:id/change" element={<CutDetail />} />
           <Route path="/cuts/:id/build" element={<Build />} />
+          <Route path="/cuts/:id/effectcraft" element={<EffectCraftPage />} />
           <Route path="/cuts/:id/poster" element={<CutPosterRedirect />} />
           <Route path="/cuts/:id/scenes" element={<CutScenes />} />
           <Route path="/cuts/:id/edit" element={<OldEdit />} />

@@ -32,12 +32,13 @@ const channels = (n) => (n === 1 ? '1.0' : n === 2 ? '2.0' : n === 6 ? '5.1' : n
 const isEnglish = (code) => ['eng', 'en'].includes((code || '').toLowerCase());
 const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-// "Japanese and French. No English track." for the show page.
+// "Japanese and French. No English track." for the show page. A track without a language
+// could be English, so then nothing is said about it.
 export function audioSummary(probe) {
   const tracks = probe?.audio_tracks || [];
   if (!tracks.length) return null;
   const langs = [...new Set(tracks.map((t) => langName(t.language)))];
-  const english = tracks.some((t) => isEnglish(t.language));
+  const english = tracks.some((t) => isEnglish(t.language) || langName(t.language) === LANGS.und);
   return { text: `${and(langs)}.${english ? '' : ' No English track.'}`, english };
 }
 export function subtitleSummary(probe) {

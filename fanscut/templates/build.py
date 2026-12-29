@@ -78,7 +78,7 @@ def movie_doc(
     )
     category = str(
         template.get("category")
-        or ("Merges" if template.get("kind") == "merge" else "Watch in story order")
+        or ("Joined films" if template.get("kind") == "merge" else "Watch in story order")
     )
     return {
         "schema": 2,
