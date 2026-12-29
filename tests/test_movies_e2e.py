@@ -296,3 +296,35 @@ def test_a_build_on_the_processor_says_nothing_about_the_card(movie_client):
                     " '2026-01-01')", (json.dumps(result),))
     assert core._measured_speed("encode", "sd") == 10  # noqa: SLF001
     assert core._measured_speed("encode", "sd", gpu=True) is None  # noqa: SLF001
+
+
+def test_two_pages_can_ask_for_the_same_still_at_once(movie_client, movie_library, monkeypatch):
+    """Each makes its own file. They used to share one, and the second had nothing to keep."""
+    import threading
+
+    from fanscut.render import ffmpeg as ff
+
+    core = movie_client.core
+    film = str(movie_library["extended"])
+    both = threading.Barrier(2, timeout=10)
+
+    def fake(cmd, timeout=300):
+        Path(cmd[-1]).write_bytes(b"\xff\xd8jpeg")
+        both.wait()
+        return b""
+
+    monkeypatch.setattr(ff, "run_capture", fake)
+    monkeypatch.setattr(core, "prober", lambda p: {"duration": 30.0, "video": {}})
+    got, failed = [], []
+
+    def ask():
+        try:
+            got.append(core._frame(film, 5.0))
+        except Exception as e:  # noqa: BLE001 - any error is the bug
+            failed.append(e)
+
+    pages = [threading.Thread(target=ask) for _ in range(2)]
+    [p.start() for p in pages]
+    [p.join() for p in pages]
+    assert not failed and got[0] == got[1] and got[0].is_file()
+    assert not list(got[0].parent.glob("*.tmp.jpg"))

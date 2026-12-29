@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**Clearer pages.** Changes across the app, from a look at every page:
+
+- A cut's page and its build page say so when the movie is made already, also when the job that
+  made it is gone. Both then offer to build it again.
+- **Health** starts with the files that are broken. Films that differ, languages, editions and
+  better file names are folded away below, and the search looks through all of it. An old "can't
+  be reached" goes away once that source answers.
+- **New cut** has a search over your films.
+- A show's seasons have a picture from their first episode. A season only shows **Canon only** and
+  the other presets for a show with canon and filler. Audio without a language no longer says
+  there is no English track.
+- Joining films has one name everywhere. An idea for joined films offers **Join into one movie**
+  first, and **Build one big file** says that it builds.
+- The build page names your films in place of their codes, and fits on a phone.
+- The advanced editor has the app's colours, and is one column on a phone.
+- Two pages that ask for the same still at once both get it.
+
 **FansCut says when there is a newer version.** The menu shows it, and **Settings**, then **About**
 has the way to get it. FansCut asks GitHub once a day, sends nothing about you, and never updates by
 itself. To turn it off: **Settings**, **All**, **Caches & network**, **New versions**.

@@ -14,8 +14,8 @@
 .snd-play video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
 .snd-wait { position:absolute; inset:0 0 44px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:16px; text-align:center; color:var(--nc); }
 .snd-wait small { color:var(--nm); }
-.snd-note { position:absolute; top:8px; left:8px; right:8px; padding:6px 10px; border-radius:5px; background:#1F1F1F; color:var(--accent); font-size:12px; }
-.snd-bar { position:absolute; left:0; right:0; bottom:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px; background:#1F1F1F; }
+.snd-note { position:absolute; top:8px; left:8px; right:8px; padding:6px 10px; border-radius:5px; background:var(--panel); color:var(--accent); font-size:12px; }
+.snd-bar { position:absolute; left:0; right:0; bottom:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px; background:var(--panel); }
 .nle .snd-mark { all:unset; box-sizing:border-box; cursor:pointer; position:absolute; top:7px; bottom:7px; border-radius:3px; padding:0 5px; font-size:11px; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#141414; background:#9CC8A6; }
 .nle .snd-mark:focus-visible { outline:2px solid var(--nlink); outline-offset:1px; }
 /* while the panel is open, what is over it scrolls: both stay on the screen */

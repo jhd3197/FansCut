@@ -19,10 +19,10 @@ import './Discover.css';
 export const KIND_LABEL = {
   recipe: 'Community cut',
   community: 'Community cut',
-  collection_merge: 'Merge',
+  collection_merge: 'Joined films',
   watch_order: 'Watch order',
   canon_cut: 'Canon cut',
-  merge: 'Merge',
+  merge: 'Joined films',
   supercut: 'Supercut',
   order: 'Watch order',
   canon: 'Canon cut',
@@ -36,7 +36,7 @@ function films(s) {
 
 // The small caps label in the poster's corner.
 export function suggestionTag(s) {
-  if (s.kind === 'collection_merge') return films(s) === 3 ? 'TRILOGY MERGE' : `MERGE · ${films(s)} FILMS`;
+  if (s.kind === 'collection_merge') return `${films(s)} FILMS JOINED`;
   if (s.kind === 'watch_order') return 'PLAYLIST · NO RENDER';
   if (s.kind === 'canon_cut') return 'CANON CUT';
   if (s.kind === 'recipe' || s.kind === 'community') {
@@ -95,7 +95,7 @@ export function suggestionStatus(s) {
 
 // On real artwork: a short badge, and how several films' posters are combined.
 export const SUGGESTION_ART = {
-  collection_merge: ['split', 'merge', (s) => `MERGE · ${films(s)}`],
+  collection_merge: ['split', 'merge', (s) => `${films(s)} FILMS JOINED`],
   watch_order: ['stack', 'order', () => 'WATCH ORDER'],
   canon_cut: ['single', 'canon', () => 'CANON CUT'],
   recipe: ['split', 'cut', () => 'COMMUNITY CUT'],
@@ -143,7 +143,8 @@ export function SuggestionTile({ s }) {
 export function TimelineTile({ c }) {
   const meta = [c.parts && `${c.parts} part${c.parts === 1 ? '' : 's'}`, c.minutes != null && hm(c.minutes),
     c.variants ? `${c.variants} variant${c.variants === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
-  const tag = (c.tmdb_ids?.length || 0) > 1 ? 'MERGE' : 'CUT';
+  const from = c.tmdb_ids?.length || 0;
+  const tag = from > 1 ? `CUT · ${from} FILMS` : 'CUT';
   if (c.kind === 'virtual') {
     return (
       <CutTile to={cutTo(c)} title={c.title} tag="VIRTUAL" cover={coverUrl(c)}
@@ -198,8 +199,8 @@ export function communitySources(s) {
 // -- the page --------------------------------------------------------------------------------
 
 // The kind tabs: one per kind present, in this order.
-const KIND_TABS = [['collection_merge', 'Merged movies'], ['watch_order', 'Story order'], ['recipe', 'Cuts'], ['canon_cut', 'Canon cuts']];
-const CARD_KIND = { collection_merge: 'Merged movie', watch_order: 'Story order', recipe: 'Cut', canon_cut: 'Canon cut' };
+const KIND_TABS = [['collection_merge', 'Joined films'], ['watch_order', 'Story order'], ['recipe', 'Cuts'], ['canon_cut', 'Canon cuts']];
+const CARD_KIND = { collection_merge: 'Joined films', watch_order: 'Story order', recipe: 'Cut', canon_cut: 'Canon cut' };
 
 // Short status under a card: "Ready" or "Missing 2 films".
 export function cardStatus(s) {

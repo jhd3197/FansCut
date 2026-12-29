@@ -67,7 +67,7 @@ def test_took_case_recipe_is_ready(client, took_library):
 def test_collection_templates_appear(client, took_library):
     sugg = client.get("/api/suggestions").json()["suggestions"]
     merge = next(s for s in sugg if s["kind"] == "collection_merge")
-    assert merge["status"] == "ready" and "merged" in merge["title"]
+    assert merge["status"] == "ready" and merge["title"].endswith(", as one movie")
     assert "2012" in str(merge["detail"]["years"])
     # the story runs in the order they came out: a playlist would be the same thing again
     assert not [s for s in sugg if s["kind"] == "watch_order"]

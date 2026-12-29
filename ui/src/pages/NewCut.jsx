@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCrumbRoot, usePageTitle } from '../lib/hooks.js';
 import { Top } from '../components/Top.jsx';
+import { Search } from '../components/kit.jsx';
 import { ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import './NewCut.css';
@@ -21,7 +22,7 @@ export function newCutTo({ movies = [], series = '', template = '' } = {}) {
 }
 
 export const KIND_BADGE = {
-  merge: 'Merge',
+  merge: 'Joined films',
   order: 'Watch order',
   chronological: 'Chronological',
   canon: 'Canon cut',
@@ -87,6 +88,7 @@ export function NewCutPage() {
   const [tid, setTid] = useState(template || (seriesKey ? 'chronological' : 'trilogy-merge'));
   const [title, setTitle] = useState('');
   const [picked, setPicked] = useState(preMovies);
+  const [q, setQ] = useState('');
   const [series, setSeries] = useState(seriesKey);
   const [push, setPush] = useState(false);
   const [repoName, setRepoName] = useState('');
@@ -137,6 +139,8 @@ export function NewCutPage() {
   if (!tq.data) return <div className="page">{head}<Loading /></div>;
   const toggle = (k) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const onDisk = (mq.data?.movies || []).filter((m) => m.on_disk);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = onDisk.filter((m) => words.every((w) => `${m.title} ${m.year || ''}`.toLowerCase().includes(w)));
 
   return (
     <div className="page page-narrow nc-page">
@@ -167,12 +171,15 @@ export function NewCutPage() {
               {picked.map((k) => <li key={k}>{onDisk.find((m) => m.key === k)?.title || k}</li>)}
             </ol>
           )}
-          <div style={{ maxHeight: 420, overflowY: 'auto', border: '1px solid var(--line)', borderRadius: 6, padding: 8 }}>
-            {onDisk.map((m) => (
-              <label key={m.key} className="check tiny" style={{ padding: '3px 0' }}>
+          <Search value={q} onChange={setQ} label="Search your films" placeholder="Search your films" />
+          <div className="nc-films">
+            {!mq.data && !mq.error && <Loading />}
+            {mq.error && !mq.data && <ErrorBox error={mq.error} onRetry={mq.reload} />}
+            {mq.data && found.length === 0 && <p className="muted tiny" style={{ margin: 0 }}>{onDisk.length ? 'No film with that name' : 'No films on disk yet'}</p>}
+            {found.map((m) => (
+              <label key={m.key} className="check tiny">
                 <input type="checkbox" checked={picked.includes(m.key)} onChange={() => toggle(m.key)} />
-                {m.title} {m.year && <span className="muted">{m.year}</span>}
-                {m.edition && <span className="muted">· {m.edition}</span>}
+                <span>{m.title} <span className="muted">{[m.year, m.edition].filter(Boolean).join(' · ')}</span></span>
               </label>
             ))}
           </div>
