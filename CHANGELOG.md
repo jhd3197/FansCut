@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.14
 
 **A movie you have already isn't made again.** **Make this movie** now looks for a finished one
 first: in the output folder, and next to what FansCut put in Plex. It finds it when the cut was
