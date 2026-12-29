@@ -7,6 +7,14 @@ video editor**. It saves a file that EffectCraft, DaVinci Resolve and Final Cut 
 scene in its place, taken from your own films. Colour, titles, fades and transitions don't come along,
 and FansCut says which ones your cut has.
 
+**Open in EffectCraft.** If EffectCraft is on the computer FansCut runs on, **More** can open a cut, or
+only some of its scenes, right in there, for titles and effects. FansCut cuts the scenes out of your
+films first, so it opens at once, and every scene is a layer of its own. FansCut itself doesn't need it,
+and without EffectCraft the button isn't there.
+
+**Colour done by EffectCraft can't start on the wrong picture any more.** For some films the scene
+could begin a little early.
+
 ## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet

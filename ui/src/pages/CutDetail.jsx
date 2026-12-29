@@ -537,6 +537,7 @@ export function CutDetail() {
   const [posterOpen, setPosterOpen] = useUrlState('poster');
   const player = useRef(null);
   const crumb = useCrumbRoot();
+  const inEffectCraft = useApi('/effectcraft', { quiet: true });
   const doc = tl.data?.doc;
   const segs = useMemo(() => flatSegments(doc).segs, [doc]);
   const filmOf = useMemo(() => filmsBySource(doc, films.data?.films), [doc, films.data]);
@@ -574,6 +575,7 @@ export function CutDetail() {
           ['Find scenes', { to: `/cuts/${enc(id)}/find` }],
           segs.length > 0 && ['Ask your AI to change it', { to: askTo({ cut: id }) }],
           ['New poster', () => setPosterOpen('1')],
+          segs.length > 0 && inEffectCraft.data?.ready && ['Open in EffectCraft', { to: `/cuts/${enc(id)}/effectcraft` }],
           segs.length > 0 && ['Save for a video editor', () => saveForEditor(id)],
         ]} />
       </Top>

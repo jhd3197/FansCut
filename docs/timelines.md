@@ -65,6 +65,24 @@ chronology notes, and "Export + anchors" to share the result.
 everyone in the [fanscut-community](https://github.com/jhd3197/fanscut-community)
 index, whose CI checks each entry.
 
+### In EffectCraft
+
+[EffectCraft](https://github.com/storytold/effectcraft) is a separate app for titles and effects. You don't
+need it: FansCut plays and builds cuts without it. If it is on the computer FansCut runs on, **More** has
+**Open in EffectCraft** on the page where you change a cut. Pick the first and the last scene. FansCut
+cuts them out of your films, makes a project with every scene as a layer of its own, and opens it.
+
+- It is meant for a teaser or a few scenes. A scene from a 4K film takes about 60 MB, and a minute of
+  them about a minute to cut out.
+- Pictures are copied as they are, HDR too. Sound comes along in stereo, TrueHD as well.
+- Speed, volume and sounds laid over a scene are kept. Colour, crops, titles, fades, held pictures and
+  transitions stay behind, and the page says which of them your scenes had.
+- Your cut and your films don't change, and what you do in EffectCraft doesn't come back to FansCut.
+- Projects are in `effectcraft`, in FansCut's data folder. A new one never replaces an old one. **Delete** on
+  the same page removes one with your work in it. Deleting the cut leaves them there.
+- FansCut must be open on that computer itself, at `localhost`. The Docker version doesn't have this.
+- On macOS and Linux, EffectCraft's command-line tool, `effectcraft-cli`, has to be installed too.
+
 ### In a video editor
 
 To go on in a real video editor, choose **More**, then **Save for a video editor** on the page where
@@ -79,8 +97,8 @@ laid over them. A cut in several parts gets a chapter for each part.
 - It has the folders of your films in it, so share the cut itself, not this file.
 - An editor must be able to read your films. Many can't open every MKV. EffectCraft 0.27
   plays them, but a film with TrueHD sound is silent there.
-- EffectCraft reads every film to the end before it opens the cut. With big films on a server that takes
-  many minutes.
+- EffectCraft reads every film to the end before it opens this file. With big films on a server that takes
+  many minutes, so use **Open in EffectCraft** for those.
 - What you change there doesn't come back to FansCut.
 
 ## Notes
