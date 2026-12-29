@@ -61,23 +61,47 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}_is1'
           $folder = "$env:LOCALAPPDATA\Programs\FansCut"
-          winget install --manifest manifest --silent --disable-interactivity --accept-source-agreements
+          function Invoke-WinGetTest($operation, $manifest) {
+            Write-Host "Testing $operation with $manifest"
+            $options = @($operation, '--manifest', $manifest, '--silent', '--disable-interactivity', '--accept-source-agreements')
+            $log = "$env:RUNNER_TEMP\$operation-$manifest.log"
+            if ($operation -ne 'uninstall') { $options += @('--log', $log) }
+            $process = Start-Process winget.exe -ArgumentList $options -PassThru -WindowStyle Hidden
+            if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) {
+              if (Test-Path $log) { Get-Content $log -Tail 25 }
+              Get-Process -Name '*FansCut*','*.tmp','unins*' -ErrorAction SilentlyContinue |
+                Format-List ProcessName, MainWindowTitle, CPU
+              Get-CimInstance Win32_Process | Where-Object Name -Like '*FansCut*' |
+                Select-Object Name, CommandLine | Format-List
+              # An early Inno Setup error can open a dialog before logging starts.
+              Add-Type -AssemblyName UIAutomationClient
+              Get-Process -Name '*FansCut*','*.tmp','unins*' -ErrorAction SilentlyContinue |
+                Where-Object MainWindowHandle | ForEach-Object {
+                  $window = [Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle)
+                  $window.FindAll([Windows.Automation.TreeScope]::Descendants,
+                    [Windows.Automation.Condition]::TrueCondition) |
+                    ForEach-Object { $_.Current.Name } | Select-Object -First 20
+                }
+              throw "WinGet $operation failed or timed out ($($process.ExitCode))"
+            }
+          }
+          Invoke-WinGetTest install manifest
           $app = Get-ItemProperty -LiteralPath $key
           if ($app.DisplayVersion -ne $env:VERSION -or $app.Publisher -ne 'FansCut' -or
               !(Test-Path "$folder\FansCut.bat")) {
             throw 'Unexpected per-user installation or uninstall metadata'
           }
-          winget uninstall --manifest manifest --silent --disable-interactivity --accept-source-agreements
+          Invoke-WinGetTest uninstall manifest
           if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
-          winget install --manifest previous --silent --disable-interactivity --accept-source-agreements
+          Invoke-WinGetTest install previous
           New-Item -ItemType Directory -Force "$folder\config" | Out-Null
           Set-Content "$folder\config\upgrade-test.txt" 'keep'
-          winget upgrade --manifest manifest --silent --disable-interactivity --accept-source-agreements
+          Invoke-WinGetTest upgrade manifest
           if ((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne $env:VERSION -or
               (Get-Content "$folder\config\upgrade-test.txt") -ne 'keep') {
             throw 'Upgrade failed or removed user data'
           }
-          winget uninstall --manifest manifest --silent --disable-interactivity --accept-source-agreements
+          Invoke-WinGetTest uninstall manifest
           if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
 
   submit:
