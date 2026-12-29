@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, seriesPath } from '../lib/api.js';
-import { useAct, useLoad, usePoll } from '../lib/hooks.js';
+import { useAct, useDebounced, useLoad, usePoll } from '../lib/hooks.js';
 import { labelTitle } from '../lib/labels.js';
 import { fmtDuration, fmtTime } from '../lib/time.js';
 import { Seg, enc } from '../components/kit.jsx';
@@ -55,6 +55,15 @@ function BuildDialog({ base, season, settings, job, setJob, onClose }) {
   const { act, msg, busy, clear } = useAct();
   const body = useMemo(() => ({ seasons: scope === 'all' ? null : [season], options: opts }), [scope, season, opts]);
   const cutQ = useLoad(() => api(`${base}/cut`, { method: 'POST', read: true, body }), [base, body]);
+  // Whether it fits on the disk. That reads every episode, so it waits until the typing stops,
+  // and an answer only counts for the choices it was asked with.
+  const want = useMemo(() => ({ ...body, dry_run: true, mode, refresh }), [body, mode, refresh]);
+  const asked = useDebounced(want, 400);
+  const fits = useLoad(async () => {
+    const plan = await api(`${base}/render`, { method: 'POST', read: true, body: asked });
+    return { asked, noRoom: plan.no_room };
+  }, [base, asked]);
+  const noRoom = fits.data?.asked === want ? fits.data.noRoom : '';
   const val = (k) => opts[k] ?? settings[k];
   const setOpt = (k, v) => { setDry(null); setOpts((o) => ({ ...o, [k]: v })); };
   const num = (k, label) => (
@@ -146,10 +155,11 @@ function BuildDialog({ base, season, settings, job, setJob, onClose }) {
       )}
 
       {job && <JobCard job={job} onCancel={cancel} />}
+      {noRoom && <div className="notice notice-err" role="alert"><span>There is not enough free space. {noRoom}</span></div>}
 
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button type="button" className="btn" onClick={dryRun} disabled={busy || !cut?.segments.length}>Dry run</button>
-        <button type="button" className="btn btn-primary" onClick={render} disabled={busy || !cut?.segments.length || running}>Render</button>
+        <button type="button" className="btn btn-primary" onClick={render} disabled={busy || !cut?.segments.length || running || Boolean(noRoom)}>Render</button>
       </div>
     </Dialog>
   );

@@ -486,7 +486,7 @@ class Core:
 
     # -- rendering ------------------------------------------------------------
     def render_plan(self, key: str, seasons: list[int] | None, options: dict[str, Any] | None,
-                    mode: plan.Mode, workdir: Path) -> plan.RenderPlan:
+                    mode: plan.Mode, workdir: Path) -> tuple[plan.RenderPlan, CutPlan]:
         cut, episodes = self.build_cut(key, seasons, options)
         series = self.library.get_series(key)
         suffix = f" - S{'+'.join(f'{s:02d}' for s in seasons)}" if seasons else ""
@@ -509,14 +509,23 @@ class Core:
         rp.output, rp.output_tmp = str(out), str(tmp)
         rp.cache_key = self.renders.key_for(h, rp.output)
         rp.command[-1] = str(tmp)
-        return rp
+        return rp, cut
 
     def dry_run(self, key: str, seasons: list[int] | None, options: dict[str, Any] | None,
-                mode: plan.Mode) -> dict[str, Any]:
-        rp = self.render_plan(key, seasons, options, mode, Path("<workdir>"))
-        cut, _ = self.build_cut(key, seasons, options)
-        return {"cut": cut.to_dict(), "render": rp.to_dict(),
-                "cached": self.renders.hit(rp.cache_key) is not None}
+                mode: plan.Mode, refresh: bool = False) -> dict[str, Any]:
+        """What a build would do. `no_room` says why it doesn't fit on the disk, or nothing."""
+        rp, cut = self.render_plan(key, seasons, options, mode, Path("<workdir>"))
+        cached = self.renders.hit(rp.cache_key) is not None
+        return {"cut": cut.to_dict(), "render": rp.to_dict(), "cached": cached,
+                "no_room": "" if cached and not refresh else self._show_no_room(rp, cut)}
+
+    def _show_no_room(self, rp: plan.RenderPlan, cut: CutPlan, its_turn: bool = False) -> str:
+        """Why this build of a show doesn't fit on the disk, or nothing."""
+        part = {"output": rp.output, "mode": rp.mode, "runtime": cut.final_runtime,
+                "copied": 0.0, "in_pieces": bool(rp.pieces), "pieces_dir": rp.pieces_dir,
+                "reused": False,
+                "segments": [{"file": s.file, "duration": s.duration} for s in cut.segments]}
+        return self._no_room(self._sized({"parts": [part]}, False), its_turn)
 
     def submit_render(self, key: str, seasons: list[int] | None, options: dict[str, Any] | None,
                       mode: str, keep: bool | None = None, refresh: bool = False,
@@ -537,8 +546,9 @@ class Core:
         if keep is None:
             keep = self.cfg.render.keep
         with tempfile.TemporaryDirectory(prefix="render-", dir=self.cfg.data_dir) as tmp:
-            rp = self.render_plan(payload["series_key"], payload.get("seasons"),
-                                  payload.get("options"), payload.get("mode", "auto"), Path(tmp))
+            rp, cut = self.render_plan(payload["series_key"], payload.get("seasons"),
+                                       payload.get("options"), payload.get("mode", "auto"),
+                                       Path(tmp))
             if not payload.get("refresh"):
                 hit = self.renders.hit(rp.cache_key, keep=keep)
                 if hit:
@@ -546,6 +556,8 @@ class Core:
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
                             "cache_key": rp.cache_key, "keep": hit["keep"],
                             "message": f"cached: {hit['path']}", **extras}
+            if why := self._show_no_room(rp, cut, its_turn=True):
+                raise AppError(room.FULL + why)
             ctx.progress(0, f"rendering ({rp.mode}): {rp.reason}")
             Path(rp.output).parent.mkdir(parents=True, exist_ok=True)
             out = run.execute(rp, Path(tmp), ctx.progress, ctx.cancel)
