@@ -16,6 +16,10 @@ version if that one fits.
 Without the films, **Community** showed whole cuts last, below every teaser. They come first now,
 with their poster and which films they need.
 
+The Windows and Linux downloads have a fixed FFmpeg inside, 8.1, instead of the newest one of the
+day. That is what broke builds in 0.1.7 to 0.1.11. The ones for macOS and Alpine keep FFmpeg 6.
+Every download now builds two small cuts before a release goes out.
+
 ## 0.1.13
 
 **FansCut looks different, and there is less of it.** The menu has five places: My cuts,
