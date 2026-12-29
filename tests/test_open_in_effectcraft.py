@@ -114,7 +114,8 @@ def test_the_picked_scenes_become_a_project_that_opens(client):
         ("A pool", 1), ("Fast", 1), ("The end", 1)]
     assert all(s["bytes"] > 0 for s in view["scenes"]) and not view["made"]
 
-    assert client.post(client.at, json={"first": 2, "last": 3}).status_code == 202
+    asked = client.post(client.at, json={"first": 2, "last": 3})
+    assert asked.status_code == 202
     client.core.worker.run_pending()
     view = client.get(client.at).json()
     assert view["job"]["status"] == "done", view["job"]
@@ -137,10 +138,12 @@ def test_the_picked_scenes_become_a_project_that_opens(client):
     client.post(client.at, json={"first": 1, "last": 1})
     client.core.worker.run_pending()
     assert [m["id"] for m in client.get(client.at).json()["made"]] == [2, 1]
-    assert client.post(f"{client.at}/1/open").status_code == 200
-    assert client.asked[-1] == opened
-    assert client.delete(f"{client.at}/1").status_code == 200 and not folder.exists()
-    assert client.post(f"{client.at}/1/open").status_code == 404
+    again = client.post(f"{client.at}/1/open")
+    assert again.status_code == 200 and client.asked[-1] == opened
+    deleted = client.delete(f"{client.at}/1")
+    assert deleted.status_code == 200 and not folder.exists()
+    gone = client.post(f"{client.at}/1/open")
+    assert gone.status_code == 404
 
 
 @needs_ffmpeg
@@ -159,7 +162,8 @@ def test_nothing_is_left_of_one_that_failed(client, monkeypatch):
 
 @needs_ffmpeg
 def test_it_needs_the_room_and_a_scene(client, monkeypatch):
-    assert "at least one" in client.post(client.at, json={"first": 9, "last": 9}).text
+    none = client.post(client.at, json={"first": 9, "last": 9})
+    assert "at least one" in none.text
     monkeypatch.setattr(effectcraft.room, "free_in", lambda _p: 10)
     r = client.post(client.at, json={"last": 3})
     assert r.status_code == 400 and "Pick fewer scenes" in r.text
@@ -174,5 +178,6 @@ def test_only_this_computer_can_start_it(client):
               client.post(f"{client.at}/1/open", headers=away)):
         assert r.status_code == 400 and "localhost" in r.text
     assert client.away.get("/api/effectcraft").json() == {"ready": False}
-    assert client.away.post(client.at, json={"last": 1}).status_code == 400
+    refused = client.away.post(client.at, json={"last": 1})
+    assert refused.status_code == 400
     assert not client.asked

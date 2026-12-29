@@ -18,23 +18,20 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from marcarr.common.errors import AppError, NotFoundError
+from marcarr.common.jobs import JobContext, JobStore, Worker
 
 from ..config import Config
 from ..models import Segment
 from ..render import effectcraft as engine
 from ..render import effects, ffmpeg, plan
 from . import fcpxml, room
-
-if TYPE_CHECKING:
-    from marcarr.common.jobs import JobContext
-
-    from ..core import Core
 
 KIND = "effectcraft"
 COPIES = ("hevc", "h264", "av1")  # what it plays from an MP4 as it is
@@ -68,13 +65,32 @@ def found(cfg: Config) -> tuple[Path, Path] | None:
     return (app, cli) if app and cli else None
 
 
+class Host(Protocol):
+    """What this needs of FansCut's core."""
+
+    jobs: JobStore
+    worker: Worker
+
+    @property
+    def cfg(self) -> Config: ...
+
+    @property
+    def prober(self) -> Callable[[str], dict[str, Any]]: ...
+
+    def get_timeline(self, tid: str, with_doc: bool = True) -> dict[str, Any]: ...
+
+    def timeline_scenes(self, tid: str) -> tuple[str, list[fcpxml.Part]]: ...
+
+    def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]: ...
+
+
 class Projects:
-    def __init__(self, core: Core):
+    def __init__(self, core: Host):
         self.core = core
 
     # -- what there is ----------------------------------------------------------
     def _folder(self, tid: str) -> Path:
-        self.core._timeline_ctx(tid)  # 404 for one that isn't there, so `tid` is one of ours
+        self.core.get_timeline(tid, with_doc=False)  # 404 unless it is one of ours
         return self.core.cfg.data_dir / "effectcraft" / tid
 
     def _project(self, tid: str, n: int) -> tuple[Path, dict[str, Any]]:
