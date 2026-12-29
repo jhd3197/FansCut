@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+A cut you added is known by its GitHub address with or without capital letters. Before, the same
+address written the other way offered to add it a second time.
+
 A trailer, song or short that goes under a cut in Plex isn't in the library a second time any more,
 as a movie of its own. Ones that are there twice are put right after the update.
 

@@ -2111,7 +2111,7 @@ class Core:
         genres_of = {m.tmdb_id: m.genres for m in movies if m.tmdb_id and m.genres}
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
         shows = {s.tvdb_id: s for s in series if s.tvdb_id}
-        installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
+        installed = {r["repo"].lower(): r["timeline_id"] for r in self.db.query(
             "SELECT repo, timeline_id FROM installs WHERE path = ?", (community.MAIN,))}
         out = []
         stars = self._stars()
@@ -2126,7 +2126,7 @@ class Core:
                         "tagline": e["tagline"],
                         "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
                         "source": e["slug"], "poster": e["poster"], "art": art,
-                        "installed": installed.get(e["slug"]),
+                        "installed": installed.get(e["slug"].lower()),
                         "stars": stars.get(e["slug"].lower(), 0),
                         "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
@@ -2173,8 +2173,9 @@ class Core:
         branch, sha = self._github().head(repo, ref)
         done = self._install(repo, branch, sha, extra or community.MAIN)
         if not extra:
-            for row in self.db.query("SELECT path FROM installs WHERE repo = ? AND path != ?"
-                                     " AND sha != ?", (repo.slug, community.MAIN, sha)):
+            for row in self.db.query("SELECT path FROM installs WHERE repo = ? COLLATE NOCASE"
+                                     " AND path != ? AND sha != ?",
+                                     (repo.slug, community.MAIN, sha)):
                 with contextlib.suppress(AppError):  # gone from the repo: what is here stays
                     self._install(repo, branch, sha, row["path"])
         return done
@@ -2184,7 +2185,9 @@ class Core:
 
         clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
                                    self._fill_movie_durations)
-        row = self.db.one("SELECT * FROM installs WHERE repo = ? AND path = ?", (repo.slug, path))
+        # "Took" and "took" are the same repo to GitHub
+        row = self.db.one("SELECT * FROM installs WHERE repo = ? COLLATE NOCASE AND path = ?",
+                          (repo.slug, path))
         now = _dt.datetime.now().isoformat(timespec="seconds")
         summary = ""
         old = self.db.one("SELECT doc FROM timelines WHERE id = ?",
@@ -2199,7 +2202,8 @@ class Core:
             tid = self.create_timeline(self._timeline_key(clean), clean)["id"]
             changed = True
         poster = self._fetch_poster(repo.slug, clean.get("poster") or next(
-            (e["poster"] for e in self._index() if e["slug"] == repo.slug), ""), tid)
+            (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()),
+            ""), tid)
         self.db.execute(
             "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
             " installed_at, updated_at) VALUES (?,?,?,?,?,?,COALESCE((SELECT installed_at FROM"

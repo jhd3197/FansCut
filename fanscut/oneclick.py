@@ -57,8 +57,8 @@ class OneClick:
             return doc, ""  # nothing of it is here
 
     def _added(self, repo: community.Repo, path: str) -> str | None:
-        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ? AND path = ?",
-                               (repo.slug, path))
+        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ? COLLATE NOCASE"
+                               " AND path = ?", (repo.slug, path))
         return str(row["timeline_id"]) if row else None
 
     def extras(self, url: str) -> list[dict[str, Any]]:

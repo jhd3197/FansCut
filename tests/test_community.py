@@ -485,6 +485,24 @@ def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_m
     assert core.extras_of(main)[0][0] == made["id"]
 
 
+def test_an_address_is_the_same_with_and_without_capitals(client, sonarr_mock):
+    core = _core(client)
+    core.worker.stop()
+    _mock_extras(sonarr_mock)
+    big = "https://github.com/jhd3197/Took"
+    for r in sonarr_mock.registered():  # GitHub answers both
+        if "jhd3197/took" in r.url:
+            sonarr_mock.add(responses.GET, r.url.replace("jhd3197/took", "jhd3197/Took"),
+                            body=r.body, status=r.status)
+    tid = client.post("/api/cuts/install", json={"url": big.lower()}).json()["id"]
+    song = client.post("/api/cuts/install", json={"url": big.lower(), "extra": SONG}).json()["id"]
+    assert client.get("/api/cuts/look", params={"url": big}).json()["installed"] == tid
+    seen = client.get("/api/cuts/extras", params={"url": big}).json()["extras"]
+    assert song in [e["installed"] for e in seen]
+    assert client.post("/api/cuts/install", json={"url": big}).json()["id"] == tid
+    assert len(client.get("/api/cuts").json()["cuts"]) == 2
+
+
 def test_extras_follow_the_main_cut(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()
