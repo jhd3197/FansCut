@@ -62,6 +62,9 @@ Set the FansCut Actions secret `WINGET_TOKEN` to a dedicated
 The repository's default token cannot open pull requests in Microsoft's repository.
 Keep the submitting account's fork of `winget-pkgs` available.
 
+If the log says the fork could not be synced, press **Sync fork** on GitHub in the
+submitting account's `winget-pkgs`, on `master`, and re-run the failed job.
+
 If submission fails, check for an existing PR and renew the secret if needed.
 Re-run the failed job in Actions. The release is already published, so leave
 the tag and assets in place. The `winget-manifest` artifact contains the
