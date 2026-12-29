@@ -48,6 +48,7 @@ KINDS = {TRAILER: Kind("Trailers", "-trailer", "Teaser",
          # one side of the story, up to an hour, watched like a film; any title of its own will do
          "short": Kind("Shorts", "-short", "Short", re.compile(""), stereo=False)}
 FOLDERS = {k.folder for k in KINDS.values()}
+IGNORE = ".plexignore"  # in a folder of a library: what Plex leaves out when it lists the films
 SEASON = re.compile(r"(season|series|staffel|saison|temporada|stagione|specials|s)[\s._-]*\d*",
                     re.I)
 
@@ -86,6 +87,19 @@ def name(doc: dict[str, Any]) -> str:
     """What the finished file is called: often the title alone is the film's own name."""
     title, kind = str(doc["title"]), KINDS[cut_type(doc)]
     return safe_name(title if kind.said.search(title) else f"{title} {kind.word.lower()}")
+
+
+def set_aside(folder: Path) -> bool:
+    """Has Plex leave the trailers and shorts in that folder out of the list of films. It still
+    finds them for the film. Lines somebody wrote there stay. Whether there was one to add."""
+    at = folder / IGNORE
+    was = at.read_bytes() if at.is_file() else b""
+    have = {line.strip() for line in was.splitlines()}
+    new = [line for name in sorted(FOLDERS) if (line := f"{name}/*".encode()) not in have]
+    if new:
+        start = was if not was or was.endswith(b"\n") else was + b"\n"
+        at.write_bytes(start + b"\n".join(new) + b"\n")
+    return bool(new)
 
 
 @dataclass
@@ -228,6 +242,8 @@ class Trailers:
         at = self.place(doc, key)
         ctx.phase(2, 3, f"Copying it into the folder of {at.title}")
         try:
+            if self._is_library(at.remote):
+                set_aside(at.folder)
             copy = self._copy(film, at, doc, before)
         except OSError as exc:
             raise AppError(f"FansCut can't write in {at.folder / KINDS[cut_type(doc)].folder} "
@@ -275,6 +291,24 @@ class Trailers:
         now = to.stat()
         return {"copy": str(to), "size": now.st_size, "mtime": now.st_mtime_ns,
                 "made_folder": new or bool(before.get("made_folder"))}
+
+    def _is_library(self, remote: str) -> bool:
+        """Whether that folder is one of a library, as the one of a cut FansCut built is. Plex
+        knows a folder Trailers only inside a film's folder. Right in the library's own it
+        takes it for more films, and each trailer is there twice."""
+        return any(plexes.same_folder(root, remote) for section in self.core.in_plex.sections()
+                   for root in plexes.folders(section))
+
+    def mend(self) -> None:
+        """Up to 0.1.17 a trailer under a cut was a film of its own there too: not any more."""
+        if not self.core.in_plex.set_up():
+            return
+        copies = [i["detail"] for i in self.core.plex_items("cut") if i["detail"].get("copy")]
+        for at in {str(Path(d["copy"]).parent.parent): d for d in copies}.values():
+            with contextlib.suppress(OSError, AppError, ClientError):  # next time, then
+                folder = Path(at["copy"]).parent.parent
+                if folder.is_dir() and self._is_library(at["remote"]) and set_aside(folder):
+                    self.core.in_plex.scan(at["section"], at["remote"])
 
     @staticmethod
     def _mine(detail: dict[str, Any]) -> Path | None:

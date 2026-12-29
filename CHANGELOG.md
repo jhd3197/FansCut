@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+A trailer, song or short that goes under a cut in Plex isn't in the library a second time any more,
+as a movie of its own. Ones that are there twice are put right after the update.
+
 The size FansCut names before it makes a movie fits better. Small files, such as a show in HEVC,
 grow when they are encoded again: a cut said 3 GB and came out at 7. The check for free disk space
 goes by that size, so it could let a build start that didn't fit.
