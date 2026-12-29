@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from marcarr.common.errors import AppError, NotFoundError
 from pydantic import BaseModel, Field
 
+from ..security import on_this_computer, rate_limit
+from ..timeline import effectcraft
 from . import CoreDep
 
 router = APIRouter(prefix="/api", tags=["timelines"])
@@ -121,6 +123,58 @@ def export_timeline(core: CoreDep, tid: str,
     if not kinds:
         return core.get_timeline(tid)["doc"]
     return core.export_timeline(tid, kinds)
+
+
+@router.get("/timelines/{tid}/editor")
+def timeline_for_editor(core: CoreDep, tid: str) -> dict[str, Any]:
+    """The cut as FCPXML, for EffectCraft, DaVinci Resolve or Final Cut Pro. It names the
+    user's own files, so it is not for sharing. `left_out`: what of the cut the file can't hold."""
+    return core.timeline_for_editor(tid)
+
+
+class ScenesBody(BaseModel):
+    first: int = Field(1, ge=1)  # counted from 1, over all parts
+    last: int = Field(ge=1)
+
+
+def _at_home(request: Request) -> None:
+    """EffectCraft opens on the screen of the computer FansCut runs on."""
+    if not on_this_computer(request):
+        raise AppError("EffectCraft opens on the computer FansCut runs on. Open FansCut there, "
+                       "at localhost")
+
+
+@router.get("/effectcraft")
+def effectcraft_there(core: CoreDep, request: Request) -> dict[str, bool]:
+    """Whether a cut can open in EffectCraft: it is installed, and this is that computer."""
+    return {"ready": on_this_computer(request) and effectcraft.found(core.cfg) is not None}
+
+
+@router.get("/timelines/{tid}/effectcraft")
+def effectcraft_view(core: CoreDep, tid: str) -> dict[str, Any]:
+    """The cut's scenes with their size, and the projects made of them."""
+    return core.in_effectcraft.view(tid)
+
+
+@router.post("/timelines/{tid}/effectcraft", status_code=202,
+             dependencies=[Depends(_at_home), Depends(rate_limit("effectcraft", 10, 60))])
+def effectcraft_make(core: CoreDep, tid: str, body: ScenesBody) -> dict[str, Any]:
+    """A job: cuts the scenes out, makes a project of them and opens it."""
+    return core.in_effectcraft.submit(tid, body.first, body.last)
+
+
+@router.post("/timelines/{tid}/effectcraft/{n}/open",
+             dependencies=[Depends(_at_home), Depends(rate_limit("effectcraft", 10, 60))])
+def effectcraft_open(core: CoreDep, tid: str, n: int) -> dict[str, bool]:
+    core.in_effectcraft.open(tid, n)
+    return {"ok": True}
+
+
+@router.delete("/timelines/{tid}/effectcraft/{n}")
+def effectcraft_delete(core: CoreDep, tid: str, n: int) -> dict[str, bool]:
+    """Deletes the project with its scenes, and what was done to it."""
+    core.in_effectcraft.delete(tid, n)
+    return {"ok": True}
 
 
 @router.post("/timelines/{tid}/sync", status_code=202)

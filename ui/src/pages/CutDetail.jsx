@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
+import { toast } from '../lib/toast.js';
 import { askTo } from '../lib/agent.js';
 import { rise } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
@@ -16,6 +17,7 @@ import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
 import { useApi } from '../lib/store.js';
 import { ArtPoster, enc, hm } from '../components/kit.jsx';
 import { Top } from '../components/Top.jsx';
+import { downloadText } from '../components/Recipe.jsx';
 import { Dialog, ErrorBox, Loading, MoreMenu } from '../components/ui.jsx';
 import { filmColours } from '../components/v2.jsx';
 import { CutPlayer } from '../components/CutPlayer.jsx';
@@ -24,6 +26,18 @@ import { sharePath } from '../lib/community.js';
 import { ShareAsk } from './Community.jsx';
 import { filmsBySource } from './CutScenes.jsx';
 import './CutDetail.css';
+
+// The cut as a file that video editors open. What it can't hold is said, so nobody looks for it there.
+export async function saveForEditor(id) {
+  try {
+    const f = await api(`/timelines/${enc(id)}/editor`);
+    downloadText(f.name, f.text, 'application/xml');
+    const not = f.left_out.length ? ` It leaves out: ${f.left_out.join(', ')}.` : '';
+    toast(`Saved. Open it in EffectCraft, DaVinci Resolve or Final Cut Pro.${not}`, { ms: 12000 });
+  } catch (e) {
+    toast(e.message, { ok: false });
+  }
+}
 
 // "github.com/owner/repo" or a full URL -> a link; anything else -> null.
 export function repoUrl(credits = {}) {
@@ -526,6 +540,7 @@ export function CutDetail() {
   const [posterOpen, setPosterOpen] = useUrlState('poster');
   const player = useRef(null);
   const crumb = useCrumbRoot();
+  const inEffectCraft = useApi('/effectcraft', { quiet: true });
   const doc = tl.data?.doc;
   const segs = useMemo(() => flatSegments(doc).segs, [doc]);
   const filmOf = useMemo(() => filmsBySource(doc, films.data?.films), [doc, films.data]);
@@ -563,6 +578,8 @@ export function CutDetail() {
           ['Find scenes', { to: `/cuts/${enc(id)}/find` }],
           segs.length > 0 && ['Ask your AI to change it', { to: askTo({ cut: id }) }],
           ['New poster', () => setPosterOpen('1')],
+          segs.length > 0 && inEffectCraft.data?.ready && ['Open in EffectCraft', { to: `/cuts/${enc(id)}/effectcraft` }],
+          segs.length > 0 && ['Save for a video editor', () => saveForEditor(id)],
         ]} />
       </Top>
       <div className="cutp">

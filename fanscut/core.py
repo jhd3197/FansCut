@@ -38,7 +38,7 @@ from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
 from .library.service import Library, same_show, tmdb_of
-from .models import LABELS, TRIM_KINDS, Episode, Movie, Series
+from .models import LABELS, TRIM_KINDS, Episode, Movie, Segment, Series
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
 from .render import ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
@@ -128,6 +128,9 @@ class Core:
         from .timeline.made import Made
 
         self.made = Made(self)
+        from .timeline import effectcraft as in_effectcraft
+
+        self.in_effectcraft = in_effectcraft.Projects(self)
         from .categories.service import Categories
 
         self.categories = Categories(self)
@@ -150,6 +153,7 @@ class Core:
                     programs.KIND: self.programs.run,
                     "virtual_plex": self.in_plex.add,
                     "cut_plex": self.built_in_plex.add,
+                    in_effectcraft.KIND: self.in_effectcraft.make,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync,
                     "share": self.shares.send}
@@ -496,7 +500,7 @@ class Core:
         stem = plan.safe_name(f"{series.title}{suffix} - fan cut")
         titles = {e.id: f"{e.id} {e.title}".strip() for e in episodes}
         provisional = self.cfg.output_dir / f"{stem}.{self.cfg.ffmpeg.container}"
-        amap, warnings = self._audio_map(cut)
+        amap, warnings = self.audio_tracks(cut.segments)
         rp = plan.build_plan(cut, self.cfg.ffmpeg, provisional, workdir, self.prober, titles, mode,
                              audio_map=amap, hdr_params=self._hdr_params)
         rp.warnings.extend(warnings)
@@ -793,6 +797,32 @@ class Core:
         out = {**doc, "_missing": sorted(missing)}
         return out
 
+    def timeline_scenes(self, tid: str) -> tuple[str, list[tuple[str, list[Segment]]]]:
+        """The cut's title and its parts, with the times lined up to the user's films."""
+        from .timeline import render as tl_render
+
+        doc, key, report = self._timeline_ctx(tid)
+        files = self._source_files(key, doc)
+        off, _view, _label = self._toggle_state(doc, files, None, None)
+        corr, skip = tl_render.corrected_map(report), self._skip_set(report)
+        parts = []
+        for pi, part in enumerate(doc["parts"]):
+            segments, _warnings = tl_render.part_segments(doc, pi, files, corr, skip, off)
+            if segments:
+                parts.append((part["title"], segments))
+        if not parts:
+            raise ValueError("This cut has no scenes yet")
+        return doc["title"], parts
+
+    def timeline_for_editor(self, tid: str) -> dict[str, Any]:
+        """The cut as a file for a video editor."""
+        from .timeline import fcpxml
+
+        title, parts = self.timeline_scenes(tid)
+        return {"name": f"{plan.safe_name(title)}.fcpxml",
+                "text": fcpxml.write(title, parts, self.prober),
+                "left_out": fcpxml.left_out([s for _t, ss in parts for s in ss])}
+
     def timeline_sync_report(self, tid: str) -> dict[str, Any] | None:
         row = self.db.one("SELECT report, updated_at FROM timeline_syncs WHERE timeline_id = ?",
                           (tid,))
@@ -973,14 +1003,14 @@ class Core:
         report = self.timeline_sync_report(tid)
         return json.loads(row["doc"]), row["series_key"], report or {}
 
-    def _audio_map(self, cut: CutPlan) -> tuple[dict[str, int], list[str]]:
+    def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
         lang = self.cfg.render.language
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
             return amap, warnings
-        files = dict.fromkeys(s.audio_file or s.file for s in cut.segments)
+        files = dict.fromkeys(s.audio_file or s.file for s in segments)
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
@@ -1083,7 +1113,7 @@ class Core:
                 parts.append({"part": pi + 1, "title": part["title"], "skipped": True,
                               "warnings": warns})
                 continue
-            amap, awarn = self._audio_map(cut)
+            amap, awarn = self.audio_tracks(cut.segments)
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality,
@@ -1240,7 +1270,7 @@ class Core:
                 if not cut.segments:
                     warnings.append(f"part {pi + 1} ({part['title']}): nothing to render")
                     continue
-                amap, awarn = self._audio_map(cut)
+                amap, awarn = self.audio_tracks(cut.segments)
                 warnings += awarn
                 out = self._timeline_part_path(show, doc, pi, part["title"])
                 workdir = Path(tmp) / f"part{pi + 1}"
