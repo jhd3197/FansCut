@@ -87,7 +87,7 @@ The main cut lists them, in the order people see them:
   | `"short"` | One side of the story, up to about an hour. People watch it next to the movie |
   | `"song"` | Scenes over a song or a speech from the film |
   | `"trailer"` | A trailer or a teaser |
-  | `"movie"`, or none | Another movie |
+  | `"movie"`, or none | Another movie, such as the second part of a long story. It has a page of its own, with the same choices as the main cut. **Make all** leaves it out |
 
 - **Everything else is as in any [cut file](timelines.md).** Each has its own title, films and
   fingerprints. An extra can't have extras.
@@ -119,8 +119,9 @@ more when you open a link to a cut it doesn't know yet. The service is in this r
 | `GET /api/community` | The shared cuts, what you have for each, and which of yours to ask about |
 | `GET /api/community/{id}` | One of them |
 | `POST /api/community/{id}/add` | Make it from your files |
-| `GET /api/cuts/extras?url=` | The shorts, songs and trailers in the repository of a cut |
-| `POST /api/cuts/extras` | Make all of those that aren't made yet: `{"url": "", "to_plex": true}`. Answers with the ones that `started` and that `failed` |
+| `GET /api/cuts/look?url=` | What a cut in a repository takes from your files, and how long it takes to make. With `&extra=cuts/trailer.cut.json`, another cut there |
+| `GET /api/cuts/extras?url=` | The other cuts in the repository of a cut |
+| `POST /api/cuts/extras` | Make all the shorts, songs and trailers that aren't made yet: `{"url": "", "to_plex": true}`. Answers with the ones that `started` and that `failed` |
 | `POST /api/cuts/make` | Make a cut from a repository: `{"url": ""}`, and `"extra": "cuts/trailer.cut.json"` for one of those |
 | `DELETE /api/community/{id}` | Take your own one down |
 | `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |

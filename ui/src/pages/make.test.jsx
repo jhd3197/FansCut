@@ -33,9 +33,9 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root?.unmount()); box.remove(); off(); vi.unstubAllGlobals(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => { setTimeout(r, 0); }); });
-async function open() {
+async function open(extra) {
   root = createRoot(box);
-  await act(async () => root.render(<MemoryRouter><Make url="https://github.com/me/tide" /></MemoryRouter>));
+  await act(async () => root.render(<MemoryRouter><Make url="https://github.com/me/tide" extra={extra} /></MemoryRouter>));
   await settle();
 }
 const button = (name) => [...box.querySelectorAll('button')].find((b) => b.textContent === name);
@@ -214,6 +214,37 @@ it('makes all that are left with one press, and says which one did not start', a
   expect(said).toEqual(['Tide 3 didn’t start: there is no room.']);
   expect(button('Make the other 2')).toBeUndefined(); // one is left, and it has its own button
   expect(button('Make it')).toBeDefined();
+});
+
+it('gives another movie in the repo a page of its own', async () => {
+  const second = 'cuts/tide-two.cut.json';
+  const show = { title: 'Harbor Lights', art: null };
+  const two = extra({ file: second, title: 'Tide II', type: 'movie', runtime: 64428, seconds: 3200, show, films: [2, 3, 4].map((n) => episode(n, false)) });
+  answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 3 }];
+  answers['/api/cuts/extras'] = [200, { extras: [two, extra({ seconds: 60 }), extra({ file: 'cuts/n2.cut.json', title: 'Tide 2', seconds: 60 })] }];
+  await open();
+  expect(box.textContent).toContain('Movie, 17 h 54 min');
+  expect(box.textContent).toContain('Needs episodes 2 to 4 of Harbor Lights');
+  expect(button('Make the other 2')).toBeUndefined();
+  expect(button('Make all 2')).toBeDefined(); // hours of work are not part of it
+  const link = [...box.querySelectorAll('.make-extra a')].map((a) => a.getAttribute('href'));
+  expect(new Set(link)).toEqual(new Set(['/discover/repo%3Ame%2Ftide?extra=cuts%2Ftide-two.cut.json']));
+  await act(async () => root.unmount());
+  resetStore();
+
+  answers['/api/catalogue'] = [200, { cuts: [{ repo: look.repo, name: 'Tide', tagline: 'The first one' }] }];
+  const seen = { ...look, title: 'Tide II', tagline: '', show, films: [4, 2, 3].map((n) => episode(n, true)), extra_of: { id: null, title: 'Tide' } };
+  answers['/api/cuts/look'] = [200, seen];
+  answers['/api/cuts/t2/films'] = [200, { ...seen, installed: 't2' }];
+  answers['/api/cuts/make'] = [202, { id: 't2', title: 'Tide II', jobs: [] }];
+  await open(second);
+  expect(fetch.mock.calls.map(([u]) => String(u))).toContain('/api/cuts/look?url=https%3A%2F%2Fgithub.com%2Fme%2Ftide&extra=cuts%2Ftide-two.cut.json');
+  expect(box.querySelector('.make-tag').textContent).toBe(' Three episodes as one movie of 1 h 40 min. It comes with Tide.');
+  expect(box.querySelector('.make-tag a').getAttribute('href')).toBe('/discover/repo%3Ame%2Ftide');
+  expect([...box.querySelectorAll('.is-episodes .make-film-name')].map((b) => b.textContent)).toEqual(['S01E02', 'S01E03', 'S01E04']);
+  await act(async () => button('Make this movie').click());
+  await settle();
+  expect(posted).toEqual([['/api/cuts/make', { url: look.repo, extra: second, to_plex: false }]]);
 });
 
 it('puts many extras under a heading for each kind', async () => {

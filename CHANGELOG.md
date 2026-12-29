@@ -9,6 +9,11 @@ episodes and not of films, and opens faster for a long show.
 If your files have sound in several languages, you choose one next to the button that makes the
 movie. Before, it took the first one, unless you knew the setting.
 
+A cut can bring a second movie, such as the next part of a long story. That one has a page of its own
+now, where you choose the sound, see how long it takes and whether it fits on the disk. Before, it was
+a line in a list, and one press started hours of work. The list of episodes on a cut's page is less
+than half as long.
+
 When a cut brings songs, trailers or shorts, its page has one button that makes all of them. It says
 how long that takes, starts with the shortest, and puts them in Plex under the cut.
 
