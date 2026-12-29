@@ -34,12 +34,18 @@ class BuiltInPlex:
         self.trailers = teaser.Trailers(core)
 
     def built(self, tid: str) -> list[Path]:
-        """The files of the cut's last build that are still there."""
+        """The files of the cut's last build that are still there, or the film of it that was
+        made some other way (made.py)."""
         job = next((j for j in self.core.jobs.list(limit=500)
                     if j["kind"] == "timeline_render" and j["status"] == "done"
                     and j["payload"].get("timeline_id") == tid), None)
         made = ((job or {}).get("result") or {}).get("outputs") or []
-        return [p for p in (Path(f).resolve() for f in made) if p.is_file()]
+        there = [p for p in (Path(f).resolve() for f in made) if p.is_file()]
+        if there:
+            return there
+        doc, key, _report = self.core._timeline_ctx(tid)
+        film = self.core.made.find(doc, key)
+        return [film] if film else []
 
     def _item(self, tid: str) -> dict[str, Any] | None:
         return next((i for i in self.core.plex_items(ITEM) if i["ref"] == tid), None)
@@ -140,15 +146,17 @@ class BuiltInPlex:
             raise AppError(f"Plex has not found {film.stem} yet. It may still be scanning: "
                            "choose Add to Plex again in a minute")
         ctx.phase(3, 3, "Sending the cover")
-        self._cover(film, item)
+        self._cover(tid, film, item)
         self.core._remember_plex(ITEM, tid, item, film.stem, {
             "section": section["key"], "library": section["title"], "file": str(film),
             "folder": folder})
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}
 
-    def _cover(self, film: Path, item: str) -> None:
-        picture = next((p for p in sorted(film.parent.glob("poster.*"))
-                        if p.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
+    def _cover(self, tid: str, film: Path, item: str) -> None:
+        # the cut's own first: the one next to the film may be of another cut it was built for
+        picture = self.core.posters.current(tid) or next(
+            (p for p in sorted(film.parent.glob("poster.*"))
+             if p.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
         plex = self.core.library.plex()
         if picture is None or plex is None:
             return

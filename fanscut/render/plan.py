@@ -116,6 +116,11 @@ def unique_path(directory: Path, stem: str, ext: str) -> Path:
     return p
 
 
+def unfinished(output: Path) -> Path:
+    """What a film is called until it is done."""
+    return output.with_name(f"{output.stem}.part{output.suffix}")
+
+
 def _concat_quote(path: str) -> str:
     # the demuxer resolves relative entries against the list file, not the cwd
     return "'" + os.path.abspath(path).replace("'", "'\\''") + "'"
@@ -149,8 +154,8 @@ def chapters_for(segs: list[Segment], titles: dict[str, str]) -> list[dict[str, 
     return chapters
 
 
-def _ffmetadata(chapters: list[dict[str, Any]]) -> str:
-    lines = [";FFMETADATA1"]
+def _ffmetadata(chapters: list[dict[str, Any]], comment: str = "") -> str:
+    lines = [";FFMETADATA1", *([f"comment={_meta_escape(comment)}"] if comment else [])]
     for c in chapters:
         lines += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={round(c['start'] * 1000)}",
                   f"END={round(c['end'] * 1000)}", f"title={_meta_escape(c['title'])}"]
@@ -427,6 +432,7 @@ def build_plan(
     quality: Quality = "best",
     old: reuse.Film | None = None,
     stereo: bool = False,
+    comment: str = "",
 ) -> RenderPlan:
     segs = _join_adjacent(cut.segments)
     if not segs:
@@ -470,10 +476,10 @@ def build_plan(
     reason = "stream copy (files match)" if mode == "copy" else (why or "")
     chapters = chapters_for(segs, titles or {})
     total = sum(s.duration for s in segs)
-    tmp = output.with_name(f"{output.stem}.part{output.suffix}")
+    tmp = unfinished(output)
     base = [ff.binary, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
     meta = ["-f", "ffmetadata", "-i", str(workdir / "chapters.ffmeta")]
-    files = {"chapters.ffmeta": _ffmetadata(chapters)}
+    files = {"chapters.ffmeta": _ffmetadata(chapters, comment)}
     tail = ["-movflags", "+faststart"] if output.suffix == ".mp4" else []
     pieces: list[Piece] = []
     pieces_dir: Path | None = None

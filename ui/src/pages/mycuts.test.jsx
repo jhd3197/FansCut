@@ -8,15 +8,17 @@ import { MyCuts } from './MyCuts.jsx';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const cut = { kind: 'timeline', id: 'a1', title: 'Tide Pool, shorter', segments: 3, minutes: 90, tmdb_ids: [1], poster: '', art: [] };
-let cuts; let asked; let box; let root;
+let cuts; let jobs; let made; let asked; let box; let root;
 
 beforeEach(() => {
   resetStore();
   asked = [];
+  jobs = [];
+  made = { ids: [] };
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     const path = String(url).split('?')[0];
     asked.push(path);
-    const body = path === '/api/cuts' ? { cuts, renders: [] } : path === '/api/jobs' ? { jobs: [] } : path === '/api/suggestions' ? { suggestions: [] } : path === '/api/virtual/sets' ? { sets: [] } : {};
+    const body = path === '/api/cuts' ? { cuts, renders: [] } : path === '/api/jobs' ? { jobs } : path === '/api/cuts/made' ? await made : path === '/api/suggestions' ? { suggestions: [] } : path === '/api/virtual/sets' ? { sets: [] } : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
   box = document.createElement('div');
@@ -61,4 +63,22 @@ it('draws one when there is nothing to show', async () => {
   expect(pictures()[0]).toHaveLength(1);
   expect(pictures()[0][0]).toContain('/intermissions/posters/');
   expect(box.querySelector('.mycuts-card .pst-drawn').dataset.title).toBe(cut.title);
+});
+
+it('says which cuts have a finished movie, also one built for another cut', async () => {
+  cuts = [cut, { ...cut, id: 'b2', title: 'Ebb' }, { ...cut, id: 'c3', title: 'Flood' }, { ...cut, id: 'd4', title: 'Low Tide' }];
+  const job = (id, status) => ({ id: `j-${id}`, kind: 'timeline_render', status, payload: { timeline_id: id } });
+  jobs = [job('a1', 'cancelled'), job('b2', 'done'), job('d4', 'failed')];
+  made = { ids: ['a1', 'd4'] };
+  await open();
+  const states = () => [...box.querySelectorAll('.mycuts-foot > .state')].map((x) => x.textContent);
+  expect(states()).toEqual(['Built', 'Built', 'Not built yet', 'Last build failed']);
+});
+
+it('doesn’t call a cut unbuilt while it is still looking', async () => {
+  cuts = [cut];
+  made = new Promise(() => {});
+  await open();
+  expect(box.querySelector('.mycuts-name').textContent).toBe(cut.title);
+  expect(box.textContent).not.toContain('Not built yet');
 });

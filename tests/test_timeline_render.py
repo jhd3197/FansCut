@@ -187,6 +187,9 @@ def test_a_changed_cut_is_built_from_its_film_and_the_new_scenes(tl_client, cfg,
     tl_client.core.worker.run_pending()
     est = tl_client.get(f"/api/timelines/{tid}/estimate").json()
     assert est["best"]["copied"] >= 9
+    # what is copied is as big as it is in the film that is there
+    size = Path(first["outputs"][0]).stat().st_size
+    assert 0.8 * size < est["best"]["bytes"] < 1.4 * size
     again = build()
     assert again["cached"] == 0 and again["outputs"] == first["outputs"]
     assert 9 <= again["stats"][0]["copied"] <= 10 and "from the film before" in again["message"]

@@ -14,6 +14,13 @@ it('says where a cut is on its way to a movie', () => {
   expect(step([job('timeline_render', 'done', '11:00:00', 'other')])).toBe('ready');
 });
 
+it('knows a movie that was made some other way', () => {
+  const there = { ...view, made: 'C:\\out\\Tide' };
+  expect(step([], there)).toBe('done');
+  expect(step([job('timeline_render', 'cancelled')], there)).toBe('done');
+  expect(step([job('timeline_render', 'running')], there)).toBe('making');
+});
+
 it('asks for the films that are missing, but not for the optional ones', () => {
   const miss = (x) => ({ ...view, films: [view.films[0], { src: 'B', have: false, ...x }] });
   expect(step([], miss({}))).toBe('missing');

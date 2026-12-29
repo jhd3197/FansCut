@@ -35,10 +35,11 @@ def make_cut(core: CoreDep, key: str, body: CutBody | None = None) -> dict[str, 
 
 @router.post("/series/{key}/render")
 def render(core: CoreDep, key: str, body: RenderBody | None = None) -> dict[str, Any]:
-    """dry_run=true returns the cut and ffmpeg plan; otherwise queues a render job."""
+    """dry_run=true returns the cut, the ffmpeg plan and whether it fits on the disk (`no_room`
+    says why it doesn't); otherwise queues a render job."""
     body = body or RenderBody()
     if body.dry_run:
-        return core.dry_run(key, body.seasons, body.options, body.mode)
+        return core.dry_run(key, body.seasons, body.options, body.mode, body.refresh)
     return core.submit_render(key, body.seasons, body.options, body.mode, body.keep, body.refresh)
 
 

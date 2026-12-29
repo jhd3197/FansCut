@@ -75,7 +75,8 @@ function Do({ c, adding, primary }) {
   const from = useFrom();
   const cls = `btn${primary ? ' btn-primary' : ''}`;
   if (c.here) return <Link className={cls} to={cutTo(c.here)} state={from} aria-label={`Open ${c.name}`}>Open</Link>;
-  if (c.repo) return <Link className={cls} to={c.to} state={from} aria-label={`Look at ${c.name}`}>Look</Link>;
+  // In the list, a cut that lacks a film is only looked at: its page offers it without that film.
+  if (c.repo || c.status !== 'ready') return <Link className={cls} to={to(c)} state={from} aria-label={`Look at ${c.name}`}>Look</Link>;
   return <button type="button" className={cls} disabled={adding.busy} aria-label={`${adding.label(c)}: ${c.name}`} onClick={() => adding.add(c)}>{adding.label(c)}</button>;
 }
 
@@ -90,6 +91,7 @@ function Card({ c, adding }) {
       <div className="comm-body">
         <Link to={to(c)} state={from} className="comm-name">{c.name}</Link>
         {c.note && <p className="comm-note">{c.note}</p>}
+        {c.status !== 'ready' && lacks(c) && <p className="comm-dim">{lacks(c)}</p>}
         <div className="comm-foot">
           <span className="comm-dim">{byline(c)}{byline(c) && c.seconds > 0 && <br />}{c.seconds > 0 && lengthOf(c.seconds)}{c.stars > 0 && <><br />{starsOf(c.stars)}</>}</span>
           <Do c={c} adding={adding} />
@@ -137,6 +139,8 @@ export function Community() {
   const cuts = ready.filter((c) => !c.teaser);
   const teasers = ready.filter((c) => c.teaser);
   const lacking = shown.filter((c) => c.status !== 'ready');
+  const lackingCuts = lacking.filter((c) => !c.teaser);
+  const lackingTeasers = lacking.filter((c) => c.teaser);
   return (
     <div className="page comm">
       <Top name="Community">
@@ -170,14 +174,17 @@ export function Community() {
       {lacking.length > 0 && (
         <section aria-labelledby="comm-lack">
           <h2 id="comm-lack">Films missing</h2>
-          <ul className="comm-rows">
-            {lacking.map((c) => (
-              <li key={c.id}>
-                <span><b>{c.name}</b><span className="comm-dim">{[c.teaser && 'Teaser', lacks(c)].filter(Boolean).join('. ')}</span></span>
-                {c.here ? <Do c={c} adding={adding} /> : <Link className="btn" to={to(c)} state={from} aria-label={`Look at ${c.name}`}>Look</Link>}
-              </li>
-            ))}
-          </ul>
+          {lackingCuts.length > 0 && <ul className="comm-cards">{lackingCuts.map((c) => <Card key={c.id} c={c} adding={adding} />)}</ul>}
+          {lackingTeasers.length > 0 && (
+            <ul className="comm-rows">
+              {lackingTeasers.map((c) => (
+                <li key={c.id}>
+                  <span><b>{c.name}</b><span className="comm-dim">{['Teaser', lacks(c)].filter(Boolean).join('. ')}</span></span>
+                  <Do c={c} adding={adding} />
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>

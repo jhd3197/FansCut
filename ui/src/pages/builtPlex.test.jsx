@@ -93,8 +93,8 @@ it('leaves Plex out for a file that is gone, a show and a FansCut without Plex',
 
 const seg = { src: 'M1', start: 1, end: 3 };
 const report = { sources: { M1: { boundaries: [] } } };
-async function openBuild({ parts = 1, plex = true, render = null, category = '' } = {}) {
-  answer = { seconds: 3600, reasons: [], best: { bytes: 5e9 }, under: 'Tide Pool' };
+async function openBuild({ parts = 1, plex = true, render = null, category = '', noRoom = '', fast = null } = {}) {
+  answer = { seconds: 3600, reasons: [], best: { bytes: 5e9, no_room: noRoom }, fast, under: 'Tide Pool' };
   const tl = { doc: { category, sources: { M1: {} }, parts: Array(parts).fill({ title: 'P', segments: [seg] }) }, missing: [], updated_at: '2026-12-26T10:00:00' };
   root = createRoot(box);
   await act(async () => root.render(<MemoryRouter><BuildBand id="t1" tl={tl} report={report} segs={[seg]} total={2} jobs={{ render, sync: null, reload: () => {} }} plex={plex} onSynced={() => {}} /></MemoryRouter>));
@@ -110,6 +110,18 @@ it('builds a film into Plex in one step, or only builds it', async () => {
   await act(async () => box.querySelectorAll('button')[1].click());
   await settle();
   expect(asked()).toEqual([['/api/timelines/t1/render', true], ['/api/timelines/t1/render', false]]);
+});
+
+it('starts no build that does not fit on the disk', async () => {
+  const noRoom = 'It needs up to 88 GB on C: while it is made, and 69 GB is free.';
+  await openBuild({ noRoom, fast: { no_room: '' } });
+  expect(box.textContent).toContain(`There is not enough free space. ${noRoom}`);
+  expect([...box.querySelectorAll('button')].every((b) => b.disabled)).toBe(true);
+  expect([...box.querySelectorAll('a')].find((a) => a.textContent === 'Build it in 1080p').getAttribute('href')).toBe('/cuts/t1/build');
+  await act(async () => root.unmount());
+  resetStore();
+  await openBuild({ noRoom, fast: { no_room: noRoom } });
+  expect(box.textContent).not.toContain('Build it in 1080p');
 });
 
 it('says where a teaser goes before it is built', async () => {

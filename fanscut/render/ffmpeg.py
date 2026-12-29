@@ -160,6 +160,16 @@ def probe(cfg: FFmpegCfg, path: str) -> dict[str, Any]:
     return info
 
 
+def comment_and_chapters(cfg: FFmpegCfg, path: str) -> tuple[str, list[float]]:
+    """A film's comment, and where each of its chapters ends."""
+    data = json.loads(run_capture(
+        [cfg.probe_binary, "-v", "error", "-print_format", "json", "-show_chapters",
+         "-show_entries", "format_tags", path], timeout=120) or b"{}")
+    tags = {k.lower(): v for k, v in ((data.get("format") or {}).get("tags") or {}).items()}
+    return str(tags.get("comment") or ""), [float(c["end_time"])
+                                            for c in data.get("chapters") or []]
+
+
 def _ratio(v: Any) -> float:
     try:
         return float(Fraction(str(v)))

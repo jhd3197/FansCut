@@ -43,6 +43,31 @@ patch version and created the GitHub release. From the first release that
 includes this pipeline, a `vX.Y.Z` tag on `main` is what starts a stable
 publish, and the version in `fanscut/__init__.py` is the source of truth.
 
+## WinGet
+
+After a stable tag publishes, the WinGet job builds the three manifests for
+`jhd3197.FansCut` from the versioned installer URL and GitHub's SHA-256 digest.
+It uses Inno Setup's `/CURRENTUSER` because FansCut needs a writable folder.
+A disposable Windows runner validates the manifests and downloads the installers
+with WinGet. It checks their hashes, runs Inno Setup directly for a silent
+install and uninstall, and upgrades from the previous release with a file in
+`config`. Microsoft checks installation through WinGet after submission.
+Pull requests touching the WinGet scripts or release workflows run the same
+checks against the latest stable release, without submitting anything.
+
+A separate runner submits the tested files to
+[winget-pkgs](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+in%3Atitle+jhd3197.FansCut).
+Set the FansCut Actions secret `WINGET_TOKEN` to a dedicated
+[classic GitHub token with public_repo scope](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
+The repository's default token cannot open pull requests in Microsoft's repository.
+Keep the submitting account's fork of `winget-pkgs` available.
+
+If submission fails, check for an existing PR and renew the secret if needed.
+Re-run the failed job in Actions. The release is already published, so leave
+the tag and assets in place. The `winget-manifest` artifact contains the
+files for manual submission if needed. Microsoft reviews each version before
+it becomes available through WinGet.
+
 ## Dry-run (no publish)
 
 On the Actions tab, run **Release** with `workflow_dispatch`. That is always a
@@ -81,7 +106,7 @@ you.
 ## How the workflow is wired
 
 `.github/workflows/release.yml` calls
-`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6`.
+`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.11`.
 `pipeline_ref` is omitted so it defaults to that same tag.
 
 A tagged `vX.Y.Z` release publishes GHCR as `latest`, `X.Y.Z`, `X.Y`, and
@@ -103,6 +128,9 @@ FansCut-specific inputs:
 - `data_dir_env: FANSCUT_DATA_DIR` (standalone launchers and the smoke
   test; the app must create that folder)
 - `smoke_imports: fanscut.server,numpy,PIL,prompture`
+- `smoke_script: scripts/release_smoke.py`: every download builds two small cuts
+  with its own Python and FFmpeg, and a cut that comes out wrong stops the
+  release
 - `installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"`
 - `platforms: all`
 

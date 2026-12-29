@@ -50,6 +50,20 @@ it('makes the movie with one press, and the crowd comes up', async () => {
   expect(risen).toEqual([{ mood: 'sit' }]);
 });
 
+it('adds a movie that is there already instead of making it again', async () => {
+  answers['/api/cuts/look'] = [200, { ...look, made: 'C:\\out\\Tide' }];
+  answers['/api/cuts/make'] = [202, { id: 't1', title: look.title, jobs: [], made: true }];
+  answers['/api/cuts/t1/films'] = [200, { ...look, installed: 't1', made: 'C:\\out\\Tide' }];
+  answers['/api/cuts/t1/in-plex'] = [200, { built: 1, folder: 'C:\\out\\Tide', added: null, job: null }];
+  await open();
+  expect(box.textContent).toContain('You have this movie already.');
+  expect(button('Make this movie')).toBeUndefined();
+  await act(async () => button('Add it to My cuts').click());
+  await settle();
+  expect(box.textContent).toContain('It’s made.');
+  expect(risen).toEqual([]);
+});
+
 it('stops the build first, and says it is stopping', async () => {
   const job = (kind, status) => ({ id: kind, kind, status, title: 'Render Tide', progress: 0, payload: { timeline_id: 't1' }, updated_at: '2026-12-28T11:00:00' });
   answers['/api/cuts/look'] = [200, { ...look, installed: 't1' }];
@@ -62,6 +76,39 @@ it('stops the build first, and says it is stopping', async () => {
   expect(posted.map(([path]) => path)).toEqual(['/api/jobs/timeline_render/cancel', '/api/jobs/timeline_sync/cancel']);
   expect(box.textContent).toContain('Stopping');
   expect(button('Stop')).toBeUndefined();
+});
+
+const full = { why: 'It needs up to 88 GB on C: while it is made, and 69 GB is free.', fast: { seconds: 3600, bytes: 19e9, card: null } };
+
+it('says that it does not fit before it is pressed, and makes the smaller one', async () => {
+  answers['/api/cuts/look'] = [200, { ...look, no_room: full }];
+  answers['/api/cuts/make'] = [202, { id: 't1', title: look.title, jobs: [] }];
+  answers['/api/cuts/t1/films'] = [200, { ...look, installed: 't1', no_room: full }];
+  await open();
+  expect(box.textContent).toContain('There isn’t enough free space.');
+  expect(box.textContent).toContain(full.why);
+  expect(box.textContent).toContain('About 1 h');
+  expect(button('Make this movie')).toBeUndefined();
+  answers['/api/jobs'] = [200, { jobs: [{ id: 'r', kind: 'timeline_render', status: 'queued', payload: { timeline_id: 't1', quality: 'fast' }, updated_at: '2026-12-28T11:00:00' }] }];
+  await act(async () => button('Make it in 1080p').click());
+  await settle();
+  expect(posted).toEqual([['/api/cuts/make', { url: 'https://github.com/me/tide', to_plex: false, quality: 'fast' }]]);
+  expect(box.textContent).toContain('About 1 h 00 min left'); // what the button said, not the time of the best one
+});
+
+it('looks again when nothing fits, also after a build that stopped for it', async () => {
+  const none = { ...look, installed: 't1', no_room: { ...full, fast: null } };
+  answers['/api/cuts/look'] = [200, none];
+  answers['/api/cuts/t1/films'] = [200, none];
+  answers['/api/jobs'] = [200, { jobs: [{ id: 'r', kind: 'timeline_render', status: 'failed', message: `There is not enough free space. ${full.why}`, payload: { timeline_id: 't1' }, updated_at: '2026-12-28T11:00:00' }] }];
+  await open();
+  expect(box.textContent).toContain('Free some up, then look again.');
+  expect(box.textContent.split(full.why)).toHaveLength(2); // said once
+  expect(button('Try again')).toBeUndefined();
+  answers['/api/cuts/t1/films'] = [200, { ...none, no_room: null }];
+  await act(async () => button('Look again').click());
+  await settle();
+  expect(button('Try again')).toBeDefined();
 });
 
 it('says which film is missing and offers no build', async () => {
