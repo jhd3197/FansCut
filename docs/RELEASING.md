@@ -45,6 +45,10 @@ publish, and the version in `fanscut/__init__.py` is the source of truth.
 
 ## WinGet
 
+New versions are **not** submitted to Microsoft for now. A release still tests the
+installer, and the submission is skipped. To submit again from the next tag on, set the
+Actions variable `WINGET_SUBMIT` to `true` in the repository's settings.
+
 After a stable tag publishes, the WinGet job builds the three manifests for
 `jhd3197.FansCut` from the versioned installer URL and GitHub's SHA-256 digest.
 It uses Inno Setup's `/CURRENTUSER` because FansCut needs a writable folder.
@@ -55,7 +59,7 @@ install and uninstall, and upgrades from the previous release with a file in
 Pull requests touching the WinGet scripts or release workflows run the same
 checks against the latest stable release, without submitting anything.
 
-A separate runner submits the tested files to
+With `WINGET_SUBMIT` on, a separate runner submits the tested files to
 [winget-pkgs](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+in%3Atitle+jhd3197.FansCut).
 Set the FansCut Actions secret `WINGET_TOKEN` to a dedicated
 [classic GitHub token with public_repo scope](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
