@@ -127,8 +127,8 @@ class Trailers:
 
     def _cut_there(self, repo: str) -> dict[str, Any] | None:
         tid = self.core.main_cut(repo)[0]
-        return next((i for i in self.core.plex_items("cut")
-                     if i["ref"] == tid and i["detail"].get("seen", True)), None)
+        item = self.core.built_in_plex.there(tid) if tid else None
+        return item if item and item["detail"].get("seen", True) else None
 
     def _cut(self, repo: str) -> Place:
         """The movie of the cut it came with. FansCut put it in Plex, so it knows where."""

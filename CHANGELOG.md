@@ -20,6 +20,9 @@ Scenes that are slowed down move smoothly now, they stuttered before.
 
 The length on the page of a cut now counts scenes that are slowed down or held.
 
+A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,
+and its songs and trailers go under it.
+
 ## 0.1.15
 
 **Clearer pages.** Changes across the app, from a look at every page:

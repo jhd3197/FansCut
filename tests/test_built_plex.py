@@ -230,6 +230,29 @@ def test_a_library_that_has_the_output_folder_is_used_as_it_is(client, plex, tmp
 
 
 @needs_ffmpeg
+def test_a_movie_somebody_added_by_hand_is_known(client, plex):
+    client.core.cfg.library.plex.movie_sections = ["Movies"]  # not the one it gets into
+    tid = cut(client)
+    seen = client.get(f"/api/cuts/{tid}/in-plex").json()
+    assert seen["added"] is None
+    film = next(Path(seen["folder"]).glob("*.mkv"))
+    # its folder joins a library in Plex itself
+    plex.library("Cuts")
+    plex.sections[1]["Location"] = [{"path": seen["folder"]}]
+    plex.items[str(film)] = "777"
+    assert client.get(f"/api/cuts/{tid}/in-plex").json()["added"] is None  # it was just asked
+    client.core.built_in_plex._ask.clear()
+    plex.calls.clear()
+    seen = client.get(f"/api/cuts/{tid}/in-plex").json()
+    assert seen["added"] == {"library": "Cuts"} and not seen["old"]
+    assert client.get(f"/api/cuts/{tid}/plex").json()["url"].endswith("%2F777")
+    assert not plex.calls  # nothing is changed in Plex for that
+    # it is no film of its own any more, and a new build shows up there by itself
+    assert len(client.get("/api/library/movies").json()["movies"]) == 2
+    assert "in Cuts" in build(client, tid)["plex"]
+
+
+@needs_ffmpeg
 def test_what_is_in_the_way_is_said(client, plex, tmp_path):
     tid = cut(client)
     folder = client.get(f"/api/cuts/{tid}/in-plex").json()["folder"]

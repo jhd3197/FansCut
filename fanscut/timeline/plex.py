@@ -9,6 +9,7 @@ A trailer, a song or a short goes under its film instead (teaser.py)."""
 from __future__ import annotations
 
 import contextlib
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,12 +27,14 @@ if TYPE_CHECKING:
 
 KIND = "cut_plex"
 ITEM = "cut"  # its kind in the plex_items table
+ASK_AGAIN = 60.0  # seconds until Plex is asked again whether it has a cut
 
 
 class BuiltInPlex:
     def __init__(self, core: Core):
         self.core = core
         self.trailers = teaser.Trailers(core)
+        self._ask: dict[str, float] = {}  # when to look for a cut in Plex again
 
     def built(self, tid: str) -> list[Path]:
         """The files of the cut's last build that are still there, or the film of it that was
@@ -50,10 +53,38 @@ class BuiltInPlex:
     def _item(self, tid: str) -> dict[str, Any] | None:
         return next((i for i in self.core.plex_items(ITEM) if i["ref"] == tid), None)
 
+    def there(self, tid: str) -> dict[str, Any] | None:
+        """What is in Plex of this cut: also when somebody added its folder there by hand. That is
+        asked now and then until it is found, and then it counts like one added here."""
+        if (item := self._item(tid)) or not self.core.in_plex.set_up():
+            return item
+        doc, _key, _report = self.core._timeline_ctx(tid)
+        now = time.monotonic()
+        if now < self._ask.get(tid, 0.0) or teaser.goes_under(doc) is not None:
+            return None
+        files = self.built(tid)
+        if len(doc["parts"]) != 1 or not files:
+            return None
+        if "plex" in self.core.library.list_movies()[1]:
+            return None  # it didn't answer just now, and a page would wait for it again
+        self._ask[tid] = now + ASK_AGAIN
+        with contextlib.suppress(AppError, ClientError):
+            folder, section = self.place(files[0].parent)
+            found = section and self.core.in_plex.listed(section["key"], tail(str(files[0])))
+            if section and found:
+                self._remember(tid, found, files[0], folder, section)
+        return self._item(tid)
+
+    def _remember(self, tid: str, item: str, film: Path, folder: str,
+                  section: dict[str, Any]) -> None:
+        self.core._remember_plex(ITEM, tid, item, film.stem, {
+            "section": section["key"], "library": section["title"], "file": str(film),
+            "folder": folder})
+
     def view(self, tid: str) -> dict[str, Any]:
-        """Where the cut stands with Plex. Asks nothing of Plex, which may be off."""
+        """Where the cut stands with Plex. Never waits for a Plex that is off."""
         doc, key, _report = self.core._timeline_ctx(tid)  # 404 for one that isn't there
-        files, item = self.built(tid), self._item(tid)
+        files, item = self.built(tid), self.there(tid)
         job = next((j for j in self.core.jobs.list(limit=200)
                     if j["kind"] == KIND and j["payload"].get("timeline_id") == tid), None)
         at = item["detail"] if item else {}
@@ -148,9 +179,7 @@ class BuiltInPlex:
                            "choose Add to Plex again in a minute")
         ctx.phase(3, 3, "Sending the cover")
         self._cover(tid, film, item)
-        self.core._remember_plex(ITEM, tid, item, film.stem, {
-            "section": section["key"], "library": section["title"], "file": str(film),
-            "folder": folder})
+        self._remember(tid, item, film, folder, section)
         self._with_it(tid, film.parent)
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}
 
