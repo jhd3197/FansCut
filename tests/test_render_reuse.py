@@ -89,8 +89,12 @@ def test_the_pieces_go_even_when_windows_holds_one_for_a_moment(tmp_path, monkey
 
 
 def make(monkeypatch, breaks, lanes=3, cancel=None, sound=True):
-    """Runs seven pieces and the sound; `breaks(name, others running)` says which fail."""
+    """Runs seven pieces and the sound; `breaks(name, others running)` says which fail.
+
+    The first ones wait until all that should run together do: a busy computer can start a
+    thread late."""
     lock, running, most, order = threading.Lock(), set(), [], []
+    together, all_here = lanes + bool(sound) if lanes > 1 else 1, threading.Event()
 
     def ffmpeg_run(command, _seconds, on_progress, stop):
         with lock:
@@ -98,8 +102,12 @@ def make(monkeypatch, breaks, lanes=3, cancel=None, sound=True):
             most.append(len(running - {"sound"}))
             order.append(command[0])
             broken = breaks(command[0], len(running) - 1)
+            if len(running) == together:
+                all_here.set()
         try:
-            for k in range(4):
+            assert all_here.wait(30), f"{together} should run at the same time"
+            # the sound ends first, and no fourth piece may take its place
+            for k in range(1 if command[0] == "sound" else 4):
                 time.sleep(0.01)
                 on_progress(k / 4)
                 if stop.is_set():
