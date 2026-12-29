@@ -9,6 +9,7 @@ import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { GOING, longTime, secondsLeft } from '../lib/jobs.js';
 import { FILM_COLOURS, bandPath, jobsOf, stageOf, stepOf, titleSize } from '../lib/making.js';
 import { useApi } from '../lib/store.js';
+import { fmtTime } from '../lib/time.js';
 import { plexStep } from '../lib/virtual.js';
 import { filmsInWords, listed, sentence } from '../lib/words.js';
 import { ArtPoster, Poster, enc } from '../components/kit.jsx';
@@ -16,6 +17,7 @@ import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
 import { CutDetail, weakCount } from './CutDetail.jsx';
 import { SuggestionPage } from './Suggestion.jsx';
+import { Extras } from './MakeExtras.jsx';
 import { useUpdates } from '../lib/updates.js';
 import './Make.css';
 
@@ -53,16 +55,17 @@ function Film({ film, i, runtime, made }) {
 // Ready: the button, how long it takes, and the two things worth asking. `fast`: the smaller
 // version in 1080p, when the best one doesn't fit on the disk.
 function Ready({ view, card: own, plex, making, make, again, fast = false }) {
-  const film = plex && view.parts === 1; // a cut in several parts is a show to Plex
+  const film = plex && view.parts === 1 && !view.waits; // a cut in several parts is a show to Plex
   const [toPlex, setToPlex] = useState(true);
   const [card, setCard] = useState(true);
   const time = own && card ? own : view.seconds;
   return (
     <>
       <div className="make-go">
-        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : 'Make this movie'}</button>
+        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
         {time != null && <p>About {longTime(time)}, then it’s in {film && toPlex ? 'Plex' : 'your FansCut folder'}.</p>}
       </div>
+      {plex && view.waits && <Later view={view} />}
       {(film || own) && (
         <div className="make-checks">
           {film && <Check on={toPlex} set={setToPlex}>Put it in Plex</Check>}
@@ -72,6 +75,9 @@ function Ready({ view, card: own, plex, making, make, again, fast = false }) {
     </>
   );
 }
+
+// It came with a cut that isn't in Plex, and in Plex it goes under that one.
+const Later = ({ view }) => <p className="make-p">In Plex it goes under {view.extra_of.title}, as soon as {view.extra_of.title} is there.</p>;
 
 // It would fill the disk: said before the button is pressed.
 function NoRoom({ view, card, plex, making, make, look }) {
@@ -131,12 +137,13 @@ function Done({ tid, plex, view, job }) {
   useEffect(() => { reload(); }, [reload, job]); // it was asked before there was a movie
   usePoll(reload, 2000, step === 'adding');
   const add = () => act(async () => { await api(`/cuts/${enc(tid)}/plex`, { method: 'POST' }); await reload(); });
-  const film = view.parts === 1;
+  const film = view.parts === 1 && !s?.waits;
   return (
     <>
       <p className="make-big">{step === 'added' ? 'It’s in Plex.' : step === 'adding' ? 'Putting it in Plex.' : 'It’s made.'}</p>
       {step === 'failed' && <p className="make-p is-look" role="alert">It isn’t in Plex yet: {s.job.message}</p>}
       {step !== 'added' && s?.folder && <p className="make-p make-path">It’s in {s.folder}</p>}
+      {plex && s?.waits && view.extra_of && <Later view={view} />}
       <div className="make-acts">
         {step === 'added' && <button type="button" className="cta grow" onClick={() => act(() => openInPlex(`/cuts/${enc(tid)}/plex`))}>Watch in Plex</button>}
         {film && ['new', 'old', 'failed'].includes(step) && s.built > 0 && <button type="button" className="cta grow" disabled={busy} onClick={add}>{step === 'old' ? 'Update it in Plex' : 'Put it in Plex'}</button>}
@@ -273,6 +280,8 @@ export function Make({ url, tid: given }) {
   const card = settings.data?.env_locked?.includes('ffmpeg.nvenc') ? null : view?.card; // it can't be turned on from here
   const n = view?.films.length || 0;
   const tagline = view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
+  const short = Boolean(view?.type) && view.type !== 'movie';
+  const of = view?.extra_of; // the cut it came with
   const poster = tid ? `/api/timelines/${enc(tid)}/poster?w=800` : view?.poster || listedAs?.poster;
   const failure = [jobs.render, jobs.sync].find((j) => j?.status === 'failed')?.message;
 
@@ -283,7 +292,7 @@ export function Make({ url, tid: given }) {
         <div className="make-top">
           <div className="make-main">
             <h1 className={`make-h1 is-${titleSize(title)}`}>{title || 'This cut'}</h1>
-            <p className="make-tag">{sentence(tagline)}{view && !/\d/.test(tagline) && ` ${n > 1 ? `${filmsInWords(n)} as one movie` : 'A movie'} of ${longTime(view.runtime)}.`}</p>
+            <p className="make-tag">{sentence(tagline)}{view && !/\d/.test(tagline) && ` ${short ? `A ${view.type} of ${fmtTime(view.runtime)}` : `${n > 1 ? `${filmsInWords(n)} as one movie` : 'A movie'} of ${longTime(view.runtime)}`}.`}{of && <> It comes with {of.id ? <Link to={`/cuts/${enc(of.id)}`}>{of.title}</Link> : of.title}.</>}</p>
             <div className="make-now" aria-live="polite">
               {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
               {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
@@ -305,6 +314,7 @@ export function Make({ url, tid: given }) {
           </div>
           <CutPoster src={poster} title={title || 'the cut'} view={view} />
         </div>
+        {view?.extras > 0 && view.repo && <Extras url={view.repo} title={title} jobs={jobsQ.data?.jobs || []} onChange={reloadJobs} />}
         {view && (
           <section className="make-from" aria-labelledby="make-from">
             <div className="make-from-head">

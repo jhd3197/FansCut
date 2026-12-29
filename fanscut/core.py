@@ -1024,7 +1024,7 @@ class Core:
         from .timeline import teaser
 
         if teaser.goes_under(doc) is not None:
-            return teaser.name(doc["title"])
+            return teaser.name(doc)
         series = self._timeline_series_title(key, doc)
         if key.startswith("movie:") and series == doc["title"]:
             return plan.safe_name(series)  # a cut of films, with a name of its own
@@ -1084,7 +1084,7 @@ class Core:
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality,
-                                 stereo=teaser.is_teaser(doc),
+                                 stereo=teaser.is_short(doc),
                                  hdr_params=self._hdr_params if reusing else None,
                                  old=self._film_there(out) if reusing else None)
             parts.append({"part": pi + 1, "title": part["title"], "mode": rp.mode,
@@ -1122,12 +1122,14 @@ class Core:
 
     def _timeline_part_path(self, show: str, doc: dict[str, Any], pi: int,
                             part_title: str) -> Path:
+        from .timeline import recipe as tl_recipe
         from .timeline import render as tl_render
         from .timeline import teaser
 
         ext = self.cfg.ffmpeg.container
         if teaser.goes_under(doc) is not None:  # named so, no media server takes it for a film
-            return self.cfg.output_dir / show / f"{show}-trailer.{ext}"
+            suffix = teaser.KINDS[tl_recipe.cut_type(doc)].suffix
+            return self.cfg.output_dir / show / f"{show}{suffix}.{ext}"
         if len(doc["parts"]) == 1:  # a single-part edit is a movie to Plex
             return self.cfg.output_dir / show / f"{show}.{ext}"
         return (self.cfg.output_dir / show / "Season 01"
@@ -1247,7 +1249,7 @@ class Core:
                 old = None if payload.get("refresh") else self._film_there(out)
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
-                                     quality=quality, old=old, stereo=teaser.is_teaser(doc),
+                                     quality=quality, old=old, stereo=teaser.is_short(doc),
                                      comment=sign)
                 # a fast build never stands in for a best one, nor the other way round
                 h = self._part_hash(tid, pi, quality, cut, rp, amap)
@@ -1265,7 +1267,7 @@ class Core:
                         rp = plan.build_plan(graded, self.cfg.ffmpeg, out, workdir,
                                              self.prober, mode=mode, audio_map=amap,
                                              hdr_params=self._hdr_params, quality=quality,
-                                             old=old, stereo=teaser.is_teaser(doc),
+                                             old=old, stereo=teaser.is_short(doc),
                                              comment=sign)
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
                               f" · {self._how(rp)}")
@@ -2016,7 +2018,7 @@ class Core:
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
         shows = {s.tvdb_id: s for s in series if s.tvdb_id}
         installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
-            "SELECT repo, timeline_id FROM installs")}
+            "SELECT repo, timeline_id FROM installs WHERE path = ?", (community.MAIN,))}
         out = []
         stars = self._stars()
         for e in self._index():
@@ -2068,21 +2070,27 @@ class Core:
                 art.append(art_ref(hit))
         return out, art
 
-    def install_cut(self, url: str, ref: str | None = None) -> dict[str, Any]:
-        """Fetch fanscut.json from a cut repo at its branch head and install or update it."""
+    def install_cut(self, url: str, ref: str | None = None, extra: str = "") -> dict[str, Any]:
+        """Install or update the main cut of a repo at its branch head, or one of its extras
+        (extra = "cuts/first-song.cut.json"). The extras that are here follow the main cut."""
         from . import community
-        from .timeline import recipe as tl_recipe
 
         repo = community.parse_repo(url)
-        gh = self._github()
-        branch, sha = gh.head(repo, ref)
-        try:
-            doc = json.loads(gh.raw(repo, sha, "fanscut.json"))
-        except ValueError as exc:
-            raise community.CommunityError("fanscut.json is not valid JSON") from exc
-        doc = self._fill_movie_durations(doc)
-        clean = tl_recipe.validate(doc)
-        row = self.db.one("SELECT * FROM installs WHERE repo = ?", (repo.slug,))
+        branch, sha = self._github().head(repo, ref)
+        done = self._install(repo, branch, sha, extra or community.MAIN)
+        if not extra:
+            for row in self.db.query("SELECT path FROM installs WHERE repo = ? AND path != ?"
+                                     " AND sha != ?", (repo.slug, community.MAIN, sha)):
+                with contextlib.suppress(AppError):  # gone from the repo: what is here stays
+                    self._install(repo, branch, sha, row["path"])
+        return done
+
+    def _install(self, repo: Any, branch: str, sha: str, path: str) -> dict[str, Any]:
+        from . import community
+
+        clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
+                                   self._fill_movie_durations)
+        row = self.db.one("SELECT * FROM installs WHERE repo = ? AND path = ?", (repo.slug, path))
         now = _dt.datetime.now().isoformat(timespec="seconds")
         summary = ""
         old = self.db.one("SELECT doc FROM timelines WHERE id = ?",
@@ -2099,10 +2107,11 @@ class Core:
         poster = self._fetch_poster(repo.slug, clean.get("poster") or next(
             (e["poster"] for e in self._index() if e["slug"] == repo.slug), ""), tid)
         self.db.execute(
-            "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, installed_at,"
-            " updated_at) VALUES (?,?,?,?,?,COALESCE((SELECT installed_at FROM installs WHERE"
-            " timeline_id = ?), ?),?)",
-            (tid, repo.slug, branch, sha, poster or (row["poster"] if row else ""), tid, now, now))
+            "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
+            " installed_at, updated_at) VALUES (?,?,?,?,?,?,COALESCE((SELECT installed_at FROM"
+            " installs WHERE timeline_id = ?), ?),?)",
+            (tid, repo.slug, branch, sha, poster or (row["poster"] if row else ""), path, tid,
+             now, now))
         rebuild: list[str] = []
         opt = self.db.one("SELECT auto_rebuild FROM timelines WHERE id = ?", (tid,))
         if summary and opt and opt["auto_rebuild"]:  # an update to a cut set to rebuild itself
@@ -2144,13 +2153,38 @@ class Core:
             return ""  # a poster is a nicety; the install still counts
         return community.save_poster(data, ext, self.cfg.data_dir / "posters", tid)
 
+    def main_cut(self, repo: str) -> tuple[str | None, str]:
+        """(id, title) of the main cut of a repo: the one added from there, or the one its maker
+        has here under that id. No id: it isn't in My cuts."""
+        from . import community
+
+        row = self.db.one(
+            "SELECT t.id, t.title FROM installs i JOIN timelines t ON t.id = i.timeline_id"
+            " WHERE i.repo = ? COLLATE NOCASE AND i.path = ?", (repo, community.MAIN)
+        ) or self.db.one("SELECT id, title FROM timelines WHERE json_extract(doc, '$.id') = ?"
+                         " COLLATE NOCASE AND json_extract(doc, '$.extra_of') IS NULL"
+                         " ORDER BY updated_at DESC", (repo,))
+        return (row["id"], row["title"]) if row else (None, repo.split("/")[-1])
+
+    def extras_of(self, tid: str) -> list[tuple[str, dict[str, Any]]]:
+        """(id, cut) of the trailer, songs and other cuts here that belong to this one."""
+        rows = self.db.query("SELECT id, doc FROM timelines WHERE"
+                             " json_extract(doc, '$.extra_of') IS NOT NULL")
+        docs = [(r["id"], json.loads(r["doc"])) for r in rows]
+        return [(i, d) for i, d in docs if self.main_cut(d["extra_of"])[0] == tid]
+
     def cut_updates(self) -> dict[str, Any]:
-        """Installed cuts whose repo moved on since install."""
+        """Installed cuts whose repo moved on since install. An extra is updated with its main
+        cut, so it is only named when that one isn't here."""
         from . import community
 
         out = []
         gh = self._github()
-        for r in self.db.query("SELECT * FROM installs"):
+        rows = self.db.query("SELECT * FROM installs")
+        main = {r["repo"] for r in rows if r["path"] == community.MAIN}
+        for r in rows:
+            if r["path"] != community.MAIN and r["repo"] in main:
+                continue
             try:
                 _branch, sha = gh.head(community.Repo(*r["repo"].split("/", 1)), r["ref"])
                 err = ""
@@ -2158,28 +2192,31 @@ class Core:
                 sha, err = r["sha"], str(exc)
             summary = ""
             if sha != r["sha"] and not err:
-                summary = self._update_summary(gh, r["repo"], sha, r["timeline_id"])
+                summary = self._update_summary(gh, r["repo"], sha, r["timeline_id"], r["path"])
             out.append({"id": r["timeline_id"], "repo": f"https://github.com/{r['repo']}",
                         "ref": r["ref"], "installed": r["sha"], "latest": sha,
                         "update": sha != r["sha"], "error": err, "summary": summary})
         return {"installs": out}
 
-    def _update_summary(self, gh: Any, slug: str, sha: str, tid: str) -> str:
+    def _update_summary(self, gh: Any, slug: str, sha: str, tid: str, path: str) -> str:
         """"2 episodes re-timed": the new recipe against the installed one. "" if unknown."""
         from . import community
 
         try:
-            new = json.loads(gh.raw(community.Repo(*slug.split("/", 1)), sha, "fanscut.json"))
+            new = json.loads(gh.raw(community.Repo(*slug.split("/", 1)), sha, path))
             row = self.db.one("SELECT doc FROM timelines WHERE id = ?", (tid,))
             return community.change_summary(json.loads(row["doc"]), new) if row else ""
         except (community.CommunityError, ValueError, TypeError, KeyError):
             return ""
 
     def update_cut(self, tid: str) -> dict[str, Any]:
+        from . import community
+
         row = self.db.one("SELECT * FROM installs WHERE timeline_id = ?", (tid,))
         if row is None:
             raise NotFoundError(f"{tid} was not installed from a repo")
-        return self.install_cut(f"https://github.com/{row['repo']}", row["ref"])
+        return self.install_cut(f"https://github.com/{row['repo']}", row["ref"],
+                                "" if row["path"] == community.MAIN else row["path"])
 
     # -- templates ----------------------------------------------------------------
     def template_doc(self, tid: str, params: dict[str, Any]) -> tuple[dict[str, Any], str]:

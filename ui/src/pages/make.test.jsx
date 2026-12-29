@@ -148,3 +148,33 @@ it('tells the short settings page from all of them', () => {
   const at = (search, hash = '') => allSettings({ search, hash });
   expect([at(''), at('?part=ai'), at('?section=ai'), at('?tab=ai'), at('', '#ai')]).toEqual([false, false, true, true, true]);
 });
+
+const extra = (more) => ({ file: 'cuts/first-song.cut.json', title: 'Tide song', tagline: '', type: 'song', runtime: 83, made: '', installed: null, updated: '', films: [{ title: 'Tide Pool', have: true, optional: false }], ...more });
+
+it('offers what else the repo has, and makes only the one that is pressed', async () => {
+  answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 2 }];
+  answers['/api/cuts/extras'] = [200, { extras: [extra(), extra({ file: 'cuts/trailer.cut.json', title: 'Tide trailer', type: 'trailer', runtime: 110, films: [{ title: 'Tide Pool Two', have: false, optional: false }] })] }];
+  answers['/api/cuts/make'] = [202, { id: 's1', title: 'Tide song', jobs: ['r'] }];
+  await open();
+  expect(box.textContent).toContain('More from Tide Pool, shorter');
+  expect(box.textContent).toContain('Song, 1:23');
+  expect(box.textContent).toContain('Needs Tide Pool Two');
+  expect(posted).toEqual([]);
+  answers['/api/cuts/extras'] = [200, { extras: [extra({ installed: 's1' })] }];
+  answers['/api/jobs'] = [200, { jobs: [{ id: 'r', kind: 'timeline_render', status: 'running', payload: { timeline_id: 's1' }, updated_at: '2026-12-28T11:00:00' }] }];
+  await act(async () => button('Make it').click());
+  await settle();
+  expect(posted).toEqual([['/api/cuts/make', { url: 'https://github.com/me/tide', extra: 'cuts/first-song.cut.json', to_plex: true }]]);
+  expect(box.textContent).toContain('Making it now');
+  expect(button('Make this movie')).toBeDefined(); // the main cut is as it was
+});
+
+it('says what an extra belongs to, and that it waits for it in Plex', async () => {
+  answers['/api/settings'] = [200, { library: { plex: { url: 'http://plex' } } }];
+  answers['/api/cuts/look'] = [200, { ...look, title: 'Tide trailer', tagline: '', runtime: 110, type: 'trailer', extras: 0, waits: true, extra_of: { id: 't1', title: 'Tide' } }];
+  await open();
+  expect(box.textContent).toContain('A trailer of 1:50. It comes with Tide.');
+  expect(box.textContent).toContain('In Plex it goes under Tide, as soon as Tide is there.');
+  expect(box.textContent).not.toContain('Put it in Plex');
+  expect(button('Make this trailer')).toBeDefined();
+});

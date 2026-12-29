@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..render import ffmpeg
 from .effects import FX_KEYS, out_duration
+from .teaser import FOLDERS
 
 if TYPE_CHECKING:
     from ..core import Core
@@ -148,7 +149,8 @@ def _videos(folder: Path, deep: int) -> Iterator[Path]:
         if e.name.startswith("."):
             continue
         if e.is_dir():
-            if deep and not e.name.startswith("Season "):
+            # what goes under a movie is a copy of a film that is somewhere else
+            if deep and e.name not in FOLDERS and not e.name.startswith("Season "):
                 yield from _videos(Path(e.path), deep - 1)
         elif e.name.lower().endswith(VIDEO) and not Path(e.name).stem.endswith(".part"):
             yield Path(e.path)

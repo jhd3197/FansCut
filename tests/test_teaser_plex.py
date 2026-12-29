@@ -24,7 +24,7 @@ SHOW = "Harbor Lights (2005) {tvdb-555}"
 
 
 def is_trailer(f: Path) -> bool:
-    return f.stem.endswith("-trailer") or f.parent.name.lower() == "trailers"
+    return f.stem.endswith(("-trailer", "-short")) or f.parent.name.lower() in ("trailers", "shorts")
 
 
 class TrailerPlex(FolderPlex):
@@ -292,8 +292,9 @@ def test_what_a_teaser_goes_under():
     for no in (doc("M1", "M2"), doc("M1", "S01E01"), doc("M1", category="Short"), doc(),
                doc("M1", parts=2), {"parts": [], "title": "x"}):
         assert teaser.goes_under(no) is None
-    assert teaser.name("Tide Pool: Two") == "Tide Pool Two teaser"
-    assert teaser.name("The Tide Teaser") == "The Tide Teaser"
+    assert teaser.name({"title": "Tide Pool: Two", "type": "trailer"}) == "Tide Pool Two teaser"
+    assert teaser.name({"title": "The Tide Teaser", "type": "trailer"}) == "The Tide Teaser"
+    assert teaser.name({"title": "Tide Pool", "type": "song"}) == "Tide Pool song"
 
 
 def test_the_shows_folder_is_the_one_plex_names(cfg):
@@ -327,3 +328,53 @@ def test_the_mark_is_kept_on_the_cut(client):
     assert teaser.is_teaser(json.loads(row["doc"]))
     client.core.shares._mark(tid, False)
     assert client.get(f"/api/cuts/{tid}/in-plex").json()["under"] == ""
+
+
+def extra(client, title, kind) -> str:
+    at = {"song": 1.5, "trailer": 2.5}[kind]
+    parts = [{"title": title, "segments": [{"src": s, "start": at, "end": at + 1}
+                                           for s in ("M902", "M901")]}]
+    return cut(client, title, films=(901, 902), category="", type=kind,
+               extra_of="harbor/both-tides", parts=parts)
+
+
+@needs_ffmpeg
+def test_an_extra_goes_under_its_cut(client, plex, tmp_path):
+    song = extra(client, "Both Tides song", "song")
+    made = build(client, song)
+    assert Path(made["outputs"][0]).name == "Both Tides song-short.mkv"
+    seen = client.get(f"/api/cuts/{song}/in-plex").json()
+    assert seen["waits"] and seen["added"] is None
+    assert "is not in Plex yet" in add(client, song)["job"]["message"]
+
+    # the cut goes into Plex, and what was made before goes with it
+    main = cut(client, "Both Tides", films=(901, 902), category="", id="harbor/both-tides")
+    movie = Path(build(client, main, to_plex=True)["outputs"][0])
+    seen = client.get(f"/api/cuts/{song}/in-plex").json()
+    assert seen["job"]["message"] == "It is in Plex, under Both Tides", seen
+    assert not seen["waits"] and seen["added"] == {"library": "FansCut movies"}
+    assert "Shorts/Both Tides song.mkv" in there(movie.parent)
+
+    # and one made after it goes there by itself
+    trailer = extra(client, "Both Tides trailer", "trailer")
+    build(client, trailer, to_plex=True)
+    seen = client.get(f"/api/cuts/{trailer}/in-plex").json()
+    assert seen["under"] == "Both Tides" and seen["added"]
+    assert "Trailers/Both Tides trailer.mkv" in there(movie.parent)
+
+    # the copy is not taken for the movie, nor for a film
+    assert client.get(f"/api/cuts/{main}/films").json()["made"] == str(movie.parent)
+    films = client.get("/api/library/movies?refresh=true").json()["movies"]
+    assert sorted(m["title"] for m in films) == ["Tide Pool", "Tide Pool Two"]
+    client.delete(f"/api/timelines/{trailer}")
+    assert not (movie.parent / "Trailers").exists() and movie.is_file()
+
+
+@needs_ffmpeg
+def test_a_song_of_one_film_goes_under_it(client, plex, films):
+    tid = cut(client, category="", type="song")
+    build(client, tid)
+    plex.extras.clear()
+    client.post(f"/api/cuts/{tid}/plex")
+    client.core.worker.run_pending()
+    assert "Shorts/Song.mkv" in there(films / POOL)

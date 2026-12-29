@@ -10,7 +10,7 @@ import { askTo } from '../lib/agent.js';
 import { rise } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
-import { isTeaser, plexStep, underHow } from '../lib/virtual.js';
+import { cutType, plexStep, underHow } from '../lib/virtual.js';
 import { flatSegments } from '../lib/timeline.js';
 import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
 import { useApi } from '../lib/store.js';
@@ -366,7 +366,7 @@ export function BuildBand({ id, tl, report, segs, total, jobs, plex, onSynced })
   const stamp = (s) => String(s || '').slice(0, 19);
   const built = render?.status === 'done' && stamp(render.updated_at) >= stamp(tl.updated_at);
   const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
-  const { data: at } = useApi(film && isTeaser(doc.category) ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
+  const { data: at } = useApi(film && cutType(doc) !== 'movie' ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
 
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);

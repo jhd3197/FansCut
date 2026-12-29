@@ -342,8 +342,13 @@ def _v18() -> str:
     return "ALTER TABLE renders ADD COLUMN pieces TEXT NOT NULL DEFAULT '';"
 
 
+def _v19() -> str:
+    # A repo can hold more than its main cut: which of its files this one came from.
+    return "ALTER TABLE installs ADD COLUMN path TEXT NOT NULL DEFAULT 'fanscut.json';"
+
+
 MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11,
-                                       _v12, _v13, _v14, _v15, _v16, _v17, _v18]
+                                       _v12, _v13, _v14, _v15, _v16, _v17, _v18, _v19]
 
 
 

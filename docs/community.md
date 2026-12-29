@@ -50,8 +50,38 @@ A film is found by its TMDB id. Virtual movies also find it by title and year, f
 of plain folders. Your release can be another one than the sharer's; the fingerprints find
 the same places in it.
 
-A teaser you add goes [under its film in Plex](timelines.md#a-teaser-goes-under-its-film)
-once you built it, as the film's trailer.
+A trailer you add goes [under its film in Plex](timelines.md#trailers-and-songs-go-under-their-film)
+once you built it.
+
+If the cut comes with trailers or songs, its page lists them under **More from** and its name.
+**Make it** makes that one and nothing else.
+
+## Trailers and songs in the same repository
+
+A repository has one main cut, `fanscut.json`. It can have more next to it, each in a file of its
+own in the folder `cuts`:
+
+```
+fanscut.json
+cuts/trailer.cut.json
+cuts/harbor-song.cut.json
+```
+
+The main cut lists them, in the order people see them:
+
+```json
+"extras": ["cuts/trailer.cut.json", "cuts/harbor-song.cut.json"]
+```
+
+- **The name ends in `.cut.json`.** Before that come small letters, digits and hyphens. There can
+  be 20.
+- **The type is inside the file:** `"type": "trailer"` or `"type": "song"`. Without a type it is
+  another movie. `"teaser"` works too, and means trailer.
+- **Everything else is as in any [cut file](timelines.md).** Each has its own title, films and
+  fingerprints. An extra can't have extras.
+
+FansCut finds only what the main cut lists. When the main cut gets a new version, the extras
+somebody made follow it. FansCut 0.1.14 and older show the main cut and leave the rest out.
 
 A link to a cut opens a page on fanscut.com with a button that opens the cut in your own
 FansCut. The website doesn't list the shared cuts or say what is in one. If your FansCut runs
@@ -77,6 +107,8 @@ more when you open a link to a cut it doesn't know yet. The service is in this r
 | `GET /api/community` | The shared cuts, what you have for each, and which of yours to ask about |
 | `GET /api/community/{id}` | One of them |
 | `POST /api/community/{id}/add` | Make it from your files |
+| `GET /api/cuts/extras?url=` | The trailers and songs in the repository of a cut |
+| `POST /api/cuts/make` | Make a cut from a repository: `{"url": ""}`, and `"extra": "cuts/trailer.cut.json"` for one of those |
 | `DELETE /api/community/{id}` | Take your own one down |
 | `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |
 | `POST /api/community/mine/{kind}/{id}` | Share it, or send its changes: `{"name": "", "note": "", "by": "", "teaser": false}` |

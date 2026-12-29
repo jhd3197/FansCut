@@ -18,6 +18,7 @@ from marcarr.common.errors import NotFoundError
 from .art import art_ref
 from .library import check, known
 from .posters import FilmPosters
+from .timeline.recipe import cut_type
 
 if TYPE_CHECKING:
     from .core import Core
@@ -387,6 +388,7 @@ def all_cuts(core: Core) -> dict[str, Any]:
             "episode_ids": [k for k, s in srcs.items() if s.get("kind", "episode") == "episode"],
             "credits": doc.get("credits", {}), "updated_at": r["updated_at"],
             "version": doc.get("version") or doc.get("credits", {}).get("version", ""),
+            "type": cut_type(doc),
             "category": doc.get("category", ""), "tagline": doc.get("tagline", ""),
             "repo": installs.get(r["id"], ""),
             "poster": str(own.stat().st_mtime_ns) if own else "",

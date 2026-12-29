@@ -419,7 +419,7 @@ class Shares:
         goes under its film."""
         doc = self._doc("timeline", xid)
         if teaser.is_teaser(doc) != on:
-            doc["category"] = teaser.CATEGORY if on else ""
+            doc["type"] = teaser.TRAILER if on else "movie"
             self.core.db.execute("UPDATE timelines SET doc = ? WHERE id = ?", (dumps(doc), xid))
 
     def submit(self, kind: str, xid: str, name: str, by: str, note: str,
@@ -500,7 +500,7 @@ class Shares:
         else:
             cut = recipe.validate(self.core._fill_movie_durations(doc))
             if entry["teaser"]:
-                cut["category"] = teaser.CATEGORY
+                cut["type"] = teaser.TRAILER
             tl = self.core.create_timeline(self.core._timeline_key(cut), cut)
             kind, xid = "timeline", tl["id"]
             missing = [m["note"] or m["src"] for m in tl["missing"]

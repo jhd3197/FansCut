@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**A cut can bring a trailer and songs.** The page of a cut from GitHub lists what else is in its
+repository, and each one has a button of its own. You only make the ones you want. In Plex they
+go under the movie you made from that cut: trailers with its trailers, songs with its shorts. If
+that movie isn't in Plex yet, they wait and are added with it.
+
+**A cut file says what it is.** `"type"` is `movie`, `trailer` or `song`. A teaser is a trailer
+now, and the ones you have keep working. The main cut of a repository stays `fanscut.json` and
+names the others under `extras`. [How to add them](docs/community.md#trailers-and-songs-in-the-same-repository).
+
 ## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet

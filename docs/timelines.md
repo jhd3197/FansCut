@@ -33,22 +33,28 @@ If one of your Plex libraries already has the output folder, FansCut uses that
 one. Plex must be able to open the output folder: on another computer or in a
 container, [give both the same folder](docker.md#plex-and-the-output-folder).
 
-### A teaser goes under its film
+### Trailers and songs go under their film
 
-A teaser is no film of its own, also when it has the film's name. **Add to Plex** puts it
+A trailer is no film of its own, also when it has the film's name. **Add to Plex** puts it
 under the film, or the show, as its trailer. Plex takes a trailer only from the film's own
 folder, so FansCut puts a copy there, in `Trailers`. It is the one thing FansCut ever writes
 in your library. It never writes over a file that was there, and the copy goes away when you
 delete the cut. What you built stays in the output folder.
 
-This is for a cut made from one film or one show, with the category "Teaser" or "Trailer" in
-its cut file: a trailer you started on a film's page, a teaser from the community, or a cut
-you ticked as a teaser when you shared it. A teaser of several films is a film to Plex, like
-any other cut.
+This is for a cut with `"type": "trailer"` in its cut file: a trailer you started on a film's
+page, a teaser from the community, or a cut you ticked as a teaser when you shared it. A song,
+`"type": "song"`, works the same way and goes in `Shorts`. Older cut files say it with the
+category "Teaser" or "Trailer", and that still counts.
+
+- **Made from one film or one show,** it goes under that one.
+- **[In the repository of a cut](community.md#trailers-and-songs-in-the-same-repository),** it goes
+  under the movie you made from that cut. If that movie isn't in Plex yet, the trailer waits and is
+  added with it.
+- **Made from several films, on its own,** it is a film to Plex, like any other cut.
 
 The film needs a folder of its own, and FansCut must be allowed to write in it. In a
-container the library is often read-only; then build the teaser without Plex and copy the
-file to the film's `Trailers` folder yourself. A teaser always has stereo sound in AAC, which
+container the library is often read-only; then build the trailer without Plex and copy the
+file to the film's `Trailers` folder yourself. Trailers and songs always have stereo sound in AAC, which
 browsers and chat apps can play too.
 
 ### A cut in several parts

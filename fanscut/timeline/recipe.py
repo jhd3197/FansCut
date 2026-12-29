@@ -14,6 +14,11 @@ seconds, ordering, and lossy cut-point anchors.
      "notes": ["The songs stay in.", "..."],
      "credits": {"author": "...", "based_on": "...", "license": "..."}}
 
+`type` says what the cut is: "movie" (the same as leaving it out; several parts are a show),
+"trailer" or "song", which is scenes over one of the film's own songs or speeches. `extras`
+names the other cut files in the same repo ("cuts/first-song.cut.json"), and `extra_of` in such
+a file is the repo ("owner/name") whose main cut it belongs to; adding it from there fills it in.
+
 `desc` says what a scene is; `note` is what its author has to say about it, and `notes` about
 the whole cut. All three are optional.
 
@@ -52,6 +57,11 @@ MIN_AUDIO = 5  # bytes: one row of 39 bits
 MAX_TOGGLES = 50
 MAX_VARIANTS = 20
 MAX_NOTES = 50  # on the whole cut
+MAX_EXTRAS = 20
+TYPES = ("movie", "trailer", "song")
+EXTRA_RE = re.compile(r"^cuts/[a-z0-9][a-z0-9-]{0,59}\.cut\.json$")
+REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
+TRAILER_WORD = re.compile(r"\b(teaser|trailer)\b", re.I)
 TOLERANCE = 5.0  # a cut may point up to this far past the stated duration
 
 
@@ -68,6 +78,28 @@ def _text(v: Any, what: str, limit: int, required: bool = True) -> str:
     if len(v) > limit:
         raise TimelineError(f"{what}: over {limit} characters")
     return v
+
+
+def cut_type(doc: dict[str, Any]) -> str:
+    """What the cut is, one of TYPES. Up to 0.1.14 only the category said that it is a trailer."""
+    return doc.get("type") or (
+        "trailer" if TRAILER_WORD.search(doc.get("category") or "") else "movie")
+
+
+def _type(v: Any) -> str:
+    v = "trailer" if v == "teaser" else v  # one thing, two words
+    if v not in TYPES:
+        raise TimelineError(f"type: want {' | '.join(TYPES)}")
+    return str(v)
+
+
+def _extras(v: Any) -> list[str]:
+    if not isinstance(v, list) or len(v) > MAX_EXTRAS:
+        raise TimelineError(f"extras: expected a list of at most {MAX_EXTRAS}")
+    for path in v:
+        if not isinstance(path, str) or not EXTRA_RE.match(path):
+            raise TimelineError("extras: want files like cuts/first-song.cut.json")
+    return list(dict.fromkeys(v))
 
 
 def _num(v: Any, what: str) -> float:
@@ -330,6 +362,14 @@ def validate(doc: Any) -> dict[str, Any]:
     for k, limit in (("category", 40), ("tagline", 80), ("id", 120), ("version", 40)):
         if doc.get(k) is not None:
             out[k] = _text(doc[k], k, limit, required=False)
+    if doc.get("type") is not None:
+        out["type"] = _type(doc["type"])
+    if doc.get("extras"):
+        out["extras"] = _extras(doc["extras"])
+    if doc.get("extra_of") is not None:
+        if not isinstance(doc["extra_of"], str) or not REPO_RE.match(doc["extra_of"]):
+            raise TimelineError('extra_of: want a repo like "owner/name"')
+        out["extra_of"] = doc["extra_of"]
     return out
 
 

@@ -267,8 +267,9 @@ export function plexStep(s) {
   return s.job?.status === 'failed' ? 'failed' : 'new';
 }
 
-// A teaser goes under its film in Plex, which takes a trailer only from the film's own folder.
-export const isTeaser = (category) => /\b(teaser|trailer)\b/i.test(category || '');
+// What a cut is: 'movie', 'trailer' or 'song'. Up to 0.1.14 only its category said it's a trailer.
+// In Plex the last two go under their film, which takes them only from its own folder.
+export const cutType = (doc) => doc?.type || (/\b(teaser|trailer)\b/i.test(doc?.category || '') ? 'trailer' : 'movie');
 export const underHow = (title) => `FansCut puts a copy in the folder of ${title} for that.`;
 
 // Where it stands with its better copies: '' (not known yet), 'none', 'partly' and 'made' (off,
