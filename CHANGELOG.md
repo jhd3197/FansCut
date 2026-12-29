@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.17
 
 A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,
 and its songs and trailers go under it.
@@ -22,6 +22,8 @@ scenes that can start a few seconds early.
 
 A show without its openings and recaps is still copied, and its joins are clean now. A cut or a show
 that you made before stays as it is until you build it again.
+
+A cut with a caption can be shared in Community now.
 
 ## 0.1.16
 
