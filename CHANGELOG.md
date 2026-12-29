@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+A finished film with **Part 2** or **Part II** in its file name, such as `Tide.Pool.Part.2.mkv`,
+was taken for an unfinished download. **Health** warned about it, and with a second copy next to it
+the wrong file could be used.
+
 ## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet
