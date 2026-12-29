@@ -75,14 +75,18 @@ dry run: it builds and smoke-tests the full standalone matrix from the branch
 you select, and uploads the artifacts (`standalone-all`, including
 `SHA256SUMS`). It does not create a tag, a GitHub release, or a GHCR publish.
 
+`dev` is the exception: with `dev_docker_only`, a dry run on `dev` builds only the
+container image, so no download is tested. To try the downloads before a release,
+run it on a branch that is at the same commit as `dev`.
+
 To dry-run the docker-only dev-image path from a feature branch (the same
 path a push to `dev` uses), check **simulate_dev_push**. The reusable
 workflow builds the image and never logs in or pushes. That input is dry-run
 only: a run with `dry_run: false` fails fast. Until this input exists on
 `main`, dispatch it with the CLI against a branch that already has the field.
 
-From the CLI: `gh workflow run release.yml --ref dev -f dry_run=true`. Add
-`-f simulate_dev_push=true` for the docker-only path. Any branch works once
+From the CLI: `gh workflow run release.yml --ref your-branch -f dry_run=true`. Add
+`-f simulate_dev_push=true` for the docker-only path. Any other branch works once
 this workflow exists on the default branch (`main`). The branch part of
 asset names is sanitized to `[A-Za-z0-9._-]`.
 
