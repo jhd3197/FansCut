@@ -24,9 +24,11 @@ jobs:
           persist-credentials: false
       - name: Prepare WinGet on the disposable runner
         run: |
-          if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
+          # Server 2025 runners may have 1.11, which predates schema 1.28.
+          if (!(Get-Command winget -ErrorAction SilentlyContinue) -or
+              [version](winget --version).TrimStart('v') -lt [version]'1.28.0') {
             Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force -Scope CurrentUser
-            Repair-WinGetPackageManager -AllUsers
+            Repair-WinGetPackageManager -Latest -AllUsers
           }
           winget --version
           winget settings --enable LocalManifestFiles
@@ -80,7 +82,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: winget-manifest
           path: manifest
