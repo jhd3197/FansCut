@@ -19,6 +19,13 @@
 - The advanced editor has the app's colours, and is one column on a phone.
 - Two pages that ask for the same still at once both get it.
 
+**FansCut says when there is a newer version.** The menu shows it, and **Settings**, then **About**
+has the way to get it. FansCut asks GitHub once a day, sends nothing about you, and never updates by
+itself. To turn it off: **Settings**, **All**, **Caches & network**, **New versions**.
+
+The menu has a link to give FansCut a star on GitHub. FansCut also asks for one, once, after you get
+your first cut.
+
 ## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet

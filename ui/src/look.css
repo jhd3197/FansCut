@@ -31,7 +31,11 @@
 .places a[aria-current=page]:hover { background: var(--sky-hover); color: var(--on-sky); }
 .menu svg, .tabbar svg { flex: none; }
 .menu-n { margin-left: auto; font-size: 14px; font-variant-numeric: tabular-nums; }
-.menu-foot { margin-top: auto; padding: 10px; border-radius: 8px; font-size: 14px; color: var(--dim); }
+.menu-foot { margin-top: auto; display: flex; flex-direction: column; }
+.menu-foot a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 10px; border-radius: 8px; font-size: 14px; color: var(--dim); text-decoration: none; }
+.menu-foot a:hover { background: var(--raised); color: var(--porcelain); }
+.menu-foot .is-new { color: #F7E6BE; font-weight: 600; }
+.menu-new { width: 10px; height: 10px; border-radius: 50%; background: #F7E6BE; }
 
 /* a page that fills everything beside the menu */
 .main:has(> .bleed) { display: flex; flex-direction: column; padding: 0; }
@@ -43,6 +47,7 @@
   .tabbar a { flex: 1 1 0; min-width: 0; min-height: 52px; justify-content: center; gap: 4px; padding: 0; font-size: clamp(11px, 3.1vw, 12.5px); color: #C3D2DA; font-weight: 500; text-decoration: none; }
   .tabbar a[aria-current=page] { background: var(--sky); color: var(--on-sky); font-weight: 600; }
   .tabbar .menu-n { position: absolute; top: 4px; right: 22%; font-size: 12px; }
+  .tabbar .menu-new { position: absolute; top: 5px; right: 28%; }
   .main:has(> .bleed) { padding-bottom: calc(61px + env(safe-area-inset-bottom)); }
   .cta.grow { flex: 1 1 100%; }
 }

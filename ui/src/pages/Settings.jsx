@@ -96,7 +96,7 @@ export function Settings({ top }) {
   const active = pickSection(search, hash, sectionFromSearch);
   // ?section= is same-page, so wrapNavigate lets it through.
   const pick = (id) => go({ search: searchWithSection(search, id), hash: '' }, { replace: true });
-  const updates = useCheckUpdates(status.data?.version);
+  const updates = useCheckUpdates();
 
   // useDraft already warns before unload. FansCut uses BrowserRouter, which
   // has no useBlocker, so in-app <Link> clicks go through this capture-phase
@@ -493,6 +493,7 @@ export function Settings({ top }) {
             {num('network.timeout', 'Server timeout', 'Seconds, for Sonarr, Radarr and Plex.', { min: 2 })}
             {text('network.proxy', 'Outbound proxy', 'Empty is none.', { placeholder: 'http://proxy:3128' })}
             {toggle('network.proxy_bypass_local', 'Proxy bypass', 'Not for servers at home')}
+            {toggle('network.check_updates', 'New versions', 'Look for a newer FansCut once a day')}
           </SettingsSection>
         )}
 
