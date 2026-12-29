@@ -69,7 +69,7 @@ function median(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-function Copies({ doc, missing, report, colour }) {
+function Copies({ doc, missing, report, colour, name }) {
   const missingSet = new Set(missing.map((m) => m.src));
   const srcs = Object.keys(doc.sources);
   const offsets = srcs.map((src) => median((report?.sources?.[src]?.boundaries || []).map((b) => b.offset).filter((o) => o != null)));
@@ -91,9 +91,9 @@ function Copies({ doc, missing, report, colour }) {
           else if (!r.matched && r.reason) match = <span className="tiny c-danger">{r.reason}</span>;
           else match = <span className="mono tiny">{r.matched_boundaries ?? 0} of {r.total_boundaries ?? 0} matched</span>;
           return (
-            <li key={src} style={{ display: 'grid', gridTemplateColumns: '64px minmax(0, 1fr) 170px 130px', gap: 12, padding: '10px 16px', borderTop: '1px solid var(--raised)', alignItems: 'center' }}>
-              <span className="mono tiny" style={{ color: colour[src], overflow: 'hidden', textOverflow: 'ellipsis' }}>{src}</span>
-              <span style={{ minWidth: 0 }}>{s.note || src}{s.edition ? <span className="muted tiny"> · {s.edition}</span> : null}</span>
+            <li key={src} className="copy">
+              <span className="film-dot" style={{ background: colour[src] }} aria-hidden="true" />
+              <span style={{ minWidth: 0 }}>{name(src)}{s.edition ? <span className="muted tiny"> · {s.edition}</span> : null}</span>
               {match}
               <span className="mono tiny muted">
                 {offsets[i] != null ? `offset ${signed(offsets[i])}` : ''}
@@ -109,7 +109,7 @@ function Copies({ doc, missing, report, colour }) {
 
 // What the cut point looks like in the user's copy: the last frame kept before an end,
 // the first frame kept after a start.
-function Still({ tid, p }) {
+function Still({ tid, p, name }) {
   const t = p.corrected ?? p.t;
   const at = p.side === 'end' ? Math.max(t - 0.04, 0) : t;
   const [failed, setFailed] = useState(false);
@@ -119,7 +119,7 @@ function Still({ tid, p }) {
         ? <span className="tiny muted" style={{ aspectRatio: '16 / 9', display: 'grid', placeItems: 'center', background: 'var(--poster)', borderRadius: 6 }}>No still</span>
         : <img src={`/api/timelines/${enc(tid)}/sources/${enc(p.src)}/frame?t=${at.toFixed(3)}`} alt="" loading="lazy"
           onError={() => setFailed(true)} style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 6, background: 'var(--poster)' }} />}
-      <figcaption className="tiny muted">{p.side === 'end' ? 'Last frame before the cut' : 'First frame after the cut'} · <span className="mono">{p.src} {fmtTime(t, 1)}</span></figcaption>
+      <figcaption className="tiny muted">{p.side === 'end' ? 'Last frame before the cut' : 'First frame after the cut'} · <span className="mono">{name(p.src)} {fmtTime(t, 1)}</span></figcaption>
     </figure>
   );
 }
@@ -144,7 +144,7 @@ function Nudge({ tid, p, onSaved }) {
   );
 }
 
-function Review({ tid, doc, weak, checked, onCheck, onPreview, editTo, onSaved }) {
+function Review({ tid, doc, name, weak, checked, onCheck, onPreview, editTo, onSaved }) {
   const { points, unanchored, gone } = weak;
   const open = points.filter((p) => !checked[p.key]);
   const shown = points.slice(0, 12);
@@ -167,10 +167,10 @@ function Review({ tid, doc, weak, checked, onCheck, onPreview, editTo, onSaved }
             const seg = doc.parts[p.part - 1]?.segments[p.segment - 1];
             return (
               <li key={p.key} style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', padding: '10px 0', borderTop: '1px solid var(--raised)' }}>
-                <Still tid={tid} p={p} />
+                <Still tid={tid} p={p} name={name} />
                 <span style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span>{doc.parts.length > 1 ? `Part ${p.part} · ` : ''}Segment {p.segment} {p.side}{seg?.desc ? ` · ${seg.desc}` : ''}</span>
-                  <span className="mono tiny c-accent">{p.src} {fmtTime(p.corrected ?? p.t, 1)} · {p.manual ? 'set by hand' : p.why}</span>
+                  <span className="mono tiny c-accent">{name(p.src)} {fmtTime(p.corrected ?? p.t, 1)} · {p.manual ? 'set by hand' : p.why}</span>
                   <Nudge tid={tid} p={p} onSaved={onSaved} />
                 </span>
                 <button type="button" className="btn btn-sm" onClick={() => onPreview(p.src, p.corrected ?? p.t)}>Play 10 s around it</button>
@@ -191,7 +191,7 @@ function Review({ tid, doc, weak, checked, onCheck, onPreview, editTo, onSaved }
       )}
       {gone.length > 0 && (
         <p className="tiny c-warn" style={{ margin: 0 }}>
-          {gone.length} segment{gone.length === 1 ? '' : 's'} not in your edition ({gone.map((g) => `${g.src} part ${g.ps.replace(':', ' segment ')}`).join(', ')}): {gone.length === 1 ? 'it is' : 'they are'} skipped.
+          {gone.length} segment{gone.length === 1 ? '' : 's'} not in your edition ({gone.map((g) => `${name(g.src)} part ${g.ps.replace(':', ' segment ')}`).join(', ')}): {gone.length === 1 ? 'it is' : 'they are'} skipped.
         </p>
       )}
       {unanchored > 0 && (
@@ -284,6 +284,8 @@ export function Build() {
   const [toPlex, setToPlex] = useState(true);
   const [rebuild, setRebuild] = useState(null); // null = as saved
   const cuts = useApi('/cuts', { quiet: true });
+  const films = useApi(`/cuts/${enc(id)}/films`, { quiet: true });
+  const made = useApi('/cuts/made', { quiet: true });
   const atPlex = useApi(settings.data?.library?.plex?.url ? `/cuts/${enc(id)}/in-plex` : null, { quiet: true });
   const crumb = useCrumbRoot();
   const { act, msg, busy, clear } = useAct();
@@ -310,6 +312,8 @@ export function Build() {
   const rendering = lastRender && ACTIVE.includes(lastRender.status);
   const built = lastRender?.status === 'done' && Boolean(lastRender.result?.outputs?.length)
     && (lastRender.payload.variant || '') === variant && (lastRender.payload.quality || 'best') === quality;
+  const finished = built || Boolean(made.data?.ids?.includes(id)); // whatever quality or variant it was
+  const name = (src) => films.data?.films?.find((f) => f.src === src)?.title || doc.sources[src]?.note || src;
   const keepValue = keep ?? settings.data?.render?.keep ?? true;
   const plex = Boolean(settings.data?.library?.plex?.url);
   const film = plex && doc.parts.length === 1; // a cut in several parts is a show to Plex
@@ -328,8 +332,8 @@ export function Build() {
     ['Check files', required.length ? 'blocked' : 'done'],
     ['Find cut points', report ? 'done' : syncing ? 'running' : required.length ? 'todo' : 'now'],
     ['Review', !report ? 'todo' : open.length ? 'now' : 'done'],
-    ['Build', rendering ? 'running' : built ? 'done' : report && !open.length ? 'now' : 'todo'],
-    ...(plex ? [['Add to Plex', !built ? 'todo' : inPlex ? 'done' : atStep === 'adding' ? 'running' : 'todo']] : []),
+    ['Build', rendering ? 'running' : finished ? 'done' : report && !open.length ? 'now' : 'todo'],
+    ...(plex ? [['Add to Plex', !finished ? 'todo' : inPlex ? 'done' : atStep === 'adding' ? 'running' : 'todo']] : []),
   ];
 
   const runSync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Matching cut points against your files');
@@ -344,7 +348,7 @@ export function Build() {
   });
 
   let blocker = '';
-  if (required.length) blocker = `Missing ${required.map((m) => m.note || m.src).join(', ')}`;
+  if (required.length) blocker = `Missing ${required.map((m) => name(m.src)).join(', ')}`;
   else if (!report) blocker = 'Find the cut points first';
   else if (dry.data?.parts?.every((p) => p.skipped)) blocker = 'Every scene is left out';
   else if (open.length) blocker = `Confirm the cut point${open.length === 1 ? '' : 's'} to continue`;
@@ -365,11 +369,11 @@ export function Build() {
 
       {required.length > 0 && (
         <div className="notice notice-err" role="alert">
-          <span>{required.map((m) => m.note || m.src).join(', ')} {required.length === 1 ? 'is' : 'are'} not in your library.</span>
+          <span>{required.map((m) => name(m.src)).join(', ')} {required.length === 1 ? 'is' : 'are'} not in your library.</span>
         </div>
       )}
 
-      <Copies doc={doc} missing={missing} report={report} colour={colour} />
+      <Copies doc={doc} missing={missing} report={report} colour={colour} name={name} />
 
       {!report && (
         <section aria-labelledby="i-sync" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -390,13 +394,13 @@ export function Build() {
       )}
 
       {report && (
-        <Review tid={id} doc={doc} weak={weak} onSaved={() => { sync.reload(); dry.reload(); }} checked={checked} onCheck={onCheck}
+        <Review tid={id} doc={doc} name={name} weak={weak} onSaved={() => { sync.reload(); dry.reload(); }} checked={checked} onCheck={onCheck}
           onPreview={(src, t) => setPreview({ src, t })} editTo={editTo} />
       )}
 
       <section aria-labelledby="i-render" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
-          <h2 id="i-render">Build</h2>
+          <h2 id="i-render">{finished ? 'This movie is made already' : 'Build'}</h2>
         </div>
         {rows.length > 1 && (
           <fieldset style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -481,13 +485,13 @@ export function Build() {
           {blocker && <span className="muted" style={{ fontSize: 13 }}>{blocker}</span>}
           {rendering && <Link className="btn" to="/jobs">Open in Jobs</Link>}
           <button type="button" className="btn btn-primary" onClick={start} disabled={busy || Boolean(blocker)}>
-            Start build
+            {finished ? 'Build again' : 'Start build'}
           </button>
         </div>
       </div>
 
       {preview && (
-        <Dialog title={`${preview.src} at ${fmtTime(preview.t, 1)}`} onClose={() => setPreview(null)}>
+        <Dialog title={`${name(preview.src)} at ${fmtTime(preview.t, 1)}`} onClose={() => setPreview(null)}>
           <video controls autoPlay style={{ width: '100%' }}
             src={`/api/timelines/${enc(id)}/sources/${enc(preview.src)}/preview?t=${preview.t}`} />
         </Dialog>

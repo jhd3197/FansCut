@@ -1751,18 +1751,28 @@ class Core:
         digest = hashlib.sha256(raw.encode()).hexdigest()[:16]
         return self.cfg.data_dir / "previews" / f"{digest}.{ext}"
 
+    @staticmethod
+    def _keep(tmp: Path, out: Path) -> None:
+        """Two pages can ask for the same still at once: each makes its own, and either will do."""
+        try:
+            tmp.replace(out)
+        except PermissionError:  # Windows, while the other one is being sent
+            tmp.unlink(missing_ok=True)
+            if not out.is_file():
+                raise
+
     def _clip(self, file: str, t: float) -> Path:
         """10 s around t (5 s each side) as a tiny mp4, cached in data_dir/previews."""
         out = self._preview_path(file, f"{t:.2f}", "mp4")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.mp4")
+            tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.mp4")
             ffmpeg.run_capture(
                 [self.cfg.ffmpeg.binary, "-v", "error", "-ss", f"{max(t - 5, 0):.3f}", "-t", "10",
                  "-i", file, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
                  "-vf", "scale=640:-2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                  "-movflags", "+faststart", str(tmp)])
-            tmp.replace(out)
+            self._keep(tmp, out)
         return out
 
     def _frame(self, file: str, t: float, crop: str | None = None) -> Path:
@@ -1777,7 +1787,7 @@ class Core:
         out = self._preview_path(file, f"frame|{t:.3f}|{crop or ''}|tm{int(hdr)}", "jpg")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.jpg")
+            tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.jpg")
             vf = "scale=640:-2"
             if crop:
                 w, h, x, y = crop.split(":")
@@ -1797,7 +1807,7 @@ class Core:
                 grab(vf)
             if not tmp.is_file():  # past the end: ffmpeg exits 0 and writes nothing
                 raise NotFoundError("no frame at that time")
-            tmp.replace(out)
+            self._keep(tmp, out)
         return out
 
     def preview_clip(self, key: str, episode_id: str, t: float) -> Path:
@@ -2467,6 +2477,8 @@ class Core:
         return g["name"], g["movies"]
 
     def _merge_doc(self, name: str, movies: list[Any]) -> dict[str, Any]:
+        from .suggest import joined_title
+
         sources, segments = {}, []
         for m in movies:
             if not m.file:
@@ -2476,7 +2488,7 @@ class Core:
             sources[src] = {"kind": "movie", "tmdb": m.tmdb_id, "duration": dur,
                             "note": m.title}
             segments.append({"src": src, "start": 0.0, "end": round(float(dur), 3)})
-        return {"schema": 2, "kind": "timeline", "title": f"{name} — merged",
+        return {"schema": 2, "kind": "timeline", "title": joined_title(name),
                 "series": {"title": name}, "sources": sources,
                 "parts": [{"title": name, "segments": segments}],
                 "credits": {"author": "FansCut template", "based_on": "Plex collection"}}
