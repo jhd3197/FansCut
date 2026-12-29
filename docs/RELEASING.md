@@ -43,6 +43,29 @@ patch version and created the GitHub release. From the first release that
 includes this pipeline, a `vX.Y.Z` tag on `main` is what starts a stable
 publish, and the version in `fanscut/__init__.py` is the source of truth.
 
+## WinGet
+
+After a stable tag publishes, the WinGet job builds the three manifests for
+`jhd3197.FansCut` from the versioned installer URL and GitHub's SHA-256 digest.
+It uses Inno Setup's `/CURRENTUSER` because FansCut needs a writable folder.
+A disposable Windows runner validates the manifests, checks the install and
+uninstall, and upgrades from the previous release with a file in `config`.
+Pull requests touching the WinGet scripts or release workflows run the same
+checks against the latest stable release, without submitting anything.
+
+A separate runner submits the tested files to
+[winget-pkgs](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+in%3Atitle+jhd3197.FansCut).
+Set the FansCut Actions secret `WINGET_TOKEN` to a dedicated
+[classic GitHub token with public_repo scope](https://github.com/microsoft/winget-create/blob/main/doc/token.md).
+The repository's default token cannot open pull requests in Microsoft's repository.
+Keep the submitting account's fork of `winget-pkgs` available.
+
+If submission fails, check for an existing PR and renew the secret if needed.
+Re-run the failed job in Actions. The release is already published, so leave
+the tag and assets in place. The `winget-manifest` artifact contains the
+files for manual submission if needed. Microsoft reviews each version before
+it becomes available through WinGet.
+
 ## Dry-run (no publish)
 
 On the Actions tab, run **Release** with `workflow_dispatch`. That is always a
