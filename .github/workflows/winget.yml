@@ -24,11 +24,9 @@ jobs:
           persist-credentials: false
       - name: Prepare WinGet on the disposable runner
         run: |
-          # Server 2025 runners may have 1.11, which predates schema 1.28.
-          if (!(Get-Command winget -ErrorAction SilentlyContinue) -or
-              [version](winget --version).TrimStart('v') -lt [version]'1.28.0') {
+          if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
             Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force -Scope CurrentUser
-            Repair-WinGetPackageManager -Latest -AllUsers
+            Repair-WinGetPackageManager -Latest
           }
           winget --version
           winget settings --enable LocalManifestFiles
@@ -41,7 +39,13 @@ jobs:
             gh release view --repo jhd3197/FansCut --json tagName --jq .tagName
           } else { $env:GITHUB_REF_NAME }
           ./.github/scripts/New-WinGetManifest.ps1 -Tag $tag -Destination manifest
-          winget validate --manifest manifest
+          # The Server 2025 image ships 1.11, which warns about the 1.28
+          # schema URL. Suppress warnings only on clients predating 1.28.
+          if ([version](winget --version).TrimStart('v') -lt [version]'1.28.0') {
+            winget validate --manifest manifest --nowarn
+          } else {
+            winget validate --manifest manifest
+          }
           "VERSION=$($tag.Substring(1))" >> $env:GITHUB_ENV
           $previous = gh api repos/jhd3197/FansCut/releases --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
             Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and [version]$_.Substring(1) -lt [version]$tag.Substring(1) } |
