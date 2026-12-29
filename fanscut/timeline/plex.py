@@ -4,7 +4,7 @@ A build lands in the output folder, and most of the time no Plex library has tha
 The film's own folder joins the library the joined movies are in (virtual/plex.py), or a
 new one like it, so Plex shows one library with everything FansCut made. The rest of the
 output folder stays out of it. It is a plain file: it plays without FansCut running.
-A teaser goes under its film instead (teaser.py)."""
+A trailer, a song or a short goes under its film instead (teaser.py)."""
 
 from __future__ import annotations
 
@@ -62,6 +62,7 @@ class BuiltInPlex:
         return {"set_up": self.core.in_plex.set_up(), "built": len(files),
                 "folder": str(files[0].parent) if files else "",
                 "under": under,  # the film a teaser goes under
+                "waits": self.trailers.waits(doc),  # that one isn't in Plex yet
                 "added": {"library": at.get("library", "")} if there else None,
                 "old": bool(file and files and Path(file) != files[0]),  # another variant now
                 "job": {k: job[k] for k in ("id", "status", "progress", "message")}
@@ -75,7 +76,7 @@ class BuiltInPlex:
 
     @staticmethod
     def _called(doc: dict[str, Any]) -> str:
-        return teaser.name(doc["title"]) if teaser.goes_under(doc) is not None else doc["title"]
+        return teaser.name(doc) if teaser.goes_under(doc) is not None else doc["title"]
 
     def allowed(self, doc: dict[str, Any]) -> None:
         """Refuses a build that is to go into Plex when it could not go there."""
@@ -150,7 +151,18 @@ class BuiltInPlex:
         self.core._remember_plex(ITEM, tid, item, film.stem, {
             "section": section["key"], "library": section["title"], "file": str(film),
             "folder": folder})
+        self._with_it(tid, film.parent)
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}
+
+    def _with_it(self, tid: str, folder: Path) -> None:
+        """The trailer and songs that came with this cut and were made before it was in Plex, or
+        that are still in the folder it had before."""
+        for extra, doc in self.core.extras_of(tid):
+            copy = ((self._item(extra) or {}).get("detail") or {}).get("copy")
+            if teaser.goes_under(doc) is None or (copy and Path(copy).parent.parent == folder):
+                continue
+            if self.built(extra):
+                self.submit(extra)
 
     def _cover(self, tid: str, film: Path, item: str) -> None:
         # the cut's own first: the one next to the film may be of another cut it was built for
@@ -182,5 +194,5 @@ class BuiltInPlex:
 
     def files(self) -> set[str]:
         """tail() of what was added, so FansCut does not take its own cuts for films."""
-        return {tail(i["detail"]["file"]) for i in self.core.plex_items(ITEM)
-                if i["detail"].get("file")}
+        return {tail(i["detail"][k]) for i in self.core.plex_items(ITEM)
+                for k in ("file", "copy") if i["detail"].get(k)}

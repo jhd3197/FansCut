@@ -16,8 +16,8 @@ from .core import Core, TimelineCtx
 from .library import known
 from .render import ffmpeg
 from .render.plan import Quality
+from .timeline import effects, room
 from .timeline import recipe as tl_recipe
-from .timeline import room
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
@@ -26,33 +26,64 @@ GOING = ("queued", "running")
 class OneClick:
     def __init__(self, core: Core):
         self.core = core
-        self._read: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._read: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
     # -- before it is made ----------------------------------------------------------------
     def look(self, url: str) -> dict[str, Any]:
         """What the cut in a GitHub repo takes from each film, without adding it."""
         repo = community.parse_repo(url)
-        kept = self._read.get(repo.slug)
-        if kept and time.time() - kept[0] < LOOK_AGAIN:
-            doc = kept[1]
-        else:
-            try:
-                raw = json.loads(self.core._github().newest(repo, "fanscut.json"))
-            except ValueError as exc:
-                raise community.CommunityError("fanscut.json is not valid JSON") from exc
-            doc = tl_recipe.validate(self.core._fill_movie_durations(raw))
-            self._read[repo.slug] = (time.time(), doc)
-        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ?", (repo.slug,))
-        try:
-            key = self.core._timeline_key(doc)  # episodes are only found by their show's key
-        except AppError:
-            key = ""  # nothing of it is here
+        doc, key = self._newest(repo, community.MAIN)
+        row = self._added(repo, community.MAIN)
         seen = self._view(doc, key)
         poster = str(doc.get("poster") or "")
         return {**seen, **self._how_long(doc, key, seen["runtime"]),
                 "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
-                "repo": repo.url, "installed": row["timeline_id"] if row else None, "updated": "",
+                "repo": repo.url, "installed": row, "updated": "",
                 "poster": poster if poster.startswith("https://") else ""}
+
+    def _newest(self, repo: community.Repo, path: str) -> tuple[dict[str, Any], str]:
+        """(a cut file of the repo as it is now, the key of its show or film here)."""
+        kept = self._read.get((repo.slug, path))
+        if kept and time.time() - kept[0] < LOOK_AGAIN:
+            doc = kept[1]
+        else:
+            doc = community.read_cut(self.core._github().newest(repo, path), repo, path,
+                                     self.core._fill_movie_durations)
+            self._read[repo.slug, path] = (time.time(), doc)
+        try:
+            return doc, self.core._timeline_key(doc)  # episodes are found by their show's key
+        except AppError:
+            return doc, ""  # nothing of it is here
+
+    def _added(self, repo: community.Repo, path: str) -> str | None:
+        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ? AND path = ?",
+                               (repo.slug, path))
+        return str(row["timeline_id"]) if row else None
+
+    def extras(self, url: str) -> list[dict[str, Any]]:
+        """What else there is in the repo of a cut: its trailer, its songs. The ones in My cuts
+        as they are there, the others as they are on GitHub."""
+        repo = community.parse_repo(url)
+        main = self._added(repo, community.MAIN)
+        listed = (self.core._timeline_ctx(main)[0] if main
+                  else self._newest(repo, community.MAIN)[0]).get("extras", [])
+        out = []
+        for path in listed:
+            tid = self._added(repo, path)
+            try:
+                doc, key = (self.core._timeline_ctx(tid)[:2] if tid else self._newest(repo, path))
+            except community.GitHubBusy:
+                raise
+            except AppError:
+                continue  # it isn't there, or it is no cut: the others still are
+            seen = self._view(doc, key)
+            when = tid and self.core.db.one("SELECT updated_at FROM timelines WHERE id = ?", (tid,))
+            out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime")},
+                        "file": path, "installed": tid,
+                        "updated": when["updated_at"] if when else "",
+                        "films": [{k: f[k] for k in ("title", "have", "optional")}
+                                  for f in seen["films"]]})
+        return out
 
     def of(self, tid: str) -> dict[str, Any]:
         """The same for a cut that is in My cuts."""
@@ -67,7 +98,10 @@ class OneClick:
             long["seconds"] = fast["seconds"] if fast else long["seconds"]
         elif not going and not seen["made"]:
             no_room = self._no_room(tid, (doc, key, report))
+        main = self.core.main_cut(doc["extra_of"]) if doc.get("extra_of") else None
         return {**seen, **long, "no_room": no_room, "installed": tid,
+                "extra_of": {"id": main[0], "title": main[1]} if main else None,
+                "waits": self.core.built_in_plex.trailers.waits(doc),
                 "updated": when["updated_at"] if when else "",
                 "repo": f"https://github.com/{row['repo']}" if row else None}
 
@@ -77,15 +111,16 @@ class OneClick:
         are off unless asked for are left out, as they are in the movie."""
         files = self.core._source_files(key, doc)
         off = self.core._toggle_state(doc, files, None, None)[0]
-        kept = [(g["src"], float(g["start"]), float(g["end"]))
+        kept = [(g["src"], float(g["start"]), float(g["end"]),
+                 effects.out_duration(float(g["start"]), float(g["end"]), g))
                 for pi, p in enumerate(doc["parts"], 1) for si, g in enumerate(p["segments"], 1)
                 if (pi, si) not in off]
-        runtime = sum(b - a for _s, a, b in kept) or 1.0
+        runtime = sum(n for *_seg, n in kept) or 1.0
         stretches: dict[str, list[tuple[float, float, float]]] = {}
         at = 0.0
-        for src, a, b in kept:
+        for src, a, b, n in kept:
             stretches.setdefault(src, []).append((a, b, at))
-            at += b - a
+            at += n
         films = []
         for src, segs in stretches.items():
             s = doc["sources"][src]
@@ -110,6 +145,7 @@ class OneClick:
         credits = doc.get("credits") or {}
         made = self.core.made.find(doc, key)
         return {"title": doc["title"], "tagline": doc.get("tagline") or "",
+                "type": tl_recipe.cut_type(doc), "extras": len(doc.get("extras", [])),
                 "made": str(made.parent) if made else "",  # where a finished one is
                 "by": credits.get("author") or "", "parts": len(doc["parts"]),
                 "runtime": round(runtime) if kept else 0, "films": films}
@@ -158,13 +194,13 @@ class OneClick:
 
     # -- making it ------------------------------------------------------------------------
     def make(self, url: str | None, tid: str | None, to_plex: bool,
-             quality: Quality = "best") -> dict[str, Any]:
+             quality: Quality = "best", extra: str = "") -> dict[str, Any]:
         """Add the cut when it isn't there yet, line its films up and build it. Both are jobs,
         so it goes on when the page is closed. One that is being made already is left alone,
         and one that is finished only goes into Plex."""
         core = self.core
         if url:
-            tid = core.install_cut(url)["id"]
+            tid = core.install_cut(url, extra=extra)["id"]
         if not tid:
             raise AppError("say which cut to make")
         row = core.db.one("SELECT title FROM timelines WHERE id = ?", (tid,))
@@ -191,7 +227,8 @@ class OneClick:
 
     def _fits_plex(self, tid: str) -> bool:
         doc, _key, _report = self.core._timeline_ctx(tid)
-        return self.core.in_plex.set_up() and len(doc["parts"]) == 1
+        return (self.core.in_plex.set_up() and len(doc["parts"]) == 1
+                and not self.core.built_in_plex.trailers.waits(doc))
 
     def going(self, tid: str) -> list[str]:
         """The jobs that are making this cut now."""

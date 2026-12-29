@@ -301,7 +301,7 @@ def test_a_teaser_says_so(people, service):
     assert ben.get("/api/community").json()["cuts"][0]["teaser"] is True
     r = ben.post("/api/community/tides/add")
     assert r.status_code == 201, r.text
-    assert ben.get(f"/api/timelines/{r.json()['id']}").json()["doc"]["category"] == "Teaser"
+    assert ben.get(f"/api/timelines/{r.json()['id']}").json()["doc"]["type"] == "trailer"
 
     assert share(ana, "timeline", tid, teaser=False)["teaser"] is False
     assert "type" not in service.cuts["tides"][0]  # a service from before teasers takes it too

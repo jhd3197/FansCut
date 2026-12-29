@@ -322,15 +322,20 @@ def _grade(g: dict[str, float]) -> list[str]:
 
 def _title(file: Path, title: dict[str, Any], start: float, seconds: float,
            w: int, h: int, white: str) -> str:
-    """Filter that writes a title on a scene: small in the corner, or an end title in the
-    middle, as large as fits."""
-    ramp, stop = min(0.5, seconds / 4), start + seconds
+    """Filter that writes a title on a scene: small in the corner, an end title in the middle,
+    or a caption low in the middle. The last two are as large as fits."""
+    place = title.get("place")
+    # a caption is read at once, so it doesn't spend a short scene on coming and going
+    ramp, stop = min(0.1 if place == "caption" else 0.5, seconds / 4), start + seconds
     alpha = (f"if(lt(t\\,{start + ramp:.3f})\\,max(0\\,(t-{start:.3f})/{ramp:.3f})\\,"
              f"if(lt(t\\,{stop - ramp:.3f})\\,1\\,max(0\\,({stop:.3f}-t)/{ramp:.3f})))")
-    if title.get("place") == "end":
-        px = h * 0.085
+    if place in ("end", "caption"):
+        px = h * (0.085 if place == "end" else 0.095)
         wide = ImageFont.truetype(str(FONT), 100).getlength(title["text"]) * px / 100
-        look = f"fontsize={px * min(1.0, w * 0.86 / wide):.1f}:x=(w-text_w)/2:y=(h-text_h)/2"
+        px *= min(1.0, w * 0.86 / wide)
+        look = f"fontsize={px:.1f}:x=(w-text_w)/2:y=" + (
+            "(h-text_h)/2" if place == "end" else
+            f"h*0.8-text_h/2:borderw={max(1, round(px * 0.08))}:bordercolor=black@0.85")
     else:
         look = "fontsize=h*0.045:x=w*0.06:y=h*0.84:shadowcolor=black@0.6:shadowx=2:shadowy=2"
     return (f"drawtext=fontfile={_q(FONT)}:textfile={_q(file)}:expansion=none:"
@@ -375,7 +380,10 @@ def scenes(segs: list[Segment], at: list[tuple[int, float]],
         if sp != 1.0:
             chain.append(f"setpts=PTS/{sp:.6f}")
         # hold, a dissolve past the end of the file and edges between frames all land here
-        chain += [f"fps={fps}", exact_frames(frames[k] + xd[k + 1])]
+        # slower means pictures are missing: mix the two around each one, repeating them stutters
+        mixed = f"framerate=fps={fps}:interp_start=0:interp_end=255:scene=100"
+        rate = mixed if sp < 1 else f"fps={fps}"
+        chain += [rate, exact_frames(frames[k] + xd[k + 1])]
         if cropped:
             chain.append(cropped)
         if v.get("mirror"):

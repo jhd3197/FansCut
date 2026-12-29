@@ -51,6 +51,12 @@
 .make-film-takes b { color: var(--c); font-weight: 600; }
 .make-film-takes > span { flex: none; }
 .make-by { margin: 14px 0 0; }
+.make-kind + .make-kind { margin-top: 26px; }
+.make-kind h3 { margin: 0 0 8px; font: 700 18px/1.2 var(--display); }
+.make-extra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 0; border-top: 1px solid #1F5553; }
+.make-extra > div { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
+.make-extra b { display: block; font-weight: 600; }
+.make-extra span { display: block; font-size: 15px; color: var(--m); overflow-wrap: anywhere; }
 
 .make-none { max-width: 760px; gap: 18px; font-size: 17px; }
 .make-none p { margin: 0; }

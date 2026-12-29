@@ -95,6 +95,7 @@ export function SegmentFx({ seg, set, first }) {
               <dd>
                 <select className="sel" aria-label="Where the title shows" value={seg.title.place || ''} onChange={(e) => set('title.place', e.target.value)}>
                   <option value="">In the corner</option>
+                  <option value="caption">Caption, large</option>
                   <option value="end">End, on black</option>
                 </select>
               </dd>

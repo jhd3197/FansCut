@@ -429,3 +429,107 @@ def _pick(client, tid):
     Image.new("RGB", (20, 30)).save(out, "PNG")
     return client.put(f"/api/timelines/{tid}/poster", json={
         "kind": "frame", "image": base64.b64encode(out.getvalue()).decode()}).json()
+
+
+RAW = "https://raw.githubusercontent.com/jhd3197/took/HEAD"
+SONG = "cuts/first-song.cut.json"
+TRAILER = "cuts/trailer.cut.json"
+
+
+def _short(title, kind, **more):
+    return {**{k: v for k, v in TOOK.items() if k not in ("poster", "category", "tagline")},
+            "id": f"jhd3197/took-{kind}", "title": title, "type": kind, "parts": [
+                {"title": title, "segments": [{"src": "AUJ", "start": 1.0, "end": 3.0}]}], **more}
+
+
+def _mock_extras(rsps, sha=SHA1, **docs):
+    main = {**TOOK, "extras": [TRAILER, SONG, "cuts/gone.cut.json"]}
+    _mock_repo(rsps, sha, main)
+    rsps.add(responses.GET, f"{RAW}/fanscut.json", body=json.dumps(main))
+    for path, doc in ((TRAILER, docs.get("trailer") or _short("Took trailer", "trailer")),
+                      (SONG, _short("Took song", "song"))):
+        rsps.add(responses.GET, f"{RAW}/{path}", body=json.dumps(doc))
+        rsps.add(responses.GET, f"{API}/contents/{path}?ref={sha}", body=json.dumps(doc))
+    rsps.add(responses.GET, f"{RAW}/cuts/gone.cut.json", status=404)
+
+
+def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_mock):
+    core = _core(client)
+    core.worker.stop()
+    slow = {"src": "AUJ", "start": 1.0, "end": 3.0, "speed": 0.5, "hold": 1}
+    _mock_extras(sonarr_mock, trailer=_short("Took trailer", "trailer", parts=[
+        {"title": "Took trailer", "segments": [slow]}]))
+    url = "https://github.com/jhd3197/took"
+    assert client.get("/api/cuts/look", params={"url": url}).json()["extras"] == 3
+    # one that is listed but not there is left out, and looking adds nothing
+    seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
+    assert [(e["title"], e["type"], e["runtime"], e["installed"]) for e in seen] == [
+        ("Took trailer", "trailer", 5, None), ("Took song", "song", 2, None)]
+    assert client.get("/api/cuts").json()["cuts"] == []
+
+    # an extra without its main cut
+    made = client.post("/api/cuts/make", json={"url": url, "extra": SONG}).json()
+    assert made["title"] == "Took song"
+    cuts = client.get("/api/cuts").json()["cuts"]
+    assert [(c["title"], c["type"], c["repo"]) for c in cuts] == [("Took song", "song", url)]
+    films = client.get(f"/api/cuts/{made['id']}/films").json()
+    assert films["extra_of"] == {"id": None, "title": "took"} and films["waits"]
+    assert client.get("/api/cuts/look", params={"url": url}).json()["installed"] is None
+
+    main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
+    assert main != made["id"] and len(client.get("/api/cuts").json()["cuts"]) == 2
+    films = client.get(f"/api/cuts/{made['id']}/films").json()
+    assert films["extra_of"] == {"id": main, "title": "Took"}
+    seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
+    assert [e["installed"] for e in seen] == [None, made["id"]]
+    assert core.extras_of(main)[0][0] == made["id"]
+
+
+def test_extras_follow_the_main_cut(client, sonarr_mock):
+    core = _core(client)
+    core.worker.stop()
+    _mock_extras(sonarr_mock)
+    url = "https://github.com/jhd3197/took"
+    tid = client.post("/api/cuts/install", json={"url": url, "extra": TRAILER}).json()["id"]
+    sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA1}})
+    ups = client.get("/api/cuts/updates").json()["installs"]
+    assert [(u["id"], u["update"]) for u in ups] == [(tid, False)]
+    main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
+
+    new = _short("Took trailer", "trailer", version="0.2.0")
+    sonarr_mock.replace(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA2}})
+    sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
+                    body=json.dumps(TOOK))
+    sonarr_mock.add(responses.GET, f"{API}/contents/{TRAILER}?ref={SHA2}", body=json.dumps(new))
+    ups = client.get("/api/cuts/updates").json()["installs"]
+    assert [(u["id"], u["update"]) for u in ups] == [(main, True)]  # said once
+    client.post(f"/api/cuts/{main}/update")
+    assert client.get(f"/api/timelines/{tid}").json()["doc"]["version"] == "0.2.0"
+    assert {r["sha"] for r in core.db.query("SELECT sha FROM installs")} == {SHA2}
+
+
+def test_only_cut_files_in_the_cuts_folder_are_extras(client):
+    from fanscut.timeline import recipe
+
+    for bad in ("song.json", "cuts/song.json", "cuts/../x.cut.json", "cuts/A.cut.json",
+                "/cuts/a.cut.json", "https://example.org/cuts/a.cut.json", 3):
+        with pytest.raises(recipe.TimelineError, match="extras"):
+            recipe.validate({**TOOK, "extras": [bad]})
+        r = client.post("/api/cuts/make", json={"url": "https://github.com/a/b", "extra": bad})
+        assert r.status_code == 422
+    assert recipe.validate({**TOOK, "type": "teaser"})["type"] == "trailer"
+    with pytest.raises(recipe.TimelineError, match="movie | trailer | song"):
+        recipe.validate({**TOOK, "type": "podcast"})
+    assert recipe.cut_type(TOOK) == "movie"
+    assert recipe.cut_type({**TOOK, "category": "Teaser"}) == "trailer"  # up to 0.1.14
+    assert recipe.cut_type({**TOOK, "category": "Teaser", "type": "movie"}) == "movie"
+
+
+def test_whose_extra_it_is_comes_from_the_repo():
+    raw = json.dumps(_short("Took trailer", "trailer", extra_of="someone/else", extras=[SONG]))
+    repo = community.Repo("jhd3197", "took")
+    doc = community.read_cut(raw.encode(), repo, TRAILER, lambda d: d)
+    assert doc["extra_of"] == "jhd3197/took" and "extras" not in doc
+    main = community.read_cut(raw.encode(), repo, community.MAIN, lambda d: d)
+    assert "extra_of" not in main and main["extras"] == [SONG]
+    assert "1 extra added" in community.change_summary(TOOK, {**TOOK, "extras": [SONG]})
