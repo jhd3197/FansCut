@@ -7,6 +7,8 @@ export default {
   'nav.activity': 'Activity',
   'nav.settings': 'Settings',
   'nav.running': '{n} running',
+  'nav.star': 'Star on GitHub',
+  'nav.newer': 'FansCut {v} is out',
   'shell.crashTitle': 'This page hit a snag',
   'shell.reload': 'Reload',
   'shell.backHome': 'Back to My cuts',

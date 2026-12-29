@@ -63,11 +63,16 @@ network:
   timeout: 10            # seconds to wait for Sonarr/Radarr/Plex
   proxy: ""              # outbound proxy for internet calls, e.g. http://proxy:3128
   proxy_bypass_local: true  # LAN servers skip the proxy
+  check_updates: true    # ask GitHub once a day if there is a newer FansCut
 ```
 
 `proxy` applies to internet calls (catalogues, filler data, art, community
 cuts). With `proxy_bypass_local: true`, servers on your LAN are reached
 directly.
+
+With `check_updates: true`, FansCut asks GitHub once a day which release is the newest, and the
+menu says so when it is newer than yours. It sends nothing about you, and it never updates by
+itself. `catalogues.offline` turns the daily look off too.
 
 ## art
 

@@ -323,23 +323,17 @@ export function TagsBody({ get, put }) {
   );
 }
 
-/** Compare the running version to the latest GitHub release. */
-/** Check GitHub Releases for the latest tag. Used by AboutPanel's Updates row. */
-export function useCheckUpdates(version) {
+/** Ask GitHub now if there is a newer FansCut. Used by AboutPanel's Updates row. */
+export function useCheckUpdates() {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const check = async () => {
     setBusy(true);
     setState(null);
     try {
-      const r = await fetch('https://api.github.com/repos/jhd3197/FansCut/releases/latest');
-      if (!r.ok) throw new Error('Could not reach GitHub');
-      const latest = await r.json();
-      const tag = String(latest.tag_name || '').replace(/^v/, '');
-      const running = String(version || '').replace(/[.]dev\d+$/, '');
-      if (!tag) throw new Error('No latest release');
-      if (tag === running) setState({ ok: true, text: `You are on the latest release (v${tag}).` });
-      else setState({ ok: true, text: `Latest release is v${tag}. This build is ${version || 'unknown'}.` });
+      const u = await api('/update?now=true');
+      if (u.error) throw new Error(u.error);
+      setState({ ok: true, text: u.newer ? `FansCut ${u.latest} is out. You have ${u.version}.` : 'You have the newest version.' });
     } catch (e) {
       setState({ ok: false, text: e.message });
     } finally {

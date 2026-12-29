@@ -110,7 +110,7 @@ export function VirtualLibrary() {
     <div className="page">
       <Top name="Join a series" tabs="cuts">
         {q.data?.sets.length > 8 && <Search value={find} onChange={setFind} label="Find a series" />}
-        <Link className="btn btn-primary" to="/library?join=1">Pick films</Link>
+        <Link className="btn btn-primary" to="/library?join=1">Join films</Link>
         <MoreMenu items={[
           ['Open a cut file', () => file.current.click(), { disabled: busy || joining }],
           [active ? 'Checking your library' : 'Check my library again', look, { disabled: busy || active || !q.data }],

@@ -9,7 +9,7 @@
   and adds every one you have all films or episodes of. Those that need no converted copies
   go first, and **Activity** shows how far they are;
 - community timeline cuts dropped into `<data_dir>/recipes`;
-- a merged film for any Plex collection you own two or more films of. A series
+- a joined film for any Plex collection you own two or more films of. A series
   whose story runs in another order than its films came out also gets a playlist in
   story order. Every collection's own page has **Play in order**, which makes the
   playlist for the others;
@@ -24,8 +24,8 @@ from your own footage and join a "FansCut" collection in Plex.
 
 Built-in templates live in `fanscut/templates/builtins/v1/` as schema-1 JSON
 (identity, who it is for, and for a themed supercut the `tag_rules` that pick
-scenes). FansCut validates them on load. "New cut from template" (trilogy
-merge, watch order, chronological, canon, winter edition) previews what the
+scenes). FansCut validates them on load. "New cut from template" (join
+films, watch order, chronological, canon, winter edition) previews what the
 cut will contain and an estimated length, then writes `README.md`,
 `fanscut.json` and `outline.md` for a new cut repo and can push it to a
 private GitHub repo (`community.github_token` or `FANSCUT_GITHUB_TOKEN`).

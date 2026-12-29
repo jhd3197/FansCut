@@ -2,6 +2,7 @@
 import { Link, useLocation } from 'react-router';
 import logoWhite from '../brand/logo-white.svg';
 import { useApi } from '../lib/store.js';
+import { REPO, starDone } from '../lib/star.js';
 import { t } from '../i18n/index.js';
 
 // [where it goes, its name, what else belongs to it, its icon]
@@ -13,26 +14,40 @@ const PLACES = [
   ['/settings', 'nav.settings', /^\/settings/, 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5'],
 ];
 
-function Places({ running }) {
+// The newer version there is, or ''.
+const useNewer = () => { const u = useApi('/update', { quiet: true }).data; return u?.newer ? u.latest : ''; };
+
+function Places({ running, newer }) {
   const { pathname } = useLocation();
   return PLACES.map(([to, name, mine, icon]) => (
     <Link key={to} to={to} aria-current={mine.test(pathname) ? 'page' : undefined}>
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
       <span>{t(name)}</span>
       {to === '/jobs' && running > 0 && <span className="menu-n" aria-label={t('nav.running', { n: running })}>{running}</span>}
+      {to === '/settings' && newer && <span className="menu-new" role="img" aria-label={t('nav.newer', { v: newer })} />}
     </Link>
   ));
 }
 
 export function Menu({ running }) {
   const status = useApi('/status', { quiet: true }).data;
+  const newer = useNewer();
   return (
     <nav className="side menu" aria-label="Main">
       <Link to="/" className="menu-home" aria-label="FansCut home"><img src={logoWhite} alt="" width="110" height="27" /></Link>
       <div className="places"><Places running={running} /></div>
-      {status && <Link className="menu-foot" to="/settings?part=about">FansCut {status.version}</Link>}
+      <div className="menu-foot">
+        <a href={REPO} target="_blank" rel="noreferrer" onClick={starDone}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.8l-5.3 2.9 1.1-5.9L3.5 9.7l5.9-.8z" /></svg>
+          {t('nav.star')}
+        </a>
+        {status && <Link to="/settings?part=about" className={newer ? 'is-new' : undefined}>{newer ? t('nav.newer', { v: newer }) : `FansCut ${status.version}`}</Link>}
+      </div>
     </nav>
   );
 }
 
-export const PhoneMenu = ({ running }) => <nav className="tabbar" aria-label="Main"><Places running={running} /></nav>;
+export function PhoneMenu({ running }) {
+  const newer = useNewer();
+  return <nav className="tabbar" aria-label="Main"><Places running={running} newer={newer} /></nav>;
+}

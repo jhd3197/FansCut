@@ -89,6 +89,13 @@ def status(core: CoreDep, request: Request) -> dict[str, Any]:
             "auth": core.cfg.server.auth}
 
 
+@router.get("/api/update", tags=["system"])
+def update(core: CoreDep, now: bool = False) -> dict[str, Any]:
+    """The newest release and whether it is newer than this one. GitHub is asked once a day;
+    `now` asks it again."""
+    return core.updates.look(now)
+
+
 @router.get("/api/logs", tags=["system"])
 def get_logs(core: CoreDep, level: str = "INFO", search: str = "",
              skip: int = Query(0, ge=0), take: int = Query(100, ge=1, le=500)) -> dict[str, Any]:

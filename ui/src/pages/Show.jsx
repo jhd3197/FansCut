@@ -36,26 +36,45 @@ function missingNote(eps) {
   return gone.length > 2 ? `Missing ${head} and ${gone.length - 2} more` : `Missing ${head}`;
 }
 
-function SeasonTile({ to, season, eps }) {
+// Where in the episode a season's picture is taken, tried in turn: a scene can be black there.
+const LOOK_AT = [0.33, 0.42, 0.5];
+
+function tooDark(img) {
+  const at = Object.assign(document.createElement('canvas'), { width: 16, height: 9 }).getContext?.('2d', { willReadFrequently: true });
+  if (!at) return false;
+  at.drawImage(img, 0, 0, 16, 9);
+  const px = at.getImageData(0, 0, 16, 9).data;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+  return sum / (16 * 9 * 3) < 25;
+}
+
+function SeasonTile({ to, show, season, eps }) {
   const onDisk = eps.filter((e) => e.has_file).length;
   const missing = eps.length - onDisk;
   const special = season === 0;
   if (special && missing) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <SeasonLink to={to} season={season} eps={eps} onDisk={onDisk} missing={missing} special
+        <SeasonLink to={to} show={show} season={season} eps={eps} onDisk={onDisk} missing={missing} special
           note={missingNote(eps)} />
       </div>
     );
   }
-  return <SeasonLink to={to} season={season} eps={eps} onDisk={onDisk} missing={missing} special={special} />;
+  return <SeasonLink to={to} show={show} season={season} eps={eps} onDisk={onDisk} missing={missing} special={special} />;
 }
 
-function SeasonLink({ to, season, eps, onDisk, missing, special, note }) {
+function SeasonLink({ to, show, season, eps, onDisk, missing, special, note }) {
+  const [failed, setFailed] = useState(false);
+  const [go, setGo] = useState(0);
+  const first = eps.find((e) => e.has_file);
+  const still = first && !failed ? `/api${seriesPath(show)}/episodes/${enc(first.id)}/frame?t=${Math.round((first.duration || 900) * LOOK_AT[go])}` : '';
   return (
     <Link to={to} style={{ display: 'flex', flexDirection: 'column', gap: 8, color: 'var(--text)', textDecoration: 'none' }}>
-      <div style={{ aspectRatio: '16 / 9', borderRadius: 6, background: special && missing ? 'color-mix(in srgb, var(--danger) 8%, var(--panel))' : 'var(--poster)', border: '1px solid var(--line)', display: 'flex', alignItems: 'flex-end', padding: 14, boxSizing: 'border-box' }}>
-        <span className="display" style={{ fontSize: 24, lineHeight: 1, color: special && missing ? 'var(--danger)' : 'var(--text)' }}>
+      <div className="season-pic" style={{ background: special && missing ? 'color-mix(in srgb, var(--danger) 8%, var(--panel))' : 'var(--poster)' }}>
+        {still && <img src={still} alt="" loading="lazy" onError={() => setFailed(true)}
+          onLoad={(e) => go < LOOK_AT.length - 1 && tooDark(e.currentTarget) && setGo(go + 1)} />}
+        <span className="display" style={{ color: special && missing && !still ? 'var(--danger)' : 'var(--text)' }}>
           {special ? 'Specials' : `Season ${season}`}
         </span>
       </div>
@@ -164,7 +183,7 @@ export function ShowPage() {
       <Section id="s-seasons" title="Seasons" count={seasons.length}>
         {seasons.length === 0 ? <p className="muted" style={{ margin: 0 }}>No episodes yet.</p> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
-            {seasons.map((s) => <SeasonTile key={s} to={`${showTo}/season/${s}`} season={s} eps={eps.filter((e) => e.season === s)} />)}
+            {seasons.map((s) => <SeasonTile key={s} to={`${showTo}/season/${s}`} show={key} season={s} eps={eps.filter((e) => e.season === s)} />)}
           </div>
         )}
       </Section>

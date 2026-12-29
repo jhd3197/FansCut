@@ -500,7 +500,7 @@ export function TimelineEdit() {
         <div className="bar">
           <div className="bar-l">
             <Link to="/" className="bt" aria-label="FansCut home" title="FansCut home">⌂</Link>
-            <Link to={`/cuts/${enc(id)}`} state={crumb.state} className="bt" aria-label="Back to the cut">← Cut</Link>
+            <Link to={`/cuts/${enc(id)}`} state={crumb.state} className="bt" aria-label="Back to the cut">Back</Link>
             <b className="ell" style={{ fontSize: 14, maxWidth: 320 }}>{doc.title}</b>
             <span style={{ color: 'var(--nm)' }}>{runtimeNote}{dirty ? ' · unsaved' : ''}</span>
           </div>
@@ -511,7 +511,7 @@ export function TimelineEdit() {
               ))}
             </div>
             <span style={{ color: 'var(--nm)', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span className="dot" style={{ background: !counts ? '#555' : counts.matched === counts.total ? 'var(--ok)' : 'var(--accent)' }} />
+              <span className="dot" style={{ background: !counts ? 'var(--faint)' : counts.matched === counts.total ? 'var(--ok)' : 'var(--accent)' }} />
               {counts ? `Synced ${counts.matched} / ${counts.total}` : 'Not synced'}
             </span>
             {variants.length > 0 && (
@@ -540,7 +540,7 @@ export function TimelineEdit() {
           <>
             <div className={`panes${soundOpen ? ' snd-short' : ''}`}>
               {/* Project */}
-              <div style={{ flex: '1 1 260px', maxWidth: 330, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="pane-side">
                 <section className="pn" aria-label="Project">
                   <div className="ph"><span className="on">Project</span><span style={{ marginLeft: 'auto' }}>{flat.segs.length} segments</span></div>
                   <ul className="list">
@@ -554,7 +554,7 @@ export function TimelineEdit() {
                       const tgt = { kind: 'part', pi };
                       const rt = p.segments.reduce((a, s) => a + segLength(s), 0);
                       return (
-                        <li key={`p${pi}`} {...dragProps(tgt)} style={isOver(tgt) ? { boxShadow: 'inset 0 2px 0 #F2A93B' } : undefined}>
+                        <li key={`p${pi}`} {...dragProps(tgt)} style={isOver(tgt) ? { boxShadow: 'inset 0 2px 0 var(--apricot)' } : undefined}>
                           <button type="button" className="prow" aria-pressed={sel?.pi === pi} title="Drag to reorder parts"
                             onClick={() => (p.segments.length ? select(pi, 0) : setSel(null))}>
                             <span style={{ color: 'var(--nm)', fontSize: 11 }}>›</span><span className="sw" style={{ background: '#4F7A5A' }} />
@@ -565,7 +565,7 @@ export function TimelineEdit() {
                       );
                     })}
                     {srcKeys.map((src) => (
-                      <li key={`s${src}`} className="prow" style={{ color: missingSet.has(src) ? '#8A8A8A' : undefined }}>
+                      <li key={`s${src}`} className="prow" style={{ color: missingSet.has(src) ? 'var(--nm)' : undefined }}>
                         <span /><span className="sw" style={{ background: missingSet.has(src) ? '#444' : colorOf(src) }} />
                         <span className="ell" title={src}>{srcName(src) !== src ? `${src} · ${srcName(src)}` : src}</span>
                         <span className="mono" style={{ color: 'var(--nm)', fontSize: 12 }}>
@@ -581,7 +581,7 @@ export function TimelineEdit() {
                       const vt = varQ.data?.toggles?.find((x) => x.id === t.id);
                       return (
                         <li key={`t${t.id}`} className="prow" title={vt?.reason || ''}>
-                          <span /><span className="sw" style={{ border: '1px solid #666', background: t.default ? '#666' : 'transparent' }} />
+                          <span /><span className="sw" style={{ border: '1px solid var(--nm)', background: t.default ? 'var(--nm)' : 'transparent' }} />
                           <span className="ell">{t.label}</span>
                           <span style={{ color: vt && !vt.enabled ? 'var(--accent)' : 'var(--nm)', fontSize: 12 }}>
                             {vt && !vt.enabled ? 'needs a film' : t.default ? 'Toggle · on' : 'Toggle · off'}
@@ -614,7 +614,7 @@ export function TimelineEdit() {
               </div>
 
               {/* Viewer */}
-              <section className="pn" aria-label="Viewer" style={{ flex: '999 1 480px' }}>
+              <section className="pn pane-view" aria-label="Viewer">
                 <div className="ph">
                   <span className="on">Cut: {doc.title}</span>
                   <span>Source: {viewer ? `${viewer.src} ${fmtTime(viewerT)}` : '–'}</span>
@@ -633,7 +633,7 @@ export function TimelineEdit() {
                         onTimeUpdate={(e) => setNow(clipBase + e.currentTarget.currentTime)}
                         onError={() => setVideoErr(true)} />
                     ) : (
-                      <span style={{ color: '#666', padding: 16, textAlign: 'center' }}>
+                      <span style={{ color: 'var(--nm)', padding: 16, textAlign: 'center' }}>
                         {!viewer ? 'Select a segment to preview it'
                           : `No preview for ${viewer.src}: it isn't in your library${dirty ? ', or the cut has unsaved sources (save first)' : ''}`}
                       </span>
@@ -689,7 +689,7 @@ export function TimelineEdit() {
               </section>
 
               {/* Properties */}
-              <section className="pn" aria-label="Properties" style={{ flex: '1 1 280px', maxWidth: 340 }}>
+              <section className="pn pane-props" aria-label="Properties">
                 <div className="ph"><span className="on">Properties: {selFlat ? `Segment ${selFlat.n}` : 'Cut'}</span></div>
                 {!selSeg ? (
                   <div className="wide">
@@ -815,7 +815,7 @@ export function TimelineEdit() {
                     ['a1', 'A1', 'Crossfades', `${flat.segs.filter((x) => x.seg.xfade_ms).length}`, '🔈'],
                     ['a2', 'A2', 'Sound under scenes', `${under.length}`, '🔈'],
                   ].map(([lid, num, name, fx, icon]) => (
-                    <div key={lid} className="tl-h" style={lid === 'v1' ? { background: '#222A36' } : undefined}>
+                    <div key={lid} className="tl-h" style={lid === 'v1' ? { background: 'var(--raised)' } : undefined}>
                       {icon ? <button type="button" className="sw-btn" aria-pressed={lane(lid)} aria-label={`Show ${name}`}
                         onClick={() => toggleLane(lid)}>{icon}</button> : <span />}
                       <span className="mono" style={{ color: 'var(--nm)' }}>{num}</span>
@@ -829,10 +829,10 @@ export function TimelineEdit() {
                     {ticks.map((t) => <span key={t} style={{ position: 'absolute', bottom: 6, left: `${pct(t)}%` }}>{fmtTime(t)}</span>)}
                   </div>
                   <div style={{ position: 'relative', height: 24, borderBottom: '1px solid var(--nl)' }}>
-                    {joins.map((j) => <span key={j.i} className="join" style={{ left: `${pct(j.at)}%`, top: 3 }} title={`${j.from} → ${j.to}`}>{j.from} → {j.to}</span>)}
+                    {joins.map((j) => <span key={j.i} className="join" style={{ left: `${pct(j.at)}%`, top: 3 }} title={`${srcName(j.from)} to ${srcName(j.to)}`}>{j.from} to {j.to}</span>)}
                   </div>
                   <div style={{ position: 'relative' }}>
-                    <div style={{ height: 22, borderBottom: '1px solid #242424' }} aria-hidden="true" />
+                    <div style={{ height: 22, borderBottom: '1px solid var(--nl)' }} aria-hidden="true" />
                     <div className="lane">
                       {(() => {
                         let at = 0;
@@ -857,7 +857,7 @@ export function TimelineEdit() {
                         </button>
                       ))}
                     </div>
-                    <div className={`lane${lane('v1') ? '' : ' hidden'}`} style={{ background: '#1E232B' }}>
+                    <div className={`lane${lane('v1') ? '' : ' hidden'}`} style={{ background: 'var(--well)' }}>
                       {flat.segs.map((x) => {
                         const tgt = { kind: 'seg', pi: x.pi, si: x.si };
                         const st = report?.synced ? report.sources?.[x.seg.src]?.segments?.[`${x.pi + 1}:${x.si + 1}`] : null;
@@ -889,7 +889,7 @@ export function TimelineEdit() {
                       ))}
                     </div>
                     {joins.map((j) => (
-                      <span key={`l${j.i}`} aria-hidden="true" style={{ position: 'absolute', top: -24, bottom: 0, left: `${pct(j.at)}%`, borderLeft: '1px dashed #F2A93B', pointerEvents: 'none' }} />
+                      <span key={`l${j.i}`} aria-hidden="true" style={{ position: 'absolute', top: -24, bottom: 0, left: `${pct(j.at)}%`, borderLeft: '1px dashed var(--apricot)', pointerEvents: 'none' }} />
                     ))}
                     {selFlat && (
                       <span aria-hidden="true" style={{ position: 'absolute', top: -64, bottom: 0, width: 2, left: `${pct(selFlat.at)}%`, background: 'var(--nblue)', pointerEvents: 'none' }} />
@@ -922,7 +922,7 @@ export function TimelineEdit() {
                     </li>
                   ))}
                 </ol>
-                <div style={{ flex: '1 1 520px', minWidth: 0 }}>
+                <div className="grade-pane">
                   {selSeg
                     ? <GradePanel tid={id} seg={selSeg} set={setSegFx} onCopy={copyGrade} saved={!dirty || Boolean(data?.doc?.sources?.[selSeg.src])}
                         sameSource={flat.segs.filter((x) => x.seg.src === selSeg.src).length} />
