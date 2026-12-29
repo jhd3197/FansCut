@@ -20,6 +20,7 @@ its own filters from these numbers. No file paths, no raw filters.
      "title": {"text": "Sixty years later", "duration": 3}}   # in the corner, from the start
               # {"text": "...", "duration": 4, "place": "end"}: an end title. The picture fades
               # out and the title stands on black for the scene's last seconds; its sound goes on
+              # {"text": "...", "duration": 1, "place": "caption"}: large and low in the middle
 """
 
 from __future__ import annotations
@@ -150,9 +151,9 @@ def validate(seg: dict[str, Any], what: str, sources: dict[str, Any]) -> dict[st
         out["title"] = {"text": text.strip(),
                         "duration": _num(t.get("duration", 3), f"{what}.title.duration", 0.5, 10)}
         if t.get("place") is not None:
-            if t["place"] != "end":
-                raise EffectError(f"{what}.title.place: only end, or leave it out")
-            out["title"]["place"] = "end"
+            if t["place"] not in ("end", "caption"):
+                raise EffectError(f"{what}.title.place: end or caption, or leave it out")
+            out["title"]["place"] = t["place"]
     if out.get("j_cut") and out.get("l_cut"):
         raise EffectError(f"{what}: a cut is either a J-cut or an L-cut, not both")
     return out

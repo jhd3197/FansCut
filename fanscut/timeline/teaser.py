@@ -1,8 +1,9 @@
-"""A teaser in Plex: under its film or show, as the trailer, and not a film of its own.
+"""A trailer, a song or a short in Plex: under its film or show, and not a film of its own.
 
-Plex takes a trailer only from a folder "Trailers" in the film's own folder, so Add to Plex
-puts a copy there. It is the one place where FansCut writes in a library: a new file, which
-goes away again with the cut, and never over a file that was there."""
+Plex takes one only from a folder "Trailers" or "Shorts" in the film's own folder, so Add to
+Plex puts a copy there. It is the one place where FansCut writes in a library: a new file, which
+goes away again with the cut, and never over a file that was there. One that came as an extra
+with another cut goes under the movie of that cut, wherever its scenes are from."""
 
 from __future__ import annotations
 
@@ -22,28 +23,57 @@ from ..library.paths import remote_path, tail
 from ..library.service import Library, same_show
 from ..render.plan import safe_name
 from ..virtual import plex as plexes
+from .recipe import cut_type
 
 if TYPE_CHECKING:
     from marcarr.common.jobs import JobContext
 
     from ..core import Core
 
-CATEGORY = "Teaser"
-WORD = re.compile(r"\b(teaser|trailer)\b", re.I)
-FOLDER = "Trailers"
+TRAILER = "trailer"
+
+
+@dataclass(frozen=True)
+class Kind:
+    folder: str  # in the film's folder, as Plex and Jellyfin look for it
+    suffix: str  # of a file next to a film, so no media server takes it for one
+    word: str  # what it is called when its title is the film's own name
+    said: re.Pattern[str]  # a title that says it already
+    stereo: bool = True  # a few minutes that people also play in a browser or a chat
+
+
+KINDS = {TRAILER: Kind("Trailers", "-trailer", "Teaser",
+                       re.compile(r"\b(teaser|trailer)\b", re.I)),
+         "song": Kind("Shorts", "-short", "Song", re.compile(r"\bsong\b", re.I)),
+         # one side of the story, up to an hour, watched like a film; any title of its own will do
+         "short": Kind("Shorts", "-short", "Short", re.compile(""), stereo=False)}
+FOLDERS = {k.folder for k in KINDS.values()}
 SEASON = re.compile(r"(season|series|staffel|saison|temporada|stagione|specials|s)[\s._-]*\d*",
                     re.I)
 
 
 def is_teaser(doc: dict[str, Any]) -> bool:
-    return bool(WORD.search(doc.get("category") or ""))
+    return cut_type(doc) == TRAILER
+
+
+def is_short(doc: dict[str, Any]) -> bool:
+    """Whether it goes with a film, and is none itself."""
+    return cut_type(doc) in KINDS
+
+
+def in_stereo(doc: dict[str, Any]) -> bool:
+    kind = KINDS.get(cut_type(doc))
+    return kind is not None and kind.stereo
 
 
 def goes_under(doc: dict[str, Any]) -> dict[str, Any] | None:
-    """The film a teaser is of, as its source, or {} for a show. None: it is no teaser, or
-    one of several films, which has none to go under."""
-    if not is_teaser(doc) or len(doc["parts"]) != 1:
+    """The film a trailer, song or short is of, as its source, {} for a show, or {"extra_of": repo}
+    for one that came with another cut. None: it is no such thing, or one of several films,
+    which has none to go under."""
+    if not is_short(doc) or len(doc["parts"]) != 1:
         return None
+    if doc.get("extra_of"):
+        return {"extra_of": doc["extra_of"]}
     used = {s["src"]: doc["sources"][s["src"]] for s in doc["parts"][0]["segments"]}
     films = {str(s.get("tmdb") or src): s for src, s in used.items() if s.get("kind") == "movie"}
     if used and not films:
@@ -52,9 +82,10 @@ def goes_under(doc: dict[str, Any]) -> dict[str, Any] | None:
     return next(iter(films.values())) if alone else None
 
 
-def name(title: str) -> str:
+def name(doc: dict[str, Any]) -> str:
     """What the finished file is called: often the title alone is the film's own name."""
-    return safe_name(title if WORD.search(title) else f"{title} teaser")
+    title, kind = str(doc["title"]), KINDS[cut_type(doc)]
+    return safe_name(title if kind.said.search(title) else f"{title} {kind.word.lower()}")
 
 
 @dataclass
@@ -75,6 +106,8 @@ class Trailers:
         film = goes_under(doc)
         if film is None:
             return ""
+        if repo := film.get("extra_of"):
+            return self.core.main_cut(repo)[1]
         if not film:
             return self.core._timeline_series_title(key, doc)
         m = self.core.library.find_movie(film.get("tmdb"), edition=film.get("edition", ""))
@@ -83,7 +116,40 @@ class Trailers:
     # -- where it goes ----------------------------------------------------------------
     def place(self, doc: dict[str, Any], key: str) -> Place:
         film = goes_under(doc)
+        if film and film.get("extra_of"):
+            return self._cut(film["extra_of"])
         return self._film(film) if film else self._show(doc, key)
+
+    def waits(self, doc: dict[str, Any]) -> bool:
+        """Whether it came with a cut that is not in Plex: it goes there once that one does."""
+        repo = (goes_under(doc) or {}).get("extra_of")
+        return self._cut_there(repo) is None if repo else False
+
+    def _cut_there(self, repo: str) -> dict[str, Any] | None:
+        tid = self.core.main_cut(repo)[0]
+        return next((i for i in self.core.plex_items("cut")
+                     if i["ref"] == tid and i["detail"].get("seen", True)), None)
+
+    def _cut(self, repo: str) -> Place:
+        """The movie of the cut it came with. FansCut put it in Plex, so it knows where."""
+        tid, title = self.core.main_cut(repo)
+        item = self._cut_there(repo)
+        if item is None or tid is None:
+            raise AppError(f"{title} is not in Plex yet, and this goes under it. Put {title} "
+                           "there first")
+        at, plex = item["detail"], self.core.in_plex
+        films = [Path(at["file"])] if at.get("file") else self.core.built_in_plex.built(tid)
+        if not films or not films[0].parent.is_dir():
+            raise AppError(f"The folder with {title} isn't there, and this goes in it")
+        folder = films[0].parent
+        remote = at.get("folder") or remote_path(str(folder), self.core.cfg.library.path_mappings)
+        if at.get("section"):
+            section = {"key": at["section"], "title": at.get("library", "")}
+        else:  # it was found in a library that has the output folder
+            about = plex.client.metadata(item["rating_key"])
+            section = {"key": str(about.get("librarySectionID") or ""),
+                       "title": str(about.get("librarySectionTitle") or "")}
+        return Place(title, section, str(item["rating_key"]), folder, remote)
 
     def ready(self, doc: dict[str, Any], key: str) -> None:
         """Fails before a build when the teaser could not go there after it."""
@@ -92,8 +158,8 @@ class Trailers:
             with tempfile.TemporaryFile(dir=at.folder):
                 pass
         except OSError as exc:
-            raise AppError(f"FansCut can't write in {at.folder}, where Plex looks for the "
-                           f"trailers of {at.title}. Build it without Plex and put the "
+            raise AppError(f"FansCut can't write in {at.folder}, where Plex looks for what "
+                           f"belongs to {at.title}. Build it without Plex and put the "
                            "file there yourself, or let FansCut write in that folder") from exc
 
     def _film(self, film: dict[str, Any]) -> Place:
@@ -162,9 +228,9 @@ class Trailers:
         at = self.place(doc, key)
         ctx.phase(2, 3, f"Copying it into the folder of {at.title}")
         try:
-            copy = self._copy(film, at, doc["title"], before)
+            copy = self._copy(film, at, doc, before)
         except OSError as exc:
-            raise AppError(f"FansCut can't write in {at.folder / FOLDER} "
+            raise AppError(f"FansCut can't write in {at.folder / KINDS[cut_type(doc)].folder} "
                            f"({exc.strerror or exc}). Put {film} there yourself, then choose "
                            f"Refresh Metadata for {at.title} in Plex") from exc
         detail = {"section": at.section["key"], "library": at.section["title"], "file": str(film),
@@ -180,14 +246,17 @@ class Trailers:
         self.core._remember_plex(kind, tid, at.item, at.title, {**detail, "seen": True})
         return f"It is in Plex, under {at.title}"
 
-    def _copy(self, film: Path, at: Place, title: str, before: dict[str, Any]) -> dict[str, Any]:
+    def _copy(self, film: Path, at: Place, doc: dict[str, Any], before: dict[str, Any]
+              ) -> dict[str, Any]:
+        kind, title = KINDS[cut_type(doc)], doc["title"]
         box = next((d for d in at.folder.iterdir()
-                    if d.is_dir() and d.name.lower() == FOLDER.lower()), at.folder / FOLDER)
+                    if d.is_dir() and d.name.lower() == kind.folder.lower()),
+                   at.folder / kind.folder)
         new = not box.is_dir()
         box.mkdir(exist_ok=True)
         mine = self._mine(before)
         said, own = (re.sub(r"\W", "", t).lower() for t in (title, at.title))
-        base = CATEGORY if said == own else safe_name(title)
+        base = kind.word if said == own else safe_name(title)
         taken = {p.stem.lower() for p in box.iterdir() if p != mine}
         stem, n = base, 1
         while stem.lower() in taken:
@@ -255,4 +324,5 @@ class Trailers:
                 self.core.in_plex.client.refresh_item(item["rating_key"])
 
 
-__all__ = ["CATEGORY", "Place", "Trailers", "goes_under", "is_teaser", "name"]
+__all__ = ["FOLDERS", "KINDS", "TRAILER", "Place", "Trailers", "goes_under", "in_stereo",
+           "is_short", "is_teaser", "name"]

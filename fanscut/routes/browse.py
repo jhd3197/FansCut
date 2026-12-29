@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from .. import browse
 from ..oneclick import OneClick
 from ..security import rate_limit
+from ..timeline.recipe import EXTRA_RE
 from . import CoreDep, paginate
 
 router = APIRouter(prefix="/api", tags=["browse"])
@@ -63,6 +64,7 @@ def episode_info(core: CoreDep, key: str, episode_id: str) -> dict[str, Any]:
 class InstallBody(BaseModel):
     url: str = Field(max_length=300)
     ref: str | None = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9._/-]+$")
+    extra: str = Field(default="", pattern=rf"^$|{EXTRA_RE.pattern}")
 
 
 @router.get("/catalogue")
@@ -74,11 +76,13 @@ def catalogue(core: CoreDep) -> dict[str, Any]:
 @router.post("/cuts/install", dependencies=[Depends(rate_limit("install", 10, 60))])
 def install_cut(core: CoreDep, body: InstallBody) -> dict[str, Any]:
     """Install (or update) a cut from its GitHub repo; records the commit SHA."""
-    return core.install_cut(body.url, body.ref)
+    return core.install_cut(body.url, body.ref, body.extra)
 
 
 class MakeBody(BaseModel):
     url: str | None = Field(default=None, max_length=300)
+    # one of the repo's extras instead of its main cut
+    extra: str = Field(default="", pattern=rf"^$|{EXTRA_RE.pattern}")
     id: str | None = Field(default=None, max_length=100)
     to_plex: bool = False
     quality: Literal["best", "fast"] = "best"  # fast: 1080p, smaller
@@ -90,10 +94,16 @@ def look_at_cut(one: OneClickDep, url: Annotated[str, Query(max_length=300)]) ->
     return one.look(url)
 
 
+@router.get("/cuts/extras", dependencies=[Depends(rate_limit("look", 30, 60))])
+def cut_extras(one: OneClickDep, url: Annotated[str, Query(max_length=300)]) -> dict[str, Any]:
+    """The trailer, songs and other cuts in the repo of a cut. Adds nothing."""
+    return {"extras": one.extras(url)}
+
+
 @router.post("/cuts/make", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
 def make_cut(one: OneClickDep, body: MakeBody) -> dict[str, Any]:
     """One button: add the cut when it isn't there yet, then make the movie."""
-    return one.make(body.url, body.id, body.to_plex, body.quality)
+    return one.make(body.url, body.id, body.to_plex, body.quality, body.extra)
 
 
 @router.get("/cuts/{tid}/films")

@@ -40,7 +40,7 @@ def test_every_call_in_the_guide_exists(client):
 def test_the_cut_in_the_guide_is_valid():
     doc = json.loads(re.search(r"```json\n(.+?)```", GUIDE, re.S)[1])
     validate(doc)
-    teaser = json.loads(f"{{{re.search(r'`(.category.: .+?)`', GUIDE)[1]}}}")
+    teaser = json.loads(f"{{{re.search(r'`(.type.: .trailer.)`', GUIDE)[1]}}}")
     validate({**doc, **teaser})
     assert is_teaser(teaser)
 

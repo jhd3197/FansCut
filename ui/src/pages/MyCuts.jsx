@@ -12,7 +12,7 @@ import { longTime } from '../lib/jobs.js';
 import { useApi } from '../lib/store.js';
 import { sharePath } from '../lib/community.js';
 import { useUpdates } from '../lib/updates.js';
-import { coverUrl, cutTo, isTeaser, virtualState } from '../lib/virtual.js';
+import { coverUrl, cutTo, cutType, virtualState } from '../lib/virtual.js';
 import { ShareAsk } from './Community.jsx';
 import { JoinShelf } from './JoinShelf.jsx';
 import { NeedsFFmpeg } from './Start.jsx';
@@ -258,7 +258,7 @@ export function MyCuts() {
           <p className="muted" style={{ margin: 0 }}>
             {doomed.kind === 'virtual' ? 'It stops showing in your players. The films it plays stay where they are.'
               : 'This removes the cut and its matched cut points. Files already built stay where they are.'}
-            {isTeaser(doomed.category) && ' If it is under its film in Plex, it goes away there.'}
+            {cutType(doomed) !== 'movie' && ' If it is under its film in Plex, it goes away there.'}
           </p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setDoomed(null)}>Keep it</button>

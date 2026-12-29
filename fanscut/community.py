@@ -13,11 +13,17 @@ The index (index.json in the fanscut-community repo) only links to repos:
 It stores no media. A cut repo holds fanscut.json (a schema-2 timeline) at
 its root; installing fetches it at a pinned commit and records the SHA so a
 later update can tell whether anything changed.
+
+A repo can hold more cuts that go with it, such as a trailer, a song or a short. Each is a cut
+file of its own, cuts/<name>.cut.json, whose `type` says what it is; fanscut.json lists
+them under `extras`. They are offered on the page of the main cut and never added unasked.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +37,7 @@ from .library import known
 
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
                      r"(?:\.git)?/?$")
+MAIN = "fanscut.json"  # the main cut of a repo
 MAX_INDEX = 2_000_000
 MAX_RECIPE = 2_000_000
 MAX_POSTER = 10_000_000
@@ -63,6 +70,24 @@ def parse_repo(url: str) -> Repo:
     if not m:
         raise CommunityError("want a GitHub repo URL like https://github.com/owner/repo")
     return Repo(m.group(1), m.group(2))
+
+
+def read_cut(raw: bytes, repo: Repo, path: str, fill: Callable[[Any], Any]) -> dict[str, Any]:
+    """A cut file of a repo, checked. An extra says whose it is, whatever the file says."""
+    from .timeline import recipe
+
+    try:
+        doc = json.loads(raw)
+    except ValueError as exc:
+        raise CommunityError(f"{path} is not valid JSON") from exc
+    clean = recipe.validate(fill(doc))
+    clean.pop("extra_of", None)
+    if path != MAIN:
+        if not recipe.EXTRA_RE.match(path):
+            raise CommunityError("want a file like cuts/first-song.cut.json")
+        clean.pop("extras", None)
+        clean["extra_of"] = repo.slug
+    return clean
 
 
 def _text(v: Any, limit: int) -> str:
@@ -369,6 +394,9 @@ def change_summary(old: dict[str, Any], new: dict[str, Any]) -> str:
     dp = len(new.get("parts", [])) - len(old.get("parts", []))
     if dp:
         out.append(f"{_plural(abs(dp), 'part')} {'added' if dp > 0 else 'removed'}")
+    more = set(new.get("extras", [])) - set(old.get("extras", []))
+    if more:
+        out.append(_plural(len(more), "extra") + " added")
     had = {v.get("id") for v in old.get("variants", [])}
     nv = {v.get("id") for v in new.get("variants", [])} - had
     if nv:
