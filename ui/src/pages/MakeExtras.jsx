@@ -1,9 +1,10 @@
 // What else a cut's repo has: its trailer, its songs. On the cut's page (Make.jsx), each with a
-// button of its own. None of them is added or made before it is pressed.
+// button of its own, and one for all of them. None is added or made before it is pressed.
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct } from '../lib/hooks.js';
+import { longTime } from '../lib/jobs.js';
 import { jobsOf, stepOf } from '../lib/making.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
@@ -44,6 +45,26 @@ function Extra({ extra, kind, url, jobs, reload }) {
   );
 }
 
+// All that are still to be made, with one press.
+function All({ extras, url, jobs, reload }) {
+  const { act, busy } = useAct();
+  const steps = extras.map((e) => [e, stepOf(e, jobsOf(jobs, e.installed))]);
+  const todo = steps.filter(([, s]) => ['ready', 'failed'].includes(s)).map(([e]) => e);
+  if (todo.length < 2) return null;
+  const time = todo.reduce((n, e) => n + (e.seconds ?? NaN), 0);
+  const make = () => act(async () => {
+    const { failed } = await api('/cuts/extras', { method: 'POST', body: { url, to_plex: true } });
+    await reload();
+    if (failed.length) throw new Error(`${listed(failed.map((f) => f.title))} didn’t start: ${sentence(failed[0].why)}`);
+  });
+  return (
+    <div className="make-all">
+      {time > 0 && <span>About {longTime(time)}</span>}
+      <button type="button" className="cta s line" disabled={busy} onClick={make}>{busy ? 'Starting' : `Make ${todo.length === extras.length ? 'all' : 'the other'} ${todo.length}`}</button>
+    </div>
+  );
+}
+
 // `url`: the cut's repo; `jobs`: the newest jobs; `onChange`: asks for them again.
 export function Extras({ url, title, jobs, onChange }) {
   const { data, reload } = useApi(`/cuts/extras?url=${enc(url)}`, { quiet: true });
@@ -58,7 +79,7 @@ export function Extras({ url, title, jobs, onChange }) {
   const list = (some) => <ul>{some.map((e) => <Extra key={e.file} extra={e} kind={!apart} url={url} jobs={jobs} reload={again} />)}</ul>;
   return (
     <section className="make-from" aria-labelledby="make-extras">
-      <div className="make-from-head"><h2 id="make-extras">More from {title}</h2></div>
+      <div className="make-from-head"><h2 id="make-extras">More from {title}</h2><All extras={extras} url={url} jobs={jobs} reload={again} /></div>
       {apart ? kinds.map((k) => (
         <div key={k} className="make-kind"><h3>{KIND[k]}s</h3>{list(extras.filter((e) => e.type === k))}</div>
       )) : list(extras)}

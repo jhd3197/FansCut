@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+When a cut brings songs, trailers or shorts, its page has one button that makes all of them. It says
+how long that takes, starts with the shortest, and puts them in Plex under the cut.
+
 A cut you added is known by its GitHub address with or without capital letters. Before, the same
 address written the other way offered to add it a second time.
 

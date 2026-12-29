@@ -485,6 +485,43 @@ def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_m
     assert core.extras_of(main)[0][0] == made["id"]
 
 
+def test_all_extras_are_made_with_one_press(client, sonarr_mock, monkeypatch, tmp_path):
+    core = _core(client)
+    core.worker.stop()
+    long = {"src": "AUJ", "start": 1.0, "end": 9.0}
+    _mock_extras(sonarr_mock, trailer=_short("Took trailer", "trailer", parts=[
+        {"title": "Took trailer", "segments": [long]}]))
+    url = "https://github.com/jhd3197/took"
+
+    def press() -> tuple[list[str], list[dict[str, str]]]:
+        r = client.post("/api/cuts/extras", json={"url": url, "to_plex": True})
+        assert r.status_code == 202, r.text
+        names = {c["id"]: c["title"] for c in client.get("/api/cuts").json()["cuts"]}
+        return [names[i] for i in r.json()["started"]], r.json()["failed"]
+
+    assert press() == ([], [])  # the film isn't here
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
+    asked = len([c for c in sonarr_mock.calls if c.request.url.startswith(API)])
+    assert press() == (["Took song", "Took trailer"], [])  # the shortest first
+    asked = len([c for c in sonarr_mock.calls if c.request.url.startswith(API)]) - asked
+    assert asked == 4  # which version is the newest (2), then each file
+    kinds = [j["kind"] for j in core.jobs.list(20)]
+    assert kinds.count("timeline_render") == kinds.count("timeline_sync") == 2
+    assert press() == ([], [])  # both are being made
+
+    core.db.execute("UPDATE jobs SET status = 'failed'")
+    room = core.timeline_no_room
+    trailer = next(c["id"] for c in client.get("/api/cuts").json()["cuts"]
+                   if c["title"] == "Took trailer")
+    monkeypatch.setattr(core, "timeline_no_room",
+                        lambda t, *a, **k: "It needs 9 GB." if t == trailer else room(t, *a, **k))
+    started, failed = press()
+    assert started == ["Took song"] and [f["title"] for f in failed] == ["Took trailer"]
+    assert "It needs 9 GB." in failed[0]["why"]
+
+
 def test_an_address_is_the_same_with_and_without_capitals(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()

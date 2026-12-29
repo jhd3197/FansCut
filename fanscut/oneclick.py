@@ -61,6 +61,7 @@ class OneClick:
                                " AND path = ?", (repo.slug, path))
         return str(row["timeline_id"]) if row else None
 
+    @onelook.once()
     def extras(self, url: str) -> list[dict[str, Any]]:
         """What else there is in the repo of a cut: its trailer, its songs. The ones in My cuts
         as they are there, the others as they are on GitHub."""
@@ -82,6 +83,7 @@ class OneClick:
             out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime")},
                         "file": path, "installed": tid,
                         "updated": when["updated_at"] if when else "",
+                        "seconds": self._how_long(doc, key, seen["runtime"])["seconds"],
                         "films": [{k: f[k] for k in ("title", "have", "optional")}
                                   for f in seen["films"]]})
         return out
@@ -221,6 +223,33 @@ class OneClick:
             jobs.append(core.submit_timeline_render(tid, require_sync=False, quality=quality,
                                                     to_plex=into_plex)["id"])
         return {"id": tid, "title": row["title"], "jobs": jobs, "made": False}
+
+    def make_extras(self, url: str, to_plex: bool) -> dict[str, Any]:
+        """The same for all the extras in the repo of a cut that aren't made yet, the shortest
+        first. One that can't be made doesn't hold up the others."""
+        core, repo = self.core, community.parse_repo(url)
+        started: list[str] = []
+        failed: list[dict[str, str]] = []
+        branch = sha = ""
+        for e in sorted(self.extras(url), key=lambda e: e["runtime"]):
+            tid = e["installed"]
+            if ((tid and (e["made"] or self.going(tid)))
+                    or any(not f["have"] and not f["optional"] for f in e["films"])):
+                continue
+            try:
+                if not tid:
+                    if not sha:  # once: GitHub counts each question
+                        branch, sha = core._github().head(repo)
+                    tid = core._install(repo, branch, sha, e["file"])["id"]
+                started.append(self.make(None, tid, to_plex)["id"])
+            except community.GitHubBusy as exc:
+                if not started:
+                    raise
+                failed.append({"title": e["title"], "why": str(exc)})
+                break
+            except AppError as exc:
+                failed.append({"title": e["title"], "why": str(exc)})
+        return {"started": started, "failed": failed}
 
     def _is_made(self, tid: str) -> bool:
         doc, key, _report = self.core._timeline_ctx(tid)
