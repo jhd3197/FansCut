@@ -23,6 +23,10 @@ The length on the page of a cut now counts scenes that are slowed down or held.
 A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,
 and its songs and trailers go under it.
 
+A whole series joined into one movie starts and jumps faster when its files are on a server or NAS:
+FansCut looks at 32 files at once now, not 8. With 62 episodes, a jump waited about a second for
+that, and waits about a third of a second now.
+
 ## 0.1.15
 
 **Clearer pages.** Changes across the app, from a look at every page:

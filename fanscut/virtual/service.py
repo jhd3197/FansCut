@@ -77,6 +77,7 @@ DEFAULTS: dict[str, Any] = {"credits_seconds": 15, "intermission": True, "style"
 COVER = "slices"
 LOOK_AGAIN = 20  # seconds a played movie's files are taken to be the same; players ask often
 EARLY = 6.0  # seconds: a start this much before the picked one is worth a word
+AT_ONCE = 32  # files looked at side by side: on a network drive nearly all of it is waiting
 SAME_LENGTH = 1.0  # seconds: a replaced episode this close keeps its start and end
 MAKERS = max(1, min(6, (os.cpu_count() or 4) // 4))  # join clips made side by side
 AROUND = 5000  # ms before and after a join that its preview shows
@@ -93,14 +94,14 @@ def _hash(facts: Any) -> str:
 
 def _stats(paths: list[str]) -> list[tuple[int, float] | OSError]:
     """(size, modified) of each file, or why not. Side by side: a busy network drive takes
-    half a second for each."""
+    half a second for each, and a player waits for this when somebody jumps."""
     def look(path: str) -> tuple[int, float] | OSError:
         try:
             st = os.stat(path)
             return st.st_size, st.st_mtime
         except OSError as exc:
             return exc
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(AT_ONCE) as ex:
         return list(ex.map(look, paths))
 
 
@@ -1588,7 +1589,7 @@ class VirtualService:
     # -- serving ---------------------------------------------------------------------------
     def _build(self, parts: list[dict[str, Any]], title: str) -> mkv.Layout:
         out = []
-        with ThreadPoolExecutor(8) as ex:  # a show has many, on a network drive often
+        with ThreadPoolExecutor(AT_ONCE) as ex:  # a show has many
             heads = list(ex.map(mkv.read_head, [p["path"] for p in parts]))
         for p, head in zip(parts, heads, strict=True):
             made, sounds = soundtracks.read(p.get("made", []))
