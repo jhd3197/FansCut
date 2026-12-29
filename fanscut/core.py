@@ -790,6 +790,26 @@ class Core:
         out = {**doc, "_missing": sorted(missing)}
         return out
 
+    def timeline_for_editor(self, tid: str) -> dict[str, Any]:
+        """The cut as a file for a video editor, with the times lined up to the user's films."""
+        from .timeline import fcpxml
+        from .timeline import render as tl_render
+
+        doc, key, report = self._timeline_ctx(tid)
+        files = self._source_files(key, doc)
+        off, _view, _label = self._toggle_state(doc, files, None, None)
+        corr, skip = tl_render.corrected_map(report), self._skip_set(report)
+        parts = []
+        for pi, part in enumerate(doc["parts"]):
+            segments, _warnings = tl_render.part_segments(doc, pi, files, corr, skip, off)
+            if segments:
+                parts.append((part["title"], segments))
+        if not parts:
+            raise ValueError("This cut has no scenes yet")
+        return {"name": f"{plan.safe_name(doc['title'])}.fcpxml",
+                "text": fcpxml.write(doc["title"], parts, self.prober),
+                "left_out": fcpxml.left_out([s for _t, ss in parts for s in ss])}
+
     def timeline_sync_report(self, tid: str) -> dict[str, Any] | None:
         row = self.db.one("SELECT report, updated_at FROM timeline_syncs WHERE timeline_id = ?",
                           (tid,))

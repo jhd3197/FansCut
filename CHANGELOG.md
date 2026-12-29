@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**A cut can go on in a video editor.** On the page where you change a cut, **More** has **Save for a
+video editor**. It saves a file that DaVinci Resolve, Final Cut Pro and FilmCraft open, with every
+scene in its place, taken from your own films. Colour, titles, fades and transitions don't come along,
+and FansCut says which ones your cut has.
+
 ## 0.1.14
 
 **Windows installs with WinGet.** FansCut submits each stable release to the WinGet

@@ -65,6 +65,21 @@ chronology notes, and "Export + anchors" to share the result.
 everyone in the [fanscut-community](https://github.com/jhd3197/fanscut-community)
 index, whose CI checks each entry.
 
+### In a video editor
+
+To go on in a real video editor, choose **More**, then **Save for a video editor** on the page where
+you change a cut. The file is FCPXML, which DaVinci Resolve, Final Cut Pro and FilmCraft open. It has
+the scenes in order, each cut to its times in your own films, with their speed, volume and any sound
+laid over them. A cut in several parts gets a chapter for each part.
+
+- Colour, crops, titles, fades and transitions stay behind. FansCut says which of them your cut has.
+- The file says where your films are on the computer that runs FansCut. An editor on another computer
+  asks you to find them.
+- It has the folders of your films in it, so share the cut itself, not this file.
+- An editor must be able to read your films. Many can't open every MKV or play every kind of
+  sound: FilmCraft shows a film with E-AC-3 or TrueHD sound, but without the sound.
+- What you change there doesn't come back to FansCut.
+
 ## Notes
 
 You can write notes on the whole cut and on single scenes. They are in the cut file, next to
