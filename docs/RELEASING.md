@@ -48,8 +48,10 @@ publish, and the version in `fanscut/__init__.py` is the source of truth.
 After a stable tag publishes, the WinGet job builds the three manifests for
 `jhd3197.FansCut` from the versioned installer URL and GitHub's SHA-256 digest.
 It uses Inno Setup's `/CURRENTUSER` because FansCut needs a writable folder.
-A disposable Windows runner validates the manifests, checks the install and
-uninstall, and upgrades from the previous release with a file in `config`.
+A disposable Windows runner validates the manifests and downloads the installers
+with WinGet. It checks their hashes, runs Inno Setup directly for a silent
+install and uninstall, and upgrades from the previous release with a file in
+`config`. Microsoft checks installation through WinGet after submission.
 Pull requests touching the WinGet scripts or release workflows run the same
 checks against the latest stable release, without submitting anything.
 

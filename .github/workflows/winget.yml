@@ -61,48 +61,49 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}_is1'
           $folder = "$env:LOCALAPPDATA\Programs\FansCut"
-          function Invoke-WinGetTest($operation, $manifest) {
-            Write-Host "Testing $operation with $manifest"
-            $options = @($operation, '--manifest', $manifest, '--silent', '--disable-interactivity', '--accept-source-agreements')
-            $log = "$env:RUNNER_TEMP\$operation-$manifest.log"
-            if ($operation -ne 'uninstall') { $options += @('--log', $log) }
-            $process = Start-Process winget.exe -ArgumentList $options -PassThru -WindowStyle Hidden
+          # On hosted Server 2025, winget install with a local manifest can
+          # stall before launching the installer. Let WinGet verify the files,
+          # then run Inno's silent switches and the manifest's user override.
+          function Install-FansCutRelease($manifest) {
+            $installer = Get-Content "$manifest/jhd3197.FansCut.installer.yaml" -Raw
+            if ($installer -notmatch '(?m)^  Custom: (/CURRENTUSER)\s*$') { throw 'Missing user switch' }
+            $scope = $Matches[1]
+            $target = "$env:RUNNER_TEMP\$manifest"
+            if (!(Test-Path $target)) {
+              winget download --manifest $manifest --download-directory $target --disable-interactivity --accept-source-agreements
+            }
+            $files = @(Get-ChildItem $target -Recurse -Filter '*.exe')
+            if ($files.Count -ne 1) { throw "Expected one installer for $manifest" }
+            $hash = (Get-FileHash $files[0].FullName).Hash
+            if (!$installer.Contains("InstallerSha256: $hash")) { throw 'Installer digest mismatch' }
+            $log = "$target\setup.log"
+            $options = @('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $scope, "/LOG=`"$log`"")
+            $process = Start-Process -FilePath $files[0].FullName -ArgumentList $options -PassThru -WindowStyle Hidden
             if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) {
               if (Test-Path $log) { Get-Content $log -Tail 25 }
-              Get-Process -Name '*FansCut*','*.tmp','unins*' -ErrorAction SilentlyContinue |
-                Format-List ProcessName, MainWindowTitle, CPU
-              Get-CimInstance Win32_Process | Where-Object Name -Like '*FansCut*' |
-                Select-Object Name, CommandLine | Format-List
-              # An early Inno Setup error can open a dialog before logging starts.
-              Add-Type -AssemblyName UIAutomationClient
-              Get-Process -Name '*FansCut*','*.tmp','unins*' -ErrorAction SilentlyContinue |
-                Where-Object MainWindowHandle | ForEach-Object {
-                  $window = [Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle)
-                  $window.FindAll([Windows.Automation.TreeScope]::Descendants,
-                    [Windows.Automation.Condition]::TrueCondition) |
-                    ForEach-Object { $_.Current.Name } | Select-Object -First 20
-                }
-              throw "WinGet $operation failed or timed out ($($process.ExitCode))"
+              throw "Inno Setup failed or timed out for $manifest"
             }
           }
-          Invoke-WinGetTest install manifest
+          function Uninstall-FansCutRelease {
+            $process = Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -Wait -PassThru
+            if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $key)) { throw 'FansCut is still installed' }
+          }
+          Install-FansCutRelease manifest
           $app = Get-ItemProperty -LiteralPath $key
           if ($app.DisplayVersion -ne $env:VERSION -or $app.Publisher -ne 'FansCut' -or
               !(Test-Path "$folder\FansCut.bat")) {
             throw 'Unexpected per-user installation or uninstall metadata'
           }
-          Invoke-WinGetTest uninstall manifest
-          if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
-          Invoke-WinGetTest install previous
+          Uninstall-FansCutRelease
+          Install-FansCutRelease previous
           New-Item -ItemType Directory -Force "$folder\config" | Out-Null
           Set-Content "$folder\config\upgrade-test.txt" 'keep'
-          Invoke-WinGetTest upgrade manifest
+          Install-FansCutRelease manifest
           if ((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne $env:VERSION -or
               (Get-Content "$folder\config\upgrade-test.txt") -ne 'keep') {
             throw 'Upgrade failed or removed user data'
           }
-          Invoke-WinGetTest uninstall manifest
-          if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
+          Uninstall-FansCutRelease
 
   submit:
     needs: test
