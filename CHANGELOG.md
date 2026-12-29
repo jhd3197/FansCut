@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.15
 
 **Clearer pages.** Changes across the app, from a look at every page:
 
