@@ -7,7 +7,8 @@
   [Timeline cuts](timelines.md#edit-operations)).
 - Stream copy needs all files to match (codec, size, frame rate, audio format);
   otherwise FansCut re-encodes, which is slower. Cuts happen between
-  episodes, so mixed sources mean a re-encode.
+  episodes, so mixed sources mean a re-encode. A [timeline cut](timelines.md) is always
+  re-encoded, unless it only joins whole files: its scenes have to start on the right picture.
 - Virtual movies join MKV and MP4 files with the same picture size (black bars aside).
   FansCut can convert the ones that differ, but not HDR, and makes missing sound (see
   [Virtual movies](virtual-movies.md#what-fits-together)).

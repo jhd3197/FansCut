@@ -8,6 +8,7 @@ import pytest
 from marcarr.common.errors import JobCancelled
 
 from fanscut.config import FFmpegCfg
+from fanscut.models import Segment
 from fanscut.render import ffmpeg, reuse, run
 from fanscut.render.effects import frame_ends
 from fanscut.render.plan import Piece
@@ -42,6 +43,22 @@ def test_the_longest_piece_wins_and_unknown_scenes_never_match():
     assert pieces("abca", there) == [("abc", True), ("a", True)]
     groups, scenes = [(0, 0), (1, 1)], ["", "b"]
     assert reuse.spans(groups, scenes, there, lambda g: [(0, 1)]) == [((0, 1), None)]
+
+
+def test_each_film_is_looked_at_once_however_many_scenes_it_has(monkeypatch):
+    class Made:
+        files: dict[str, str] = {}
+
+        def picture(self, first, last):
+            return [f"null[v{k}]" for k in range(first, last + 1)]
+
+    asked = []
+    monkeypatch.setattr(reuse, "_identity",
+                        lambda f: asked.append(f) or (None if f == "gone.mkv" else [f, 1, 1]))
+    segs = [Segment("a", f, 0.0, 10.0) for f in ("a.mkv", "b.mkv", "a.mkv", "gone.mkv", "a.mkv")]
+    seen = reuse.shown(Made(), segs, [(k, k) for k in range(len(segs))], ["x264"])
+    assert sorted(asked) == ["a.mkv", "b.mkv", "gone.mkv"]
+    assert seen[0] == seen[2] == seen[4] != seen[1] and seen[3] == ""
 
 
 def test_copies_never_drift_from_the_plan():

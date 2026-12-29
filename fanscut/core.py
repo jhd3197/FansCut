@@ -27,7 +27,7 @@ from marcarr.common.net import apply_proxy
 from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
-from . import art, notify, schema
+from . import art, notify, onelook, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
@@ -40,7 +40,7 @@ from .fingerprint.cache import FingerprintCache
 from .library.service import Library, same_show, tmdb_of
 from .models import LABELS, TRIM_KINDS, Episode, Movie, Segment, Series
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
-from .render import ffmpeg, plan, reuse, run
+from .render import copying, ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
@@ -114,6 +114,7 @@ class Core:
         self._own_session = session is None
         self.session = session or requests.Session()
         self.jobs = schema.job_store(db)
+        self._hdr: dict[str, tuple[tuple[int, int], str]] = {}  # see _hdr_params
         self.renders = RenderStore(db)
         from .virtual.finder import SetFinder
         from .virtual.plex import InPlex
@@ -1044,7 +1045,18 @@ class Core:
         return replace(cut, segments=segs)
 
     def _hdr_params(self, path: str) -> str:
-        return ffmpeg.hdr10_params(self.cfg.ffmpeg, path)
+        """Asked each time a cut's page is opened, so what a film said is kept for that file."""
+        try:
+            st = onelook.stat(path)
+        except OSError:
+            return ""
+        now, had = (st.st_mtime_ns, st.st_size), self._hdr.get(path)
+        if had and had[0] == now:
+            return had[1]
+        said = ffmpeg.hdr10_params(self.cfg.ffmpeg, path)
+        if said:  # nothing can also mean that the drive didn't answer
+            self._hdr[path] = now, said
+        return said
 
     def _timeline_series_title(self, key: str, doc: dict[str, Any]) -> str:
         try:
@@ -1117,7 +1129,7 @@ class Core:
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
                                  mode=mode, audio_map=amap, quality=quality,
-                                 stereo=teaser.in_stereo(doc),
+                                 stereo=teaser.in_stereo(doc), exact=True,
                                  hdr_params=self._hdr_params if reusing else None,
                                  old=self._film_there(out) if reusing else None)
             parts.append({"part": pi + 1, "title": part["title"], "mode": rp.mode,
@@ -1283,9 +1295,10 @@ class Core:
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
                                      quality=quality, old=old, stereo=teaser.in_stereo(doc),
-                                     comment=sign)
+                                     comment=sign, exact=True)
                 # a fast build never stands in for a best one, nor the other way round
                 h = self._part_hash(tid, pi, quality, cut, rp, amap)
+                copying.settle(rp)  # the subtitles go by where copied scenes start
                 n_parts = len(doc["parts"])
                 if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
                     ctx.phase(3, 5, "Cut and join",
@@ -1301,7 +1314,7 @@ class Core:
                                              self.prober, mode=mode, audio_map=amap,
                                              hdr_params=self._hdr_params, quality=quality,
                                              old=old, stereo=teaser.in_stereo(doc),
-                                             comment=sign)
+                                             comment=sign, exact=True)
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
                               f" · {self._how(rp)}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)
@@ -1319,7 +1332,7 @@ class Core:
                     outputs.append(str(out))
                 ctx.phase(4, 5, "Subtitles and poster", f"part {pi + 1} of {n_parts}")
                 subs_written, subs_warn = subs.write_sidecars(
-                    self.cfg.ffmpeg, cut.segments, Path(outputs[-1]), self.prober)
+                    self.cfg.ffmpeg, rp.scenes or cut.segments, Path(outputs[-1]), self.prober)
                 warnings += subs_warn
                 sidecars += len(subs_written)
                 if not movie_mode:
@@ -1619,6 +1632,7 @@ class Core:
             speed *= self.HEVC_FACTOR
         return speed, False
 
+    LONG = 600  # seconds: a build that takes this long comes with the choice to copy instead
     FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
 
     def _sized(self, dry: dict[str, Any], fast: bool) -> list[dict[str, Any]]:
@@ -1629,7 +1643,7 @@ class Core:
         def of(file: str) -> float:
             if file not in rate:
                 try:
-                    rate[file] = Path(file).stat().st_size / max(
+                    rate[file] = onelook.stat(file).st_size / max(
                         float(self.prober(file).get("duration") or 0), 1)
                 except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
                     rate[file] = self.FAST_BITRATE / 8
@@ -1652,6 +1666,7 @@ class Core:
             return ""
         return room.missing(parts, self.cfg.output_dir)
 
+    @onelook.once()
     def timeline_no_room(self, tid: str, ctx: TimelineCtx | None = None,
                          mode: plan.Mode = "auto", variant: str | None = None,
                          toggles: dict[str, bool] | None = None, quality: plan.Quality = "best",
@@ -1665,13 +1680,17 @@ class Core:
             return ""  # something else is wrong with it, and the build says what
         return self._no_room(self._sized(dry, quality == "fast"), its_turn)
 
+    @onelook.once()
     def timeline_estimate(self, tid: str, variant: str | None = None,
                           ctx: TimelineCtx | None = None) -> dict[str, Any]:
         """CutDetail's "Build on this PC" and Build's Best / Fast choice: how long, how big,
-        and why. `fast` is None when it would make the same thing as `best`. `no_room` says why
+        and why. `fast` is None when it would make the same thing as `best`. `copy` is there when
+        `best` takes long and the scenes could be copied, a few seconds off. `no_room` says why
         one of them doesn't fit on the disk. `card` says how long both would take on this PC's
         graphics card, when it works and isn't used; `gpu` is True when there is nothing to
         turn on. `ctx`: as in timeline_no_room."""
+        from .timeline import teaser
+
         ctx = ctx or self._timeline_ctx(tid)
         dry = self._dry_run(tid, ctx, "auto", variant, None, "best", reusing=True)
         live = self._sized(dry, False)
@@ -1739,6 +1758,14 @@ class Core:
                                               reusing=True), True)
             fast = {**option(True, quick), "no_room": self._no_room(quick),
                     "name": "Fast · 1080p"}
+        copy = None
+        if (best["seconds"] >= self.LONG and any(p["mode"] != "copy" for p in live)
+                and not teaser.in_stereo(ctx[0])):
+            with contextlib.suppress(ValueError):  # these films don't go together as they are
+                loose = self._sized(self._dry_run(tid, ctx, "copy", variant, None, "best",
+                                                  reusing=False), False)
+                copy = {**option(False, loose), "no_room": self._no_room(loose),
+                        "name": "Quick copy"}
         card = None
         if not on_card and (fast or any(p["mode"] != "copy" for p in live)) and ffmpeg.card_works(
                 self.cfg.ffmpeg, hdr or self.cfg.ffmpeg.video_codec == "hevc"):
@@ -1746,7 +1773,8 @@ class Core:
             card = {"best": option(False, live, True, True)["seconds"],
                     "fast": option(True, live, True, True)["seconds"] if fast else None}
         return {**{k: best[k] for k in ("seconds", "label", "basis")}, "reasons": reasons,
-                "best": best, "fast": fast, "parts": len(live), "gpu": card is None, "card": card,
+                "best": best, "fast": fast, "copy": copy, "parts": len(live),
+                "gpu": card is None, "card": card,
                 "runtime": dry["runtime"]}
 
     def set_timeline_options(self, tid: str, auto_rebuild: bool) -> dict[str, Any]:

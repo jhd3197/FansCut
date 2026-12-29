@@ -3,6 +3,8 @@ once, a job outlives its movie, and cut files that are damaged or made to do har
 
 import base64
 import json
+import os
+import threading
 import types
 
 import numpy as np
@@ -38,6 +40,22 @@ def test_a_show_is_still_there_when_its_drive_wakes_up(client, shows, tmp_path, 
     assert now["served"] and "Harbor%20Lights/" in client.get("/api/virtual/drive/").text
     (tmp_path / "away").rename(shows / "Harbor Lights")
     assert client.get(url).status_code == 200 and view(client, v)["state"] == "ready"
+
+
+def test_a_slow_drive_is_asked_about_many_files_at_once(tmp_path, monkeypatch):
+    """A player waits for the answer whenever somebody jumps in a long show."""
+    paths = [str(tmp_path / f"{i}.mkv") for i in range(service.AT_ONCE)]
+    for path in paths:
+        open(path, "wb").close()
+    together = threading.Barrier(len(paths), timeout=20)  # raises when they come in groups
+    real = os.stat
+
+    def slow(path, *args, **kwargs):
+        if str(path).startswith(str(tmp_path)):
+            together.wait()
+        return real(path, *args, **kwargs)
+    monkeypatch.setattr(os, "stat", slow)
+    assert [size for size, _ in service._stats(paths)] == [0] * len(paths)
 
 
 def test_points_belong_to_the_file_they_were_picked_in(client, shows):

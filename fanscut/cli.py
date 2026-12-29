@@ -1,7 +1,7 @@
 """fanscut command line.
 
     fanscut                       # the same as fanscut serve
-    fanscut serve [--host H] [--port P] [--config FILE]
+    fanscut [--config FILE] serve [--host H] [--port P]
     fanscut doctor
     fanscut fillers refresh
     fanscut scan                  # list what the configured sources see

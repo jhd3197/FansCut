@@ -36,5 +36,5 @@ is dropped. By default the first kept episode keeps its opening. The amounts
 are `cut.pad`, `cut.merge_gap`, `cut.min_segment` and
 `cut.keep_intro_first_episode`.
 
-Stream copy can only cut on keyframes, so cut points may land a moment off.
-Use "re-encode" mode when you want frame-accurate cuts.
+Stream copy can only start at a keyframe, so a piece may start half a second late or a few
+seconds early. Use "re-encode" mode when you want frame-accurate cuts.

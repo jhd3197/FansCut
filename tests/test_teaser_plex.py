@@ -378,6 +378,20 @@ def test_an_extra_goes_under_its_cut(client, plex, tmp_path):
 
 
 @needs_ffmpeg
+def test_an_extra_goes_under_a_cut_that_was_added_by_hand(client, plex):
+    main = cut(client, "Both Tides", films=(901, 902), category="", id="harbor/both-tides")
+    movie = Path(build(client, main)["outputs"][0])
+    song = extra(client, "Both Tides song", "song")
+    assert client.get(f"/api/cuts/{song}/in-plex").json()["waits"]
+    plex.sections[0]["Location"].append({"path": str(movie.parent)})
+    plex.items[str(movie)] = "777"
+    client.core.built_in_plex._ask.clear()  # it looks again only after a while
+    assert not client.get(f"/api/cuts/{song}/in-plex").json()["waits"]
+    build(client, song, to_plex=True)
+    assert "Shorts/Both Tides song.mkv" in there(movie.parent) and plex.extras["777"]
+
+
+@needs_ffmpeg
 def test_a_song_of_one_film_goes_under_it(client, plex, films):
     tid = cut(client, category="", type="song")
     build(client, tid)

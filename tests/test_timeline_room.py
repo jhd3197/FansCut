@@ -1,6 +1,7 @@
 """A build that doesn't fit on the disk is not started, and says why."""
 
 import json
+import os
 import shutil
 from copy import deepcopy
 from pathlib import Path
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from fanscut.core import Core
 from fanscut.render import plan, run
 from fanscut.server import create_app
-from fanscut.timeline import room
+from fanscut.timeline import made, room
 from tests.conftest import make_video, needs_ffmpeg
 
 GB = 1_000_000_000
@@ -191,6 +192,41 @@ def test_a_build_waits_its_turn_when_another_one_fills_the_disk(films, monkeypat
     assert films.post(f"/api/timelines/{tid}/render", json={}).status_code == 200
 
 
+@needs_ffmpeg
+def test_a_build_that_takes_long_can_copy_the_scenes_instead(films, cfg, tmp_path, monkeypatch):
+    said = tmp_path / "media" / "Tide Pool" / "Tide Pool - S01E01.en.srt"
+    said.write_text("1\n00:00:02,000 --> 00:00:03,000\nLow tide.\n", encoding="utf-8")
+    doc = deepcopy(TL)
+    del doc["parts"][0]["segments"][1]["xfade_ms"]
+    tid = add(films, doc)
+
+    def estimate() -> dict:
+        return films.get(f"/api/timelines/{tid}/estimate").json()
+
+    est = estimate()
+    # both films are alike, but its scenes have to start on the right picture
+    assert est["reasons"][1] == "re-encoded: scenes start or end in the middle of a film"
+    assert est["copy"] is None  # it is quick as it is
+    monkeypatch.setattr(Core, "LONG", 5)
+    assert estimate()["copy"]["name"] == "Quick copy"
+    job = films.post(f"/api/timelines/{tid}/render", json={"mode": "copy"}).json()
+    films.core.worker.run_pending()
+    done = films.get(f"/api/jobs/{job['id']}").json()
+    assert done["status"] == "done", done["message"]
+    assert done["result"]["stats"][0]["mode"] == "copy"
+    # the second scene starts at 1.0 and not at 0.5, where there is no keyframe: so do its lines
+    (srt,) = cfg.output_dir.rglob("*.srt")
+    assert "00:00:04,000 --> 00:00:05,000" in srt.read_text(encoding="utf-8")
+    # it is not as long as the cut, and known as its movie all the same
+    monkeypatch.setattr(made, "ROUGH", 0.2)
+    monkeypatch.setattr(made, "LEAST", 1)
+    assert films.get("/api/cuts/made").json()["ids"] == [tid]
+
+    # films that differ, or a scene with effects, can't be copied
+    monkeypatch.setattr(plan, "compatible", lambda _infos: "files differ in size")
+    assert estimate()["copy"] is None
+
+
 # -- a whole show -------------------------------------------------------------------------
 SHOW = f"/api/series/{KEY}/render"
 
@@ -309,6 +345,24 @@ def test_the_page_says_so_first_and_offers_the_smaller_one(films, github, monkey
     monkeypatch.setattr(Core, "_measured_speed", lambda _s, _m, _r, fast, _g: 0.01 if fast else 1)
     assert films.get(f"/api/cuts/{out['id']}/films").json()["seconds"] > 100
     assert [j["payload"]["quality"] for j in renders(films)] == ["fast"]
+
+
+@needs_ffmpeg
+def test_the_page_looks_at_each_film_once(films, github, tmp_path, monkeypatch):
+    """On a network drive that a build reads from, every look can take a second."""
+    tid, media = add(films), str(tmp_path / "media")
+    pages = [lambda: films.get("/api/cuts/look", params={"url": REPO}),
+             lambda: films.get(f"/api/cuts/{tid}/films"),
+             lambda: films.get(f"/api/timelines/{tid}/estimate")]
+    for page in pages:
+        page().raise_for_status()
+    asked, stat = [], os.stat
+    monkeypatch.setattr(os, "stat", lambda p, *a, **k: asked.append(str(p)) or stat(p, *a, **k))
+    for page in pages:
+        asked.clear()
+        page().raise_for_status()
+        looks = [p for p in asked if p.startswith(media) and p.endswith(".mkv")]
+        assert len(looks) == len(set(looks)) == 2
 
 
 @needs_ffmpeg

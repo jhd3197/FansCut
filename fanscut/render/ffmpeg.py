@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 import json
-import os
 import re
 import subprocess
 import threading
@@ -17,7 +16,7 @@ import numpy as np
 from marcarr.common.db import Database, dumps
 from marcarr.common.errors import FFmpegError, JobCancelled
 
-from .. import procs
+from .. import onelook, procs
 from ..config import FFmpegCfg
 
 STDERR_TAIL = 6
@@ -268,7 +267,7 @@ class Prober:
         return out
 
     def __call__(self, path: str) -> dict[str, Any]:
-        st = os.stat(path)
+        st = onelook.stat(path)
         row = self.db.one("SELECT mtime, size, info FROM probe_cache WHERE path = ?", (path,))
         if row and row["mtime"] == st.st_mtime and row["size"] == st.st_size:
             cached: dict[str, Any] = json.loads(row["info"])
