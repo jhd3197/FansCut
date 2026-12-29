@@ -11,7 +11,7 @@ import { FILM_COLOURS, bandPath, jobsOf, stageOf, stepOf, titleSize } from '../l
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { plexStep } from '../lib/virtual.js';
-import { filmsInWords, listed, sentence } from '../lib/words.js';
+import { episodesInWords, filmsInWords, listed, sentence } from '../lib/words.js';
 import { ArtPoster, Poster, enc } from '../components/kit.jsx';
 import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
@@ -28,14 +28,17 @@ function Check({ on, set, children }) {
   return <label className="make-check"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />{children}</label>;
 }
 
-function Film({ film, i, runtime, made }) {
+// A cut is made from films, or from the episodes of a show.
+const kindOf = (view) => (view?.show ? 'episode' : 'film');
+
+function Film({ film, i, runtime, made, episode }) {
   const colour = FILM_COLOURS[i % FILM_COLOURS.length];
   const here = film.have ? (film.unsure ? `Yours may not be the ${film.edition} one: its name doesn’t say` : [film.edition, 'in your library'].filter(Boolean).join(', '))
     : film.optional ? 'Not in your library, and it works without' : `Not in your library yet${film.edition ? `. It has to be the ${film.edition} one` : ''}`;
   return (
     <li className="make-film">
       <div className="make-film-name">
-        <span className={`make-film-art${film.have ? '' : ' is-gone'}`}><ArtPoster keys={film.art ? [film.art] : []} fallback={<Poster title={film.title} />} /></span>
+        {!episode && <span className={`make-film-art${film.have ? '' : ' is-gone'}`}><ArtPoster keys={film.art ? [film.art] : []} fallback={<Poster title={film.title} />} /></span>}
         <div>
           <b>{film.title}</b>
           <span className={film.have && !film.unsure ? '' : 'is-look'}>{here.charAt(0).toUpperCase() + here.slice(1)}</span>
@@ -53,21 +56,28 @@ function Film({ film, i, runtime, made }) {
 }
 
 // Ready: the button, how long it takes, and the two things worth asking. `fast`: the smaller
-// version in 1080p, when the best one doesn't fit on the disk.
-function Ready({ view, card: own, plex, making, make, again, fast = false }) {
+// version in 1080p, when the best one doesn't fit on the disk. `sound`: the languages to choose
+// from, when every file has more than one.
+function Ready({ view, card: own, sound, plex, making, make, again, fast = false }) {
   const film = plex && view.parts === 1 && !view.waits; // a cut in several parts is a show to Plex
   const [toPlex, setToPlex] = useState(true);
   const [card, setCard] = useState(true);
+  const [spoken, setSpoken] = useState(sound?.now);
   const time = own && card ? own : view.seconds;
   return (
     <>
       <div className="make-go">
-        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
+        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, language: spoken === sound?.now ? undefined : spoken, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
         {time != null && <p>About {longTime(time)}, then it’s in {film && toPlex ? 'Plex' : 'your FansCut folder'}.</p>}
       </div>
       {plex && view.waits && <Later view={view} />}
-      {(film || own) && (
+      {(film || own || sound) && (
         <div className="make-checks">
+          {sound && (
+            <label className="make-sound">Sound
+              <select value={spoken} onChange={(e) => setSpoken(e.target.value)}>{sound.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select>
+            </label>
+          )}
           {film && <Check on={toPlex} set={setToPlex}>Put it in Plex</Check>}
           {own && <Check on={card} set={setCard}>Use my graphics card</Check>}
         </div>
@@ -80,7 +90,7 @@ function Ready({ view, card: own, plex, making, make, again, fast = false }) {
 const Later = ({ view }) => <p className="make-p">In Plex it goes under {view.extra_of.title}, as soon as {view.extra_of.title} is there.</p>;
 
 // It would fill the disk: said before the button is pressed.
-function NoRoom({ view, card, plex, making, make, look }) {
+function NoRoom({ view, card, sound, plex, making, make, look }) {
   const { act, busy } = useAct();
   const { why, fast } = view.no_room;
   const again = <button type="button" className={fast ? 'txt' : 'cta grow'} disabled={busy} onClick={() => act(look)}>{busy ? 'Looking' : 'Look again'}</button>;
@@ -90,7 +100,7 @@ function NoRoom({ view, card, plex, making, make, look }) {
       <p className="make-p">{why} {fast ? 'In 1080p it’s smaller, and that fits.' : 'Free some up, then look again.'}</p>
       {fast ? (
         <>
-          <Ready view={{ ...view, seconds: fast.seconds }} card={card && fast.card} plex={plex} making={making} make={make} fast />
+          <Ready view={{ ...view, seconds: fast.seconds }} card={card && fast.card} sound={sound} plex={plex} making={making} make={make} fast />
           <p className="make-p">Freed some up? {again}</p>
         </>
       ) : again}
@@ -174,10 +184,12 @@ function Missing({ view }) {
   const gone = need.filter((f) => !f.have);
   const again = () => act(() => api('/library/refresh', { method: 'POST' }));
   const editions = [...new Set(gone.map((f) => f.edition).filter(Boolean))];
+  const what = kindOf(view);
+  const names = view.show ? `${episodesInWords(gone.map((f) => f.src))}${view.show.title && ` of ${view.show.title}`}` : listed(gone.map((f) => f.title));
   return (
     <>
-      <p className="make-big">{gone.length === need.length ? `It needs ${filmsInWords(need.length).toLowerCase()}.` : `${filmsInWords(gone.length)} to go.`}</p>
-      <p className="make-p">{view.title} needs {listed(gone.map((f) => f.title))}{editions.length === 1 ? `, the ${editions[0]} ${gone.length === 1 ? 'one' : 'ones'}` : ''}. Add {gone.length === 1 ? 'it' : 'them'} to your library, then look again.</p>
+      <p className="make-big">{gone.length === need.length ? `It needs ${filmsInWords(need.length, what).toLowerCase()}.` : `${filmsInWords(gone.length, what)} to go.`}</p>
+      <p className="make-p">{view.title} needs {names}{editions.length === 1 ? `, the ${editions[0]} ${gone.length === 1 ? 'one' : 'ones'}` : ''}. Add {gone.length === 1 ? 'it' : 'them'} to your library, then look again.</p>
       <button type="button" className="cta grow" disabled={busy} onClick={again}>{busy ? 'Looking' : 'Look again'}</button>
     </>
   );
@@ -210,7 +222,7 @@ function Newer({ tid, title }) {
 function CutPoster({ src, title, view }) {
   const [failed, setFailed] = useState('');
   if (src && failed !== src) return <img className="make-poster" src={src} alt={`Poster of ${title}`} width="320" height="480" fetchPriority="high" onError={() => setFailed(src)} />;
-  return <div className="make-poster"><ArtPoster keys={(view?.films || []).map((f) => f.art).filter(Boolean)} layout="split" fallback={<Poster title={title} />} /></div>;
+  return <div className="make-poster"><ArtPoster keys={[view?.show?.art, ...(view?.films || []).map((f) => f.art)].filter(Boolean)} layout="split" fallback={<Poster title={title} />} /></div>;
 }
 
 // `url`: a cut in a GitHub repo; `tid`: one that is in My cuts. One of the two.
@@ -224,7 +236,7 @@ export function Make({ url, tid: given }) {
   const jobsQ = useApi('/jobs', { quiet: true });
   const crumb = useCrumbRoot(given ? ['My cuts', '/'] : ['Community', '/community']);
   const { act } = useAct();
-  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card, quality, seconds}
+  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card, language, quality, seconds}
   const [state, setState] = useState({ busy: false, away: false, error: '' });
   const view = own.data || look.data;
   const listedAs = (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
@@ -241,7 +253,8 @@ export function Make({ url, tid: given }) {
     setAsked(how);
     setState({ busy: true, away: false, error: '' });
     try {
-      if (how.card) await api('/settings', { method: 'PUT', body: { ffmpeg: { nvenc: true } } });
+      const wants = { ...(how.card && { ffmpeg: { nvenc: true } }), ...(how.language && { render: { language: how.language } }) };
+      if (Object.keys(wants).length) await api('/settings', { method: 'PUT', body: wants });
       const r = await api('/cuts/make', { method: 'POST', body: { ...(tid ? { id: tid } : { url }), to_plex: how.toPlex, quality: how.quality } });
       setAdded(r.id);
       await reloadJobs();
@@ -278,6 +291,7 @@ export function Make({ url, tid: given }) {
   const made = step === 'making' ? (jobs.now.kind === 'timeline_render' ? jobs.now.progress || 0 : 0) : 1;
   const plex = Boolean(settings.data?.library?.plex?.url);
   const card = settings.data?.env_locked?.includes('ffmpeg.nvenc') ? null : view?.card; // it can't be turned on from here
+  const sound = settings.data?.env_locked?.includes('render.language') ? null : view?.sound;
   const n = view?.films.length || 0;
   const tagline = view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
   const short = Boolean(view?.type) && view.type !== 'movie';
@@ -292,12 +306,12 @@ export function Make({ url, tid: given }) {
         <div className="make-top">
           <div className="make-main">
             <h1 className={`make-h1 is-${titleSize(title)}`}>{title || 'This cut'}</h1>
-            <p className="make-tag">{sentence(tagline)}{view && !/\d/.test(tagline) && ` ${short ? `A ${view.type} of ${fmtTime(view.runtime)}` : `${n > 1 ? `${filmsInWords(n)} as one movie` : 'A movie'} of ${longTime(view.runtime)}`}.`}{of && <> It comes with {of.id ? <Link to={`/cuts/${enc(of.id)}`}>{of.title}</Link> : of.title}.</>}</p>
+            <p className="make-tag">{sentence(tagline)}{view && !/\d/.test(tagline) && ` ${short ? `A ${view.type} of ${fmtTime(view.runtime)}` : `${n > 1 ? `${filmsInWords(n, kindOf(view))} as one movie` : 'A movie'} of ${longTime(view.runtime)}`}.`}{of && <> It comes with {of.id ? <Link to={`/cuts/${enc(of.id)}`}>{of.title}</Link> : of.title}.</>}</p>
             <div className="make-now" aria-live="polite">
               {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
               {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
-              {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
-              {step === 'ready' && !view.no_room && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
+              {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} sound={sound} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
+              {step === 'ready' && !view.no_room && <Ready view={view} card={card} sound={sound} plex={plex} making={state.busy} make={make} />}
               {step === 'making' && <Making view={view} seconds={asked?.seconds ?? own.data?.seconds} jobs={jobs} others={others} stop={stop} />}
               {step === 'done' && (tid ? <Done tid={tid} plex={plex} view={view} job={jobs.render?.id} /> : <Have view={view} plex={plex} making={state.busy} make={make} />)}
               {step === 'missing' && <Missing view={view} />}
@@ -305,7 +319,7 @@ export function Make({ url, tid: given }) {
                 <>
                   <p className="make-big">It stopped.</p>
                   <p className="make-p" role="alert">{sentence(failure || 'Something went wrong')} <Link to="/logs?level=ERROR">See the log</Link></p>
-                  <Ready view={view} card={card} plex={plex} making={state.busy} make={make} again />
+                  <Ready view={view} card={card} sound={sound} plex={plex} making={state.busy} make={make} again />
                 </>
               )}
               {state.error && <p className="make-p is-look" role="alert">{sentence(state.error)}</p>}
@@ -318,9 +332,9 @@ export function Make({ url, tid: given }) {
         {view && (
           <section className="make-from" aria-labelledby="make-from">
             <div className="make-from-head">
-              <h2 id="make-from">What it takes from each film</h2>
+              <h2 id="make-from">What it takes from each {kindOf(view)}</h2>
             </div>
-            <ul>{view.films.map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} />)}</ul>
+            <ul>{view.films.map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} episode={Boolean(view.show)} />)}</ul>
             {view.repo && <p className="make-by">{view.by && `Made by ${view.by}. `}<a href={view.repo} target="_blank" rel="noreferrer">See every scene on GitHub</a>.</p>}
           </section>
         )}

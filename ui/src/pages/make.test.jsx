@@ -120,6 +120,33 @@ it('says which film is missing and offers no build', async () => {
   expect(button('Make this movie')).toBeUndefined();
 });
 
+const episode = (n, have) => ({ ...film(`S01E0${n}`, `S01E0${n}`, have), edition: '' });
+
+it('speaks of episodes, and names the show they are from', async () => {
+  answers['/api/cuts/look'] = [200, { ...look, tagline: '', show: { title: 'Harbor Lights', art: null }, films: [1, 2, 3, 5].map((n) => episode(n, false)) }];
+  await open();
+  expect(box.textContent).toContain('Four episodes as one movie');
+  expect(box.textContent).toContain('It needs four episodes.');
+  expect(box.textContent).toContain('needs episodes 1 to 3 and 5 of Harbor Lights. Add them');
+  expect(box.textContent).toContain('What it takes from each episode');
+});
+
+it('saves the sound you choose before it makes the movie', async () => {
+  const sound = { now: 'jpn', languages: [{ code: 'jpn', name: 'Japanese' }, { code: 'eng', name: 'English' }] };
+  answers['/api/cuts/look'] = [200, { ...look, sound }];
+  answers['/api/cuts/make'] = [202, { id: 't1', title: look.title, jobs: [] }];
+  answers['/api/cuts/t1/films'] = [200, { ...look, installed: 't1' }];
+  await open();
+  const select = box.querySelector('.make-sound select');
+  expect([select.value, select.textContent]).toEqual(['jpn', 'JapaneseEnglish']);
+  await act(async () => { select.value = 'eng'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => button('Make this movie').click());
+  await settle();
+  const put = fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([url, init]) => [url, JSON.parse(init.body)]);
+  expect(put).toEqual([['/api/settings', { render: { language: 'eng' } }]]);
+  expect(posted).toHaveLength(1);
+});
+
 it('says so when GitHub is not answering, and when there is no cut', async () => {
   answers['/api/cuts/look'] = [502, { detail: 'GitHub is not answering', code: 'client_error' }];
   await open();
