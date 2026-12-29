@@ -5,8 +5,9 @@
 **A movie you have already isn't made again.** **Make this movie** now looks for a finished one
 first: in the output folder, and next to what FansCut put in Plex. It finds it when the cut was
 added a second time, when FansCut was set up anew, and when the file has another name. The page
-then says so, and offers to put it in Plex. To make it again anyway, for example in better
-quality, choose **Change the cut** and build it there.
+then says so, and offers to put it in Plex, with the cut's own poster. **My cuts** calls it
+**Built** too. To make it again anyway, for example in better quality, choose **Change the cut**
+and build it there.
 
 **A movie that doesn't fit isn't started.** FansCut now looks at the free space before it builds a
 cut. If there is too little, it says how much the movie needs while it is made, how much is free

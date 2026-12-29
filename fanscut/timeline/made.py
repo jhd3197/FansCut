@@ -7,10 +7,11 @@ the cut goes from one film to the next, to the millisecond."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -59,23 +60,31 @@ class Made:
     def __init__(self, core: Core):
         self.core = core
         self._read: dict[tuple[str, int, int], tuple[str, list[float]]] = {}
+        self._long: dict[tuple[str, int, int], float] = {}
 
-    def find(self, doc: dict[str, Any], key: str) -> Path | None:
+    def which(self, cuts: Iterable[tuple[str, dict[str, Any], str]]) -> list[str]:
+        """Those of the cuts (id, doc, key) that have a finished film. For a list: the folders
+        are read once for all of them."""
+        films = list(self._films())
+        return [tid for tid, doc, key in cuts if self.find(doc, key, films)]
+
+    def find(self, doc: dict[str, Any], key: str,
+             films: Iterable[tuple[Path, tuple[str, int, int]]] | None = None) -> Path | None:
         """The finished film of this cut. Only for a cut that is one film."""
         if len(doc["parts"]) != 1:
             return None
-        off = self.core._toggle_state(doc, self.core._source_files(key, doc), None, None)[0]
+        # only a cut with switches has to know which films are here
+        off = (self.core._toggle_state(doc, self.core._source_files(key, doc), None, None)[0]
+               if doc.get("toggles") else set())
         if not (scenes := _kept(doc, off)):
             return None
         sign, ends, name = mark(doc, off), _ends(scenes), self.core._timeline_name(key, doc)
         old = None
-        for film in self._films():
+        for film, now in self._films() if films is None else films:
             try:
-                if film.stat().st_size < ends[-1] * LEAST:
+                if now[2] < ends[-1] * LEAST or abs(self._length(now) - ends[-1]) > ROUGH:
                     continue
-                if abs(float(self.core.prober(str(film)).get("duration") or 0) - ends[-1]) > ROUGH:
-                    continue
-                says, there = self._look(film)
+                says, there = self._look(now)
             except (ffmpeg.FFmpegError, OSError, ValueError):
                 continue  # it is being written, or it is no film
             if says.startswith(SIGN):
@@ -92,15 +101,19 @@ class Made:
                 return film
         return None
 
-    def _look(self, film: Path) -> tuple[str, list[float]]:
-        at = film.stat()
-        key = (str(film), at.st_mtime_ns, at.st_size)
-        if key not in self._read:
-            self._read[key] = ffmpeg.comment_and_chapters(self.core.cfg.ffmpeg, str(film))
-        return self._read[key]
+    def _length(self, now: tuple[str, int, int]) -> float:
+        if now not in self._long:
+            self._long[now] = float(self.core.prober(now[0]).get("duration") or 0)
+        return self._long[now]
 
-    def _films(self) -> Iterator[Path]:
-        """What FansCut may have made: first what it put in Plex, then the output folder."""
+    def _look(self, now: tuple[str, int, int]) -> tuple[str, list[float]]:
+        if now not in self._read:
+            self._read[now] = ffmpeg.comment_and_chapters(self.core.cfg.ffmpeg, now[0])
+        return self._read[now]
+
+    def _films(self) -> Iterator[tuple[Path, tuple[str, int, int]]]:
+        """What FansCut may have made, each with its path, time and size: first what it put in
+        Plex, then the output folder."""
         folders = [Path(i["detail"]["file"]).parent for i in self.core.plex_items("cut")
                    if i["detail"].get("file")]
         # not renders.all(): that forgets the films on a drive that is off right now
@@ -111,7 +124,9 @@ class Made:
             film = film.resolve()
             if film not in seen and film.suffix.lower() in VIDEO:
                 seen.add(film)
-                yield film
+                with contextlib.suppress(OSError):  # it is gone since
+                    at = film.stat()
+                    yield film, (str(film), at.st_mtime_ns, at.st_size)
 
     def _outdated(self) -> set[Path]:
         """Films without a mark whose cut was changed after they were made."""

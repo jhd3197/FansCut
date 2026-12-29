@@ -29,15 +29,16 @@ export function plexName(path) {
   return parent || parts[parts.length - 1] || '';
 }
 
-// [text, class] for the line under a cut's name.
-export function cutState(cut, job, update) {
+// [text, class] for the line under a cut's name. `made`: it has a finished movie, also one that
+// was built for another cut in the list; null while that is being looked up.
+export function cutState(job, update, made) {
   if (update) return ['Update available', 'state state-used'];
   if (job && ACTIVE.includes(job.status)) {
     return [job.status === 'queued' ? 'Waiting to build' : `Building ${Math.round((job.progress || 0) * 100)}%`, 'state state-ready'];
   }
   if (job?.status === 'failed') return ['Last build failed', 'state state-look'];
-  if (job?.status === 'done') return ['Built', 'state state-ready'];
-  return ['Not built yet', 'state state-missing'];
+  if (job?.status === 'done' || made) return ['Built', 'state state-ready'];
+  return made === null ? ['', ''] : ['Not built yet', 'state state-missing'];
 }
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -129,6 +130,7 @@ function NewCutDialog({ onClose }) {
 export function MyCuts() {
   const cutsQ = useApi('/cuts');
   const jobsQ = useApi('/jobs');
+  const madeQ = useApi('/cuts/made', { quiet: true });
   const settingsQ = useApi('/settings', { quiet: true });
   const sharing = Boolean(useApi('/community', { quiet: true }).data?.up);
   const [doomed, setDoomed] = useState(null);
@@ -201,7 +203,7 @@ export function MyCuts() {
     }
     const job = lastJob(c.id);
     const u = upd[c.id];
-    const [text, cls] = cutState(c, job, u?.update);
+    const [text, cls] = cutState(job, u?.update, madeQ.loading ? null : (madeQ.data?.ids || []).includes(c.id));
     const building = job && ACTIVE.includes(job.status);
     const films = c.tmdb_ids?.length || 0;
     const eps = c.episode_ids?.length || 0;

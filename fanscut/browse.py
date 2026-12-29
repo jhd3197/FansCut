@@ -361,6 +361,12 @@ def episode(core: Core, key: str, episode_id: str) -> dict[str, Any]:
             "next": ids[i + 1] if i + 1 < len(ids) else None, "cuts": cuts}
 
 
+def made(core: Core) -> list[str]:
+    """The ids of the cuts in My cuts that have a finished film."""
+    return core.made.which((r["id"], json.loads(r["doc"]), r["series_key"]) for r in
+                           core.db.query("SELECT id, doc, series_key FROM timelines"))
+
+
 def all_cuts(core: Core) -> dict[str, Any]:
     """Every timeline plus every render: the "My cuts" list."""
     cuts = []

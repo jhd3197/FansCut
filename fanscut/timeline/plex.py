@@ -146,15 +146,17 @@ class BuiltInPlex:
             raise AppError(f"Plex has not found {film.stem} yet. It may still be scanning: "
                            "choose Add to Plex again in a minute")
         ctx.phase(3, 3, "Sending the cover")
-        self._cover(film, item)
+        self._cover(tid, film, item)
         self.core._remember_plex(ITEM, tid, item, film.stem, {
             "section": section["key"], "library": section["title"], "file": str(film),
             "folder": folder})
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}
 
-    def _cover(self, film: Path, item: str) -> None:
-        picture = next((p for p in sorted(film.parent.glob("poster.*"))
-                        if p.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
+    def _cover(self, tid: str, film: Path, item: str) -> None:
+        # the cut's own first: the one next to the film may be of another cut it was built for
+        picture = self.core.posters.current(tid) or next(
+            (p for p in sorted(film.parent.glob("poster.*"))
+             if p.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
         plex = self.core.library.plex()
         if picture is None or plex is None:
             return
