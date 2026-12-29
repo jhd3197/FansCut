@@ -9,7 +9,7 @@ Three sources of ideas:
   c. shows with known filler episodes get a "canon cut" suggestion.
 
 Everything is a plain dict so the API and UI stay thin. `name` is what the
-tile shows (the collection or show, without "— merged movie"); `art` lists the
+tile shows (the collection or show, without ", as one movie"); `art` lists the
 library keys whose posters the tile uses (/api/art/poster/<key>). Status:
   ready    every source resolves
   partly   some sources resolve, some are missing (named in `missing`)
@@ -99,11 +99,11 @@ def from_collection(name: str, movies: list[Any], lang_missing: list[str],
     out = []
     missing = [{"src": t, "reason": "no preferred audio language"} for t in lang_missing]
     out.append({
-        "id": f"merge:{gid}", "kind": "collection_merge", "category": "Merges",
+        "id": f"merge:{gid}", "kind": "collection_merge", "category": "Joined films",
         "name": name, "art": [art_ref(m) for m in movies],
         "keys": [m.key for m in movies], "tmdb_ids": [m.tmdb_id for m in movies],
         "tagline": f"{name}, as one film",
-        "title": f"{name} — merged movie",
+        "title": joined_title(name),
         "status": "ready" if not missing else "partly", "missing": missing,
         "detail": {"movies": [m.title for m in movies], "years": years,
                    "template": "one film from every entry, in release order"},
@@ -120,6 +120,11 @@ def from_collection(name: str, movies: list[Any], lang_missing: list[str],
                        "template": "Plex playlist in story order; nothing is rendered"},
         })
     return out
+
+
+def joined_title(name: str) -> str:
+    """What the cut made from a joined series is called. The idea's page finds it by this."""
+    return f"{name}, as one movie"
 
 
 def canon_cut(series_title: str, key: str, n_filler: int, n_episodes: int,

@@ -16,7 +16,7 @@ const took = {
 
 describe('community gallery', () => {
   it('uses the index kind as the badge, not a generic community label', () => {
-    expect(communityKindLabel(took)).toBe('Merge');
+    expect(communityKindLabel(took)).toBe('Joined films');
     expect(communityKindLabel({ kind: 'community', poster_kind: 'supercut' })).toBe('Supercut');
     expect(communityKindLabel({ kind: 'community' })).toBe('Community cut');
   });

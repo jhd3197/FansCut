@@ -184,7 +184,9 @@ export function SeasonPage() {
   if (view.error && !view.data) return <div className="page"><ErrorBox error={view.error} onRetry={view.reload} /></div>;
   if (!view.data) return <div className="page"><Loading /></div>;
 
-  const { series, settings, episodes } = view.data;
+  const { series, settings, episodes, matches } = view.data;
+  // the presets sort episodes by canon and filler, which only a matched anime or your own labels have
+  const labelled = matches?.length > 0 || settings.preset === 'custom' || episodes.some((e) => e.label && e.label !== 'unknown');
   const showTo = `/series/${enc(key)}`;
   const seasons = [...new Set(episodes.map((e) => e.season))].sort((a, b) => (a === 0) - (b === 0) || a - b);
   const rows = episodes.filter((e) => e.season === season);
@@ -207,9 +209,9 @@ export function SeasonPage() {
         ]} />
       </Top>
 
-      <div className="toolbar">
-        <Seg label="Preset" value={settings.preset} options={PRESETS}
-          onChange={(preset) => call('/settings', 'PUT', { preset }, `Preset: ${PRESETS.find(([v]) => v === preset)[1]}`)} />
+      {(labelled || seasons.length > 1) && <div className="toolbar">
+        {labelled && <Seg label="Preset" value={settings.preset} options={PRESETS}
+          onChange={(preset) => call('/settings', 'PUT', { preset }, `Preset: ${PRESETS.find(([v]) => v === preset)[1]}`)} />}
         <div className="row wrap">
           <div role="tablist" aria-label="Season" style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
             {seasons.length > 1 && seasons.map((s) => {
@@ -227,7 +229,7 @@ export function SeasonPage() {
             })}
           </div>
         </div>
-      </div>
+      </div>}
 
       <Notice msg={msg} onClose={clear} />
       {job && dialog !== 'build' && <JobCard job={job} onCancel={() => act(async () => setJob(await api(`/jobs/${job.id}/cancel`, { method: 'POST' })))} />}
@@ -238,7 +240,7 @@ export function SeasonPage() {
           <table className="table eps">
             <thead>
               <tr>
-                <th>Episode</th><th>Title</th><th>Label</th><th>Keep</th><th>What gets cut</th><th>Runtime</th>
+                <th>Episode</th><th>Title</th>{labelled && <th>Label</th>}<th>Keep</th><th>What gets cut</th><th>Runtime</th>
               </tr>
             </thead>
             <tbody>
@@ -253,19 +255,19 @@ export function SeasonPage() {
                       {!e.has_file && <span className="tag tag-error" style={{ marginLeft: 8 }}>no file</span>}
                       {e.segments && <span className="tag" style={{ marginLeft: 8 }} title="Custom segments: these exact ranges are kept">own cut</span>}
                     </td>
-                    <td>
+                    {labelled && <td>
                       <span title={labelTitle(e.label, e.label_source)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                         <span style={{ width: 8, height: 8, borderRadius: 2, background: LABEL_COLOR[e.label] || 'var(--dim)' }} />
                         {e.label}{e.override?.label && <span className="dim tiny">yours</span>}
                       </span>
-                    </td>
+                    </td>}
                     <td>
                       <span className="row" style={{ gap: 4 }}>
                         <input type="checkbox" checked={e.include} aria-label={`Keep ${e.id}`} title={e.include_reason} disabled={busy}
                           style={{ width: 16, height: 16, accentColor: 'var(--accent)', margin: 0 }}
                           onChange={(ev) => setInclude(e.id, ev.target.checked)} />
                         {e.override?.include != null && (
-                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} aria-label={`Use the preset for ${e.id}`} onClick={() => setInclude(e.id, null)}>Undo</button>
+                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} aria-label={`Undo your choice for ${e.id}`} onClick={() => setInclude(e.id, null)}>Undo</button>
                         )}
                       </span>
                     </td>

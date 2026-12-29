@@ -13,6 +13,6 @@ describe('template preview headline', () => {
 
   it('labels each built-in kind', () => {
     expect(KIND_BADGE.supercut).toBe('Supercut');
-    expect(KIND_BADGE.merge).toBe('Merge');
+    expect(KIND_BADGE.merge).toBe('Joined films');
   });
 });

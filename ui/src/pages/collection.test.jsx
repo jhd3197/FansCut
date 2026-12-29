@@ -8,7 +8,7 @@ import { CollectionPage } from './Collection.jsx';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const film = (n, title, year) => ({ key: `radarr:${n}`, title, year, tmdb_id: 900 + n, on_disk: true, minutes: 90, collections: ['Tide Pool'] });
-const merge = { id: 'merge:tmdb-77', kind: 'collection_merge', name: 'Tide Pool', title: 'Tide Pool — merged movie', status: 'ready', missing: [], keys: [], art: [] };
+const merge = { id: 'merge:tmdb-77', kind: 'collection_merge', name: 'Tide Pool', title: 'Tide Pool, as one movie', status: 'ready', missing: [], keys: [], art: [] };
 const story = { ...merge, id: 'order:tmdb-77', kind: 'watch_order', title: 'Tide Pool — watch order playlist' };
 
 let suggestions; let sent; let box; let root;
@@ -44,7 +44,7 @@ async function open() {
   await settle();
 }
 
-it('still makes a playlist of a series Discover only offers as a merged movie', async () => {
+it('still makes a playlist of a series Discover only offers as joined films', async () => {
   suggestions = [merge];
   await open();
   await more();
