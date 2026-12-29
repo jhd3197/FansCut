@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import os
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, partial
@@ -57,6 +58,9 @@ class Library:
         self.prober = prober
         self.cache = SourceCache(TTLS, max_entries=400)
         self._clients: dict[tuple[str, str, str, float], Any] = {}
+        # the films, each once, and the lists they were made of: see _once
+        self._films: tuple[list[list[Movie]], set[str], set[str], list[Movie]] | None = None
+        self._films_lock = threading.Lock()
         # Plex collections that are not film series: FansCut's own categories
         self.not_series: Callable[[], set[str]] = set
         # tail() of the virtual movies' files: Plex lists them, but they are not films
@@ -217,22 +221,28 @@ class Library:
         with Plex's collections added); a second edition is a second file and
         stays. merged=False keeps every copy, for lookups by any key.
         """
-        out: list[Movie] = []
+        lists: list[list[Movie]] = []
         errors: dict[str, str] = {}
         for src in self._movie_sources():
             try:
-                out.extend(copy.copy(x) for x in
-                           self._cached(f"movies:{src}", partial(self._movies_of, src)))
+                lists.append(self._cached(f"movies:{src}", partial(self._movies_of, src)))
             except ClientError as exc:
                 errors[src] = str(exc)
-        if own := self.own_files():
-            out = [m for m in out if not (m.source == "plex" and m.file and tail(m.file) in own)]
-        if hidden := self.not_series():
-            for m in out:
-                m.collections = [c for c in m.collections if c not in hidden]
-        if merged:
-            out = _merge_movies(out)
-        return sorted(out, key=lambda m: m.title.lower()), errors
+        own, hidden = self.own_files(), self.not_series()
+        return (self._once(lists, own, hidden) if merged else
+                sorted(_shown(lists, own, hidden), key=_by_title)), errors
+
+    def _once(self, lists: list[list[Movie]], own: set[str], hidden: set[str]) -> list[Movie]:
+        """The films of all sources, each once. Kept until a source is read again: merging looks
+        on the disk for films that are there twice, and a page asks for the films many times. On
+        a network drive that a build reads from, that adds up to half a minute."""
+        with self._films_lock:  # the others wait for the one that looks
+            had = self._films
+            if not (had and had[1:3] == (own, hidden) and len(had[0]) == len(lists)
+                    and all(a is b for a, b in zip(had[0], lists, strict=True))):
+                had = self._films = (lists, own, hidden, sorted(
+                    _merge_movies(_shown(lists, own, hidden)), key=_by_title))
+        return [copy.copy(m) for m in had[3]]
 
     def get_movie(self, key: str) -> Movie:
         movies, _ = self.list_movies(merged=False)
@@ -436,6 +446,21 @@ def _remote_image(images: list[dict[str, Any]] | None, cover: str) -> str | None
         if img.get("coverType") == cover and str(img.get("remoteUrl", "")).startswith("https://"):
             return str(img["remoteUrl"])
     return None
+
+
+def _by_title(m: Movie) -> str:
+    return m.title.lower()
+
+
+def _shown(lists: list[list[Movie]], own: set[str], hidden: set[str]) -> list[Movie]:
+    """Copies of every source's films, without the virtual movies' files (`own`) and without
+    the collections that are categories (`hidden`)."""
+    out = [copy.copy(m) for films in lists for m in films
+           if not (own and m.source == "plex" and m.file and tail(m.file) in own)]
+    if hidden:
+        for m in out:
+            m.collections = [c for c in m.collections if c not in hidden]
+    return out
 
 
 def _file_key(path: str) -> str:

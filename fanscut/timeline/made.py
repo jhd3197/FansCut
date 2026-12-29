@@ -27,6 +27,7 @@ VIDEO = (".mkv", ".mp4")
 SIGN = "FansCut "  # what a mark starts with
 NEAR = 0.5  # seconds a chapter may be off: lining up the films moves a cut point a little
 ROUGH = 10.0  # the same for the whole film, when only its length is known
+COPIED = 12.0  # seconds a scene that is copied can start before its time
 LEAST = 4_000  # bytes a second: a smaller file can't be a film this long, so it isn't opened
 
 
@@ -83,7 +84,9 @@ class Made:
         old = None
         for film, now in self._films() if films is None else films:
             try:
-                if now[2] < ends[-1] * LEAST or abs(self._length(now) - ends[-1]) > ROUGH:
+                if now[2] < ends[-1] * LEAST:
+                    continue
+                if abs(self._length(now) - ends[-1]) > ROUGH + COPIED * len(scenes):
                     continue
                 says, there = self._look(now)
             except (ffmpeg.FFmpegError, OSError, ValueError):

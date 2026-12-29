@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import onelook
 from ..models import Segment
 from . import ffmpeg
 from .effects import Scenes
@@ -50,7 +50,7 @@ class Film:
 
 def _identity(path: str) -> list[Any] | None:
     try:
-        st = os.stat(path)
+        st = onelook.stat(path)
     except OSError:
         return None
     return [path, st.st_mtime_ns, st.st_size]
@@ -60,8 +60,9 @@ def shown(made: Scenes, segs: list[Segment], groups: list[Span], encoder: list[s
     """What each group shows, as a hash. `made` has to be the same wherever in the cut a
     segment comes: from inputs that start at 0:00, every segment as long as on its own."""
     out = []
+    known = {f: _identity(f) for f in {s.file for s in segs}}  # one look at each film, not a scene
     for first, last in groups:
-        files = [_identity(f) for f in dict.fromkeys(s.file for s in segs[first:last + 1])]
+        files = [known[f] for f in dict.fromkeys(s.file for s in segs[first:last + 1])]
         if None in files:  # nothing to tell a replaced file by
             out.append("")
             continue

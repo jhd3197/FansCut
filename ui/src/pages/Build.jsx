@@ -124,6 +124,12 @@ function Still({ tid, p, name }) {
   );
 }
 
+const QUALITY = {
+  best: 'The picture stays as it is',
+  fast: '1080p, without HDR',
+  copy: 'Scenes can start a few seconds early',
+};
+
 const FRAME = 1 / 24; // one film frame; close enough to step a cut point in most sources
 
 // −1 s / −1 frame / +1 frame / +1 s on a cut point, saved in the sync report (a re-sync
@@ -152,7 +158,7 @@ function Review({ tid, doc, name, weak, checked, onCheck, onPreview, editTo, onS
     <section aria-labelledby="i-check" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14, borderColor: open.length ? 'var(--warn-line)' : undefined }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
         <h2 id="i-check">
-          {points.length === 0 ? 'Every cut point matched' : `${open.length} cut point${open.length === 1 ? '' : 's'} to check`}
+          {points.length === 0 ? (unanchored > 0 ? 'Nothing to check' : 'Every cut point matched') : `${open.length} cut point${open.length === 1 ? '' : 's'} to check`}
         </h2>
         {points.length > 0 && <span className="mono tiny c-accent">{points.length - open.length} of {points.length} checked</span>}
       </div>
@@ -274,7 +280,8 @@ export function Build() {
   const jobs = useApi('/jobs');
   const [variant, setVariant] = useState(search.get('variant') || '');
   const [quality, setQuality] = useState('best');
-  const dry = useLoad(() => api(`/timelines/${enc(id)}/render`, { method: 'POST', read: true, body: { dry_run: true, variant: variant || null, quality } }), [id, variant, quality]);
+  const how = quality === 'copy' ? { quality: 'best', mode: 'copy' } : { quality };
+  const dry = useLoad(() => api(`/timelines/${enc(id)}/render`, { method: 'POST', read: true, body: { dry_run: true, variant: variant || null, ...how } }), [id, variant, quality]);
   const est = useApi(`/timelines/${enc(id)}/estimate${variant ? `?variant=${enc(variant)}` : ''}`, { quiet: true });
   const [keep, setKeep] = useState(null);
   const [checked, setChecked] = useState({});
@@ -311,7 +318,8 @@ export function Build() {
   const lastRender = (jobs.data?.jobs || []).find((j) => j.kind === 'timeline_render' && j.payload?.timeline_id === id);
   const rendering = lastRender && ACTIVE.includes(lastRender.status);
   const built = lastRender?.status === 'done' && Boolean(lastRender.result?.outputs?.length)
-    && (lastRender.payload.variant || '') === variant && (lastRender.payload.quality || 'best') === quality;
+    && (lastRender.payload.variant || '') === variant
+    && (lastRender.payload.mode === 'copy' ? 'copy' : lastRender.payload.quality || 'best') === quality;
   const finished = built || Boolean(made.data?.ids?.includes(id)); // whatever quality or variant it was
   const name = (src) => films.data?.films?.find((f) => f.src === src)?.title || doc.sources[src]?.note || src;
   const keepValue = keep ?? settings.data?.render?.keep ?? true;
@@ -338,7 +346,7 @@ export function Build() {
 
   const runSync = () => act(async () => setJob(await api(`/timelines/${enc(id)}/sync`, { method: 'POST' })), 'Matching cut points against your files');
   const start = () => act(async () => {
-    await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: variant || null, keep: keepValue, collection: plex && collection, quality, to_plex: film && toPlex } });
+    await api(`/timelines/${enc(id)}/render`, { method: 'POST', body: { variant: variant || null, keep: keepValue, collection: plex && collection, ...how, to_plex: film && toPlex } });
     nav('/jobs');
   });
   const onCheck = (keys, on) => setChecked((c) => {
@@ -418,17 +426,17 @@ export function Build() {
             ))}
           </fieldset>
         )}
-        {est.data?.fast && (
+        {(est.data?.fast || est.data?.copy) && (
           <fieldset style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             <legend style={{ position: 'absolute', left: -9999 }}>Quality</legend>
-            {[['best', est.data.best], ['fast', est.data.fast]].map(([q, o]) => (
+            {['best', 'fast', 'copy'].map((q) => [q, est.data[q]]).filter(([, o]) => o).map(([q, o]) => (
               <label key={q} className="choice" style={{ flex: '1 1 260px' }}>
                 <input type="radio" name="quality" checked={quality === q} onChange={() => setQuality(q)} style={{ margin: '3px 0 0' }} />
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <b style={{ fontWeight: 600 }}>{o.name}</b>
                   <span className="tiny muted">{about(o.seconds)} · {gb(o.bytes)}</span>
                   <span className="tiny" style={{ color: 'var(--text2)' }}>
-                    {q === 'best' ? 'The picture stays as it is' : '1080p, without HDR'}
+                    {QUALITY[q]}
                   </span>
                 </span>
               </label>
@@ -442,7 +450,7 @@ export function Build() {
         )}
         <BuildPlan dry={dry.data} error={dry.error} loading={dry.loading}
           effectcraft={Boolean(settings.data?.render?.effectcraft_cli && settings.data?.render?.effectcraft_grade)} />
-        {settings.data && (
+        {settings.data && quality !== 'copy' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--raised)', paddingTop: 14 }}>
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <CardRow settings={settings.data} est={est.data} quality={quality} busy={busy} use={() => act(async () => {

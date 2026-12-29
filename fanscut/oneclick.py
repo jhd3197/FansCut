@@ -10,7 +10,7 @@ from typing import Any
 
 from marcarr.common.errors import AppError, NotFoundError
 
-from . import community
+from . import community, onelook
 from .art import art_ref
 from .core import Core, TimelineCtx
 from .library import known
@@ -29,6 +29,7 @@ class OneClick:
         self._read: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
     # -- before it is made ----------------------------------------------------------------
+    @onelook.once()
     def look(self, url: str) -> dict[str, Any]:
         """What the cut in a GitHub repo takes from each film, without adding it."""
         repo = community.parse_repo(url)
@@ -85,6 +86,7 @@ class OneClick:
                                   for f in seen["films"]]})
         return out
 
+    @onelook.once()
     def of(self, tid: str) -> dict[str, Any]:
         """The same for a cut that is in My cuts."""
         doc, key, report = self.core._timeline_ctx(tid)
@@ -159,12 +161,11 @@ class OneClick:
     def _how_long(self, doc: dict[str, Any], key: str, runtime: float) -> dict[str, Any]:
         """Seconds to make it, and on the graphics card when there is one that isn't used."""
         core = self.core
-        files = [f for f, _d in core._source_files(key, doc).values() if f and Path(f).is_file()]
         videos = []
-        for f in files:
+        for f in (f for f, _d in core._source_files(key, doc).values() if f):
             try:
                 videos.append(core.prober(f).get("video") or {})
-            except Exception:  # noqa: BLE001 - an unreadable file shows up when it is made
+            except Exception:  # noqa: BLE001 - gone or unreadable: making it says so
                 continue
         if not videos:
             return {"seconds": None, "card": None}

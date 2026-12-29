@@ -68,7 +68,7 @@ const segment = shape({ src, start: num(0, DAY), end: num(0, DAY) }, {
   transition: shape({ type: oneOf('dissolve', 'dip', 'fade', 'join') }, { duration: num(0.04, 5), style: oneOf('best', 'blend', 'cut', 'intermission') }),
   j_cut: num(0, 5),
   l_cut: num(0, 5),
-  title: shape({ text: text(80), duration: num(0.5, 10) }, { place: oneOf('end') }),
+  title: shape({ text: text(80), duration: num(0.5, 10) }, { place: oneOf('end', 'caption') }),
 });
 
 const cutFile = shape({

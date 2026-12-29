@@ -198,7 +198,12 @@ Segments take optional edit operations, all applied to your own footage:
   short, fast edit
 
 Every field has tight bounds; no raw ffmpeg filters or paths are accepted.
-Plain parts keep the stream-copy path. HDR sources re-encode to HEVC 10-bit
+Parts that only join whole files are copied, if the files match. Everything else is encoded
+again, so that each scene starts and ends on the right picture. A build that takes more than
+ten minutes also offers a **Quick copy** when the files match: it takes minutes and keeps the
+film's own picture, but a scene can start a few seconds early.
+
+HDR sources re-encode to HEVC 10-bit
 with BT.2020, PQ/HLG and their mastering metadata. Surround sound stays surround,
 in 5.1 (7.1 is mixed down to it), when any film of the cut has it. Text subtitle tracks
 follow the cut as Plex sidecars (forced tracks stay forced). They go with what you hear:

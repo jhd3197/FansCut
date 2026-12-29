@@ -21,7 +21,7 @@ from pathlib import Path
 from marcarr.common.errors import JobCancelled
 
 from ..config import FFmpegCfg
-from . import ffmpeg, reuse
+from . import copying, ffmpeg, reuse
 from .plan import Piece, RenderPlan, without_card
 
 JOINING = 0.05  # how much of the progress the last step is, when the picture comes in pieces
@@ -45,6 +45,7 @@ def execute(
 ) -> str:
     """Run a plan built for `workdir` (which must exist). Returns the output path."""
     Path(plan.output).parent.mkdir(parents=True, exist_ok=True)
+    copying.settle(plan)
     for name, text in plan.files.items():
         (workdir / name).write_text(text, encoding="utf-8")
     ff = FFmpegCfg(binary=plan.command[0], probe_binary=plan.probe_binary)

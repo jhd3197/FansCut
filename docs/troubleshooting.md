@@ -48,5 +48,6 @@ or folder. If Plex connects but episodes are missing, check the
   `library.path_mappings` entry. See [Configuration](configuration.md#library).
 - **Wrong filler labels.** Check the catalogue match, then override. See
   [Filler data](filler-data.md).
-- **Cut points a moment off.** Stream copy cuts on keyframes. Use re-encode
-  mode. See [OP/ED and recap trimming](trimming.md).
+- **Cut points a moment off.** Stream copy starts at keyframes. For a show, use re-encode
+  mode, see [OP/ED and recap trimming](trimming.md). For a cut, build it again without
+  **Quick copy**.

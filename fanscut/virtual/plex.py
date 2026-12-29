@@ -397,14 +397,18 @@ class InPlex:
             if now >= scan:
                 self.scan(section["key"], folder)
                 scan = now + ASK_AGAIN
-            for m in self._plex.movies(section["key"]):
-                for media in m.get("Media") or []:
-                    if any(tail(str(p.get("file", ""))) == want for p in media.get("Part") or []):
-                        return str(m["ratingKey"])
+            if item := self.listed(section["key"], want):
+                return item
             if now > until:
                 return None
             ctx.check()
             time.sleep(2)
+
+    def listed(self, section: str, want: str) -> str | None:
+        """The item of that file (by its tail()) in a library, as Plex has it now."""
+        return next((str(m["ratingKey"]) for m in self._plex.movies(section)
+                     for media in m.get("Media") or [] for p in media.get("Part") or []
+                     if tail(str(p.get("file", ""))) == want), None)
 
     def sees(self, root: str) -> bool | None:
         """Whether Plex can open that folder and something is in it (None: it does not say).
