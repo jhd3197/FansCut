@@ -1,0 +1,11 @@
+/* Programs FansCut can get by itself (Tools.jsx), and commands to copy (Copy.jsx). */
+.tool { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.tool-name { display: flex; flex-direction: column; gap: 2px; }
+.tool-name span { font-size: 13px; }
+.tool-get { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; }
+.tool-get .btn { font-family: var(--font); }
+.tool-go { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 360px; }
+.tool-list { display: flex; flex-direction: column; gap: 20px; margin: 0; padding: 0; list-style: none; }
+.tool-at { font: 500 12px/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.virt-copy { display: flex; gap: 8px; align-items: flex-start; width: 100%; max-width: 560px; margin-top: 8px; }
+.virt-copy code { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--well); border: 1px solid var(--border); font: 500 12px/1.6 var(--mono); overflow-wrap: anywhere; user-select: all; }

@@ -1,8 +1,10 @@
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useHashScroll, useLoad, useUrlState, useDebounced } from '../lib/hooks.js';
-import { Empty, ErrorBox, Loading, Notice, SkeletonTiles } from '../components/ui.jsx';
+import { Empty, ErrorBox, MoreMenu, Notice, SkeletonTiles } from '../components/ui.jsx';
 import { Backdrop, MediaTile, Search, Section, Shelf, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { PickFilms } from './PickFilms.jsx';
 
 async function loadLibrary() {
   const [series, movies, collections] = await Promise.all([
@@ -61,6 +63,7 @@ export function movieNote(m) {
 export function LibraryPage() {
   const [q, setQ] = useUrlState('q');
   const dq = useDebounced(q);
+  const [joining, setJoining] = useUrlState('join');
   const { data, error, loading, reload } = useLoad(loadLibrary);
   const { act, msg, busy, clear } = useAct();
   const rescan = () => act(async () => { await api('/library/refresh', { method: 'POST' }); await reload(); }, 'Library rescanned');
@@ -78,14 +81,12 @@ export function LibraryPage() {
   useHashScroll(!!data);
 
   return (
-    <div className="page page-wide">
-      <div className="toolbar toolbar-end">
-        <div className="row wrap">
-          <Search value={q} onChange={setQ} label="Search library" />
-          <Link className="btn" to="/library/tags">Tags</Link>
-          <button className="btn" type="button" onClick={rescan} disabled={busy}>{busy ? 'Rescanning…' : 'Rescan'}</button>
-        </div>
-      </div>
+    <div className="page">
+      <Top name="Library" tabs="library">
+        <Search value={q} onChange={setQ} label="Search library" />
+        {!joining && movies.length > 1 && <button className="btn btn-primary" type="button" onClick={() => setJoining('1')}>Join films</button>}
+        <MoreMenu items={[[busy ? 'Looking for new films' : 'Look for new films', rescan, { disabled: busy }]]} />
+      </Top>
 
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={error} onRetry={reload} />
@@ -95,19 +96,21 @@ export function LibraryPage() {
       {loading && !data && <SkeletonTiles n={12} />}
 
       {noSources && (
-        <Empty>No library source is set up yet. Add Sonarr, Radarr, Plex or a media folder in <Link to="/settings?section=sources">Settings</Link>.</Empty>
+        <Empty>FansCut doesn’t know where your films are yet. <Link to="/settings">Tell it</Link></Empty>
       )}
       {data && !noSources && nothing && !errors.length && (
-        <Empty>{needle ? 'Nothing in your library matches that search.' : 'Your sources answered, but no shows or movies were found.'}</Empty>
+        <Empty>{needle ? `Nothing in your library is called “${q.trim()}”.` : 'No films or shows found.'}</Empty>
       )}
 
-      {collections.length > 0 && (
+      {joining && data && <PickFilms movies={movies.filter((m) => m.on_disk)} onDone={() => setJoining('')} />}
+
+      {!joining && collections.length > 0 && (
         <Shelf id="coll-h" title="Collections" count={collections.length} wide>
           {collections.map((c) => <CollectionTile key={c.name} c={c} />)}
         </Shelf>
       )}
 
-      {series.length > 0 && (
+      {!joining && series.length > 0 && (
         <Section id="shows-h" title="Shows">
           <div className="grid">
             {series.map((s) => (
@@ -120,7 +123,7 @@ export function LibraryPage() {
         </Section>
       )}
 
-      {movies.length > 0 && (
+      {!joining && movies.length > 0 && (
         <Section id="movies-h" title="Movies">
           <div className="grid">
             {movies.map((m) => (

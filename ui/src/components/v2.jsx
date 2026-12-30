@@ -128,7 +128,7 @@ export function ReadyState({ ready, children }) {
 
 // On every player that is not the built file.
 export function PreviewBadge() {
-  return <span className="preview-badge">PREVIEW</span>;
+  return <span className="preview-badge">Preview</span>;
 }
 
 // One segment per scene, coloured by film, bright = played.

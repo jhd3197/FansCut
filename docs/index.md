@@ -4,7 +4,8 @@ FansCut makes a separate edit of shows and movies you own. Skip filler, trim
 repeated intros and recaps, or rearrange scenes from several films. Your
 original files stay untouched. Use Plex, Sonarr, Radarr or a media folder.
 
-Start with [Docker](docker.md) or [install from source](install.md).
+Start with a [download](install.md#downloads), with [Docker](docker.md) or
+[from source](install.md#from-source).
 
 ## What it does
 
@@ -35,6 +36,8 @@ Start with [Docker](docker.md) or [install from source](install.md).
   `/api/webhooks/sonarr?apikey=<key>` and new episodes queue detection and a
   render automatically (off by default). Scheduled tasks and job notifications
   live on the same page. See [Automation](automation.md).
+- **Make a cut with your AI agent**: copy a prompt into Claude Code or Codex and
+  tell it what you want, such as a teaser. See [Make a cut with your AI agent](ask-ai.md).
 - **AI cuts from notes**: paste the cut notes people publish (what they cut and why,
   never the video) and a configured LLM turns them into a cut you review
   before applying. See [AI cuts from notes](ai-cuts.md).
@@ -46,8 +49,8 @@ Start with [Docker](docker.md) or [install from source](install.md).
   them somewhere else. See [Cut files](cut-files.md).
 - **Timeline cuts**: rebuild a show (or films) in any order, synced to your
   own files. See [Timeline cuts](timelines.md).
-- **Discover**: what your library is one click away from, plus community cuts.
-  See [Discover and community cuts](discover.md).
+- **Ideas**: what you can make from the films you have, plus community cuts.
+  See [Ideas and community cuts](discover.md).
 - **Library health**: finds files that would spoil a cut. See
   [Library health](library-health.md).
 - **REST API** under `/api`, docs at `/docs`, health at `/healthz`.

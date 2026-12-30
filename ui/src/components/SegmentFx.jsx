@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { GRADE, TRANSITIONS, gradeFilter } from '../lib/timeline.js';
 import { enc } from './kit.jsx';
 
-function Num({ label, value, onChange, min, max, step, unit, placeholder }) {
+export function Num({ label, value, onChange, min, max, step, unit, placeholder }) {
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <input className="sel mono" type="number" aria-label={label} min={min} max={max} step={step}
@@ -43,9 +43,10 @@ export function SegmentFx({ seg, set, first }) {
           <dd>
             <select className="sel" aria-label="Transition type" value={t} disabled={first} onChange={(e) => set('transition.type', e.target.value)}>
               {TRANSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {t === 'join' && <option value="join">As in a joined movie</option>}
             </select>
           </dd>
-          {t !== 'cut' && (
+          {t !== 'cut' && t !== 'join' && (
             <>
               <dt>Duration</dt>
               <dd><Num label="Transition seconds" value={seg.transition?.duration} min={0.04} max={5} step={0.1} unit="s" onChange={(v) => set('transition.duration', v ?? 0.5)} /></dd>
@@ -90,6 +91,14 @@ export function SegmentFx({ seg, set, first }) {
             <>
               <dt>Title for</dt>
               <dd><Num label="Title seconds" value={seg.title.duration} min={0.5} max={10} step={0.5} unit="s" onChange={(v) => set('title.duration', v ?? 3)} /></dd>
+              <dt>Where</dt>
+              <dd>
+                <select className="sel" aria-label="Where the title shows" value={seg.title.place || ''} onChange={(e) => set('title.place', e.target.value)}>
+                  <option value="">In the corner</option>
+                  <option value="caption">Caption, large</option>
+                  <option value="end">End, on black</option>
+                </select>
+              </dd>
             </>
           )}
         </dl>

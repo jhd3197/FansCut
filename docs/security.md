@@ -27,8 +27,13 @@ How to report a problem is in
   library check, previews, Plex sign-in and the connection tests on the
   Settings page.
 - **Fixed programs.** The settings API never changes which programs FansCut
-  runs (`ffmpeg.binary`, `ffmpeg.probe_binary`, `render.effectcraft_cli`).
-  Those are set in `config.yaml` only.
+  runs (`ffmpeg.binary`, `ffmpeg.probe_binary`, `sharpen.binary`,
+  `render.effectcraft_cli`). Those are set in `config.yaml` only.
+- **Checked downloads.** [Programs](configuration.md#programs) and the tools for a [better
+  picture](virtual-movies.md#a-better-picture) are downloaded only when you press their
+  button. FansCut has the address, size and checksum of each file built in, and uses
+  nothing that differs. Windows installs WinFsp and asks for permission first. The viewer key
+  can't get any of them.
 
 Behind a reverse proxy, list the proxy in `server.trusted_proxies` so client
 addresses (and the rate limits) are read from `X-Forwarded-For`.
@@ -48,7 +53,22 @@ addresses (and the rate limits) are read from `X-Forwarded-For`.
 - The settings API masks secrets, and they are not logged or put in error
   messages. If you find a place where one leaks, that's a bug worth reporting.
 
+## What FansCut sends
+
+A cut goes to the community only when you press Share, and holds film ids, times
+and fingerprints, no file names and no video.
+[Sharing with the community](community.md#share-a-cut) lists it all. The key that
+changes a shared cut or takes it down stays in FansCut's database, and no page or
+API reply shows it. A cut from the community is checked field by field before it
+is used, like any cut file.
+
+A cut made from episodes says which show it is by a number. If no show in your library has that
+number, FansCut sends it to TVmaze to ask for the name. Nothing else goes with it, and
+`catalogues.offline: true` turns it off.
+
 ## Your files
 
 The library is read-only to FansCut; cuts are written to the output folder
-only. It never writes next to your originals.
+only. The one exception is a teaser: **Add to Plex** puts a copy of it in the folder
+`Trailers` of its film, because Plex takes trailers only from there. It never changes
+or replaces a file of yours.

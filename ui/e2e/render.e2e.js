@@ -14,7 +14,8 @@ test('render a season, verify its chapters and keep the cached export', async ({
   const refresh = dialog.getByLabel('Render again (ignore the cache)');
 
   async function render() {
-    const response = page.waitForResponse(r => r.url().endsWith('/render') && r.request().method() === 'POST');
+    // the dialog also asks there whether it fits on the disk, which starts nothing
+    const response = page.waitForResponse(r => r.url().endsWith('/render') && !r.request().postDataJSON()?.dry_run);
     await dialog.getByRole('button', { name: 'Render', exact: true }).click();
     const { id } = await (await response).json();
     const read = async () => (await request.get(`/api/jobs/${id}`)).json();

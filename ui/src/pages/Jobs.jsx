@@ -1,15 +1,15 @@
-// Jobs: what needs you, what is running, what waits, what finished.
-// Rendered files (keep / delete / clean up) sit under More.
+// Activity: what needs you, what is running, what waits, what finished.
+// Rendered files (keep / delete / clean up) sit under it.
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, usePoll } from '../lib/hooks.js';
+import { GOING as ACTIVE, jobTitle } from '../lib/jobs.js';
 import { enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { Dialog, Empty, ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
 import './Jobs.css';
-
-const ACTIVE = ['queued', 'running'];
 
 const fmtSize = (n) => {
   if (!n) return '–';
@@ -68,18 +68,20 @@ export function stages(job) {
 
 const KIND = {
   timeline_render: 'Build', timeline_sync: 'Sync', render: 'Render', detect: 'Find OP/ED', find_similar: 'Search',
-  scene_index: 'Analyse', scene_signals: 'Analyse', scene_label: 'Tag', scene_tag: 'Tag',
+  virtual_prepare: 'Prepare', virtual_copies: 'Copy', virtual_sharpen: 'Better picture', picture_tool: 'Download', virtual_find: 'Search', virtual_plex: 'Add to Plex', cut_plex: 'Add to Plex', effectcraft: 'EffectCraft', categories_sync: 'Sync', scene_index: 'Analyse', scene_signals: 'Analyse', scene_label: 'Tag', scene_tag: 'Tag',
 };
 const BUILDS = ['timeline_render', 'render'];
-// The job's subject without the verb the server puts in front ("Render X" -> "X").
-const jobTitle = (j) => j.title.replace(/^(Render|Sync|Index scenes of|Measure signals of|Tag|Search) /, '');
 const jobKind = (j) => KIND[j.kind] || 'Job';
 
 // Where a job's result is best looked at: [[to, label], ...], first one first.
 export function jobLinks(job) {
   const p = job.payload || {};
   if (job.kind === 'timeline_sync' && p.timeline_id) return [[`/cuts/${enc(p.timeline_id)}/build`, 'Review']];
-  if (job.kind === 'timeline_render' && p.timeline_id) return [[`/cuts/${enc(p.timeline_id)}`, 'Open cut']];
+  if (job.kind === 'effectcraft' && p.timeline_id) return [[`/cuts/${enc(p.timeline_id)}/effectcraft`, 'Open']];
+  if (['timeline_render', 'cut_plex'].includes(job.kind) && p.timeline_id) return [[`/cuts/${enc(p.timeline_id)}`, 'Open cut']];
+  if (job.kind === 'categories_sync') return [[p.category ? `/categories/${enc(p.category)}` : '/categories', p.category ? 'Open category' : 'Open categories']];
+  if (['virtual_prepare', 'virtual_plex', 'virtual_copies'].includes(job.kind) && p.virtual_id) return [[`/virtual/${enc(p.virtual_id)}`, 'Open movie']];
+  if (job.kind === 'virtual_sharpen' && p.virtual_id) return [[`/virtual/${enc(p.virtual_id)}/picture`, 'Open movie']];
   if (job.kind.startsWith('scene_') && p.key) {
     return [[`/movies/${enc(p.key)}/scenes`, 'Scenes and tags'], [`/movies/${enc(p.key)}`, 'Open film']];
   }
@@ -158,17 +160,16 @@ function Renders({ act, busy }) {
   return (
     <section aria-labelledby="files-h" className="section" style={{ gap: 12 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <h2 id="files-h">Rendered files</h2>
+        <p className="muted" id="files-h" style={{ margin: 0 }}>The ones you don’t keep are deleted after a while. <Link to="/settings?section=output">Change that</Link></p>
         <button className="btn" type="button" disabled={busy}
           onClick={() => call('/renders/sweep', 'POST', undefined, (r) => (r.removed.length ? `Removed ${r.removed.length} expired file(s)` : 'Nothing has expired'))}>
-          Clean up expired
+          Clean up now
         </button>
       </div>
-      <p className="muted tiny" style={{ margin: 0 }}>Files without “keep” are deleted after the retention days in <Link to="/settings?section=output">Settings</Link>.</p>
       <ErrorBox error={error} onRetry={reload} />
-      {data && renders.length === 0 && <Empty>No rendered files.</Empty>}
+      {data && renders.length === 0 && <Empty>No files yet.</Empty>}
       {renders.length > 0 && (
-        <div className="scroll-x" style={{ border: '1px solid var(--line)', borderRadius: 10 }}>
+        <div className="scroll-x">
           <table className="table" style={{ minWidth: 640 }}>
             <thead><tr><th>Cut</th><th>File</th><th className="num">Size</th><th>Keep</th><th /></tr></thead>
             <tbody>
@@ -182,7 +183,7 @@ function Renders({ act, busy }) {
                       onChange={(e) => call(`/renders/${r.hash}`, 'PUT', { keep: e.target.checked })} />
                   </td>
                   <td style={{ textAlign: 'right' }}>
-                    <button className="btn btn-sm" type="button" style={{ height: 30 }} onClick={() => setDoomed(r)}>Delete</button>
+                    <button className="btn btn-sm" type="button" onClick={() => setDoomed(r)}>Delete</button>
                   </td>
                 </tr>
               ))}
@@ -218,25 +219,19 @@ export function Jobs() {
   const waiting = jobs.filter((j) => j.status === 'queued').reverse();
   const failed = jobs.filter((j) => j.status === 'failed');
   const done = jobs.filter((j) => j.status === 'done' || j.status === 'cancelled');
-  const summary = [`${running.length} running`, `${waiting.length} waiting`,
-    failed.length ? `${failed.length} need${failed.length === 1 ? 's' : ''} you` : null].filter(Boolean).join(' · ');
   const cancel = (j) => call(`/jobs/${j.id}/cancel`, 'POST', j.status === 'queued' ? `Removed ${jobTitle(j)}` : 'Cancelling');
   const remove = (j) => call(`/jobs/${j.id}`, 'DELETE');
 
   return (
-    <div className="page jobs">
-      <header className="jobs-head">
-        <h1>Jobs</h1>
-        {data && <span className="mono jobs-summary">{summary}</span>}
-        <button type="button" className="btn" disabled title="Not yet">Pause all</button>
-      </header>
+    <div className="page page-narrow">
+      <Top name="Activity" tabs="activity" />
       <Notice msg={msg} onClose={clear} />
       <ErrorBox error={error} onRetry={reload} />
       {loading && !data && <Loading />}
 
       {failed.length > 0 && (
         <section aria-labelledby="jobs-needs">
-          <h2 id="jobs-needs" className="lab jobs-lab is-look">Needs you</h2>
+          <h2 id="jobs-needs" className="jobs-lab is-look">Needs you</h2>
           <div className="jobs-list">
             {failed.map((j, i) => (
               <div key={j.id} className="job is-failed">
@@ -244,7 +239,7 @@ export function Jobs() {
                 <div className="job-body">
                   <div className="job-title">{jobTitle(j)}</div>
                   <div className="job-error">{j.message || 'Failed'}</div>
-                  <div className="mono job-sub">{jobKind(j)} · stopped at {Math.round((j.progress || 0) * 100)}% · {when(j.updated_at || j.created_at)}</div>
+                  <div className="job-sub">{jobKind(j)} · stopped at {Math.round((j.progress || 0) * 100)}% · {when(j.updated_at || j.created_at)}</div>
                 </div>
                 <div className="job-acts">
                   <button type="button" className={`btn${i === 0 ? ' btn-primary' : ''}`} disabled={busy}
@@ -258,9 +253,10 @@ export function Jobs() {
         </section>
       )}
 
-      <section aria-labelledby="jobs-running">
-        <h2 id="jobs-running" className="lab jobs-lab">Running now</h2>
-        <div className="jobs-list">
+      {data && !jobs.length && <Empty>Nothing is being made right now.</Empty>}
+
+      {running.length > 0 && (
+        <div className="jobs-list" role="region" aria-label="Running now">
           {running.map((j) => {
             const pct = Math.round(Math.min(Math.max(j.progress || 0, 0), 1) * 100);
             const open = jobLink(j);
@@ -268,8 +264,8 @@ export function Jobs() {
               <div key={j.id} className="job">
                 <span className="job-icon is-on">{kindIcon(j)}</span>
                 <div className="job-body">
-                  <div className="job-line"><span className="job-title">{jobTitle(j)}</span><span className="mono job-pct">{pct}%</span></div>
-                  <div className="mono job-sub">{runningLine(j, timeLeft(j))}</div>
+                  <div className="job-line"><span className="job-title">{jobTitle(j)}</span><span className="job-pct">{pct}%</span></div>
+                  <div className="job-sub">{runningLine(j, timeLeft(j))}</div>
                   <div className="job-bar" role="progressbar" aria-label={jobTitle(j)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
                     <div style={{ width: `${pct}%` }} />
                   </div>
@@ -281,20 +277,19 @@ export function Jobs() {
               </div>
             );
           })}
-          {data && running.length === 0 && <div className="jobs-none">Nothing is running.</div>}
         </div>
-      </section>
+      )}
 
       {waiting.length > 0 && (
         <section aria-labelledby="jobs-waiting">
-          <h2 id="jobs-waiting" className="jobs-lab"><span className="lab">Waiting</span> <span className="mono jobs-n">{waiting.length}</span></h2>
+          <h2 id="jobs-waiting" className="jobs-lab">Waiting</h2>
           <ol className="jobs-queue">
             {waiting.map((j, i) => (
               <li key={j.id}>
-                <span className="mono jobs-n">{i + 1}</span>
+                <span className="jobs-n">{i + 1}</span>
                 <span className="job-body">
                   <span className="job-title">{jobTitle(j)}</span>
-                  <span className="mono job-sub">{jobKind(j)}</span>
+                  <span className="job-sub">{jobKind(j)}</span>
                 </span>
                 <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={() => cancel(j)}>Remove</button>
               </li>
@@ -305,14 +300,14 @@ export function Jobs() {
 
       {done.length > 0 && (
         <section aria-labelledby="jobs-done">
-          <h2 id="jobs-done" className="lab jobs-lab">Done</h2>
+          <h2 id="jobs-done" className="jobs-lab">Finished</h2>
           <div className="jobs-list">
             {done.map((j) => (
               <div key={j.id} className="job">
                 <span className={`job-icon${j.status === 'done' ? ' is-on' : ''}`}>{j.status === 'done' ? <DoneIcon /> : kindIcon(j)}</span>
                 <div className="job-body">
                   <div className="job-title">{jobTitle(j)}</div>
-                  <div className="mono job-sub">
+                  <div className="job-sub">
                     {[jobKind(j), j.status === 'cancelled' ? 'cancelled' : j.result?.message || j.message, when(j.updated_at || j.created_at)].filter(Boolean).join(' · ')}
                     {j.result?.plex && j.result.plex !== 'cached' && <div>{j.result.plex}</div>}
                   </div>
@@ -328,7 +323,7 @@ export function Jobs() {
       )}
 
       <details className="jobs-more">
-        <summary className="lab">More</summary>
+        <summary>Files FansCut made</summary>
         <Renders act={act} busy={busy} />
       </details>
     </div>

@@ -6,7 +6,7 @@
   "needs": "series",
   "version": "1.0.0",
   "order": 30,
-  "description": "A show re-ordered by story time. Starts as one part per season; move scenes in the editor.",
+  "description": "A show in the order things happen.",
   "min_items": 1,
   "category": "Shows",
   "tagline": "in story order"

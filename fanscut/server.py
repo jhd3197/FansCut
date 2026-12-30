@@ -19,9 +19,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from . import __version__, config, logs, security
 from .config import Config
 from .core import Core
+from .oneclick import OneClick
 from .routes import (
     auth,
     browse,
+    categories,
+    community,
     cut,
     fillers,
     jobs,
@@ -32,6 +35,8 @@ from .routes import (
     suggestions,
     system,
     timeline,
+    virtual,
+    virtual_plex,
     webhooks,
 )
 from .schema import Database
@@ -49,11 +54,13 @@ def ui_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "ui" / "dist"
 
 
-def _autodetect(cfg: Config, path: Path) -> None:
-    """Fill empty Plex/Radarr/Sonarr settings from the apps on this machine and
-    save them, so a local install needs no keys typed in. FANSCUT_AUTODETECT=0
-    turns it off."""
-    if os.environ.get("FANSCUT_AUTODETECT", "1") == "0":
+def connect_local(cfg: Config, path: Path) -> None:
+    """At the start of a FansCut that reads no library yet: connect the Plex, Radarr and
+    Sonarr on this machine and save that, so a local install needs no keys typed in. One
+    that is set up is left as it is. FANSCUT_AUTODETECT=0 turns it off."""
+    lib = cfg.library
+    if (os.environ.get("FANSCUT_AUTODETECT", "1") == "0" or lib.plex.url or lib.sonarr.url
+            or lib.radarr.url or lib.folder.path or lib.movies.path):
         return
     from .library import autodetect
 
@@ -140,7 +147,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
     if cfg is None:  # a real start (tests pass their own config and skip this)
         cfg = config.load(path)
         logs.setup(cfg.data_dir)
-        _autodetect(cfg, path)
+        connect_local(cfg, path)
         ensure_api_key(cfg, path)
     elif not cfg.server.api_key:
         cfg.server.api_key = security.new_key()
@@ -152,18 +159,25 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
         log.info("FansCut %s started (data in %s)", __version__, core.cfg.data_dir)
         if start_worker:
             core.worker.start()
+            core.virtual.sharper.resume()
             core.scheduler.start()
+            core.scheduler.run("library_refresh")
+            core.in_plex.drive.revive()
             core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
         yield
         core.scheduler.stop()
+        core.virtual.sharper.closing = True
         core.worker.stop()
+        core.virtual.sharper.rest()
+        core.in_plex.drive.close()
         core.scenes.close()
         core.db.close()
 
     app = FastAPI(title="FansCut", version=__version__, lifespan=lifespan,
                   description="Self-hosted fan cuts: skip filler, trim recaps and openings.")
     app.state.core = core
+    app.state.one_click = OneClick(core)
     app.state.config_path = path
     app.state.started = time.time()
     app.state.worker_expected = start_worker
@@ -211,7 +225,8 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
 
     for r in (auth.router, system.router, library.router, cut.router, jobs.router, fillers.router,
               renders.router, webhooks.router, timeline.router, suggestions.router,
-              browse.router, plex.router, scenes.router):
+              browse.router, plex.router, scenes.router, virtual_plex.router, virtual.router,
+              categories.router, community.router):
         app.include_router(r)
 
     ui = ui_dir()

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import functools
 import json
-import os
 import re
 import subprocess
 import threading
@@ -16,9 +16,14 @@ import numpy as np
 from marcarr.common.db import Database, dumps
 from marcarr.common.errors import FFmpegError, JobCancelled
 
+from .. import onelook, procs
 from ..config import FFmpegCfg
 
 STDERR_TAIL = 6
+# PQ / HLG to SDR for stills (zimg): linear light, BT.709 primaries, Hable curve
+HDR_TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+              "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+NEW_OPTIONS = 59  # libavutil's number in FFmpeg 7.0
 
 
 def _tail(text: str) -> str:
@@ -26,8 +31,13 @@ def _tail(text: str) -> str:
 
 
 def run_capture(cmd: list[str], timeout: float | None = 300) -> bytes:
+    return run_piped(cmd, None, timeout)
+
+
+def run_piped(cmd: list[str], data: bytes | None, timeout: float | None = 300) -> bytes:
+    """What it writes, when it is given `data` to read (None = our own input, untouched)."""
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
+        proc = procs.run(cmd, timeout, data)
     except FileNotFoundError as exc:
         raise FFmpegError(f"{cmd[0]} not found") from exc
     except subprocess.TimeoutExpired as exc:
@@ -39,12 +49,54 @@ def run_capture(cmd: list[str], timeout: float | None = 300) -> bytes:
     return proc.stdout
 
 
-def version(cfg: FFmpegCfg) -> str | None:
+def version(cfg: FFmpegCfg, timeout: float = 15) -> str | None:
     try:
-        out = run_capture([cfg.binary, "-version"], timeout=15).decode("utf-8", "replace")
+        out = run_capture([cfg.binary, "-version"], timeout=timeout).decode("utf-8", "replace")
     except FFmpegError:
         return None
     return out.splitlines()[0] if out else None
+
+
+@functools.lru_cache(maxsize=8)
+def _card_works(binary: str, hevc: bool) -> bool:
+    how = ["hevc_nvenc", "-profile:v", "main10", "-pix_fmt", "p010le"] if hevc \
+        else ["h264_nvenc", "-pix_fmt", "yuv420p"]
+    try:
+        run_capture([binary, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                     "color=black:s=256x256:r=24", "-frames:v", "5", "-c:v", *how,
+                     "-f", "null", "-"], timeout=20)
+    except FFmpegError:
+        return False
+    return True
+
+
+@functools.lru_cache(maxsize=8)
+def _libavutil(binary: str) -> int:
+    said = run_capture([binary, "-version"], timeout=120).decode("utf-8", "replace")
+    found = re.search(r"^libavutil\s+(\d+)", said, re.MULTILINE)
+    return int(found[1]) if found else NEW_OPTIONS
+
+
+def graph_option(cfg: FFmpegCfg) -> str:
+    """The option that reads a filter graph from a file: FFmpeg 7 got a new one, FFmpeg 9 lost
+    the old one. Goes by libavutil's number, because builds from git don't say their own."""
+    try:
+        new = _libavutil(cfg.binary) >= NEW_OPTIONS
+    except FFmpegError:
+        new = True
+    return "-/filter_complex" if new else "-filter_complex_script"
+
+
+def forget() -> None:
+    """Another FFmpeg is there now: find out again what it can do."""
+    _card_works.cache_clear()
+    _libavutil.cache_clear()
+
+
+def card_works(cfg: FFmpegCfg, hevc: bool = False) -> bool:
+    """Whether NVENC makes a picture here. Most ffmpeg builds list it, with or without an
+    NVIDIA card, so this makes five frames and sees; asked once, it takes about a second."""
+    return _card_works(cfg.binary, hevc)
 
 
 def _fps(rate: str) -> float:
@@ -110,6 +162,16 @@ def probe(cfg: FFmpegCfg, path: str) -> dict[str, Any]:
     return info
 
 
+def comment_and_chapters(cfg: FFmpegCfg, path: str) -> tuple[str, list[float]]:
+    """A film's comment, and where each of its chapters ends."""
+    data = json.loads(run_capture(
+        [cfg.probe_binary, "-v", "error", "-print_format", "json", "-show_chapters",
+         "-show_entries", "format_tags", path], timeout=120) or b"{}")
+    tags = {k.lower(): v for k, v in ((data.get("format") or {}).get("tags") or {}).items()}
+    return str(tags.get("comment") or ""), [float(c["end_time"])
+                                            for c in data.get("chapters") or []]
+
+
 def _ratio(v: Any) -> float:
     try:
         return float(Fraction(str(v)))
@@ -143,6 +205,46 @@ def hdr10_params(cfg: FFmpegCfg, path: str) -> str:
     return ":".join(out)
 
 
+def signal_peak(cfg: FFmpegCfg, path: str, transfer: str) -> float:
+    """The brightest an HDR film gets, in hundreds of nits, the way ffmpeg's tonemap filter
+    reads it: from the first picture, or else what its kind of HDR can go up to."""
+    raw = run_capture([cfg.probe_binary, "-v", "error", "-select_streams", "v:0",
+                       "-read_intervals", "%+#1", "-show_frames", "-show_entries",
+                       "frame=side_data_list", "-of", "json", path], timeout=120)
+    side = [d for f in json.loads(raw or b"{}").get("frames", [])
+            for d in f.get("side_data_list") or []]
+    for key in ("max_content", "max_luminance"):
+        for d in side:
+            if peak := _ratio(d.get(key)):
+                return peak / 100
+    return 100.0 if transfer == "smpte2084" else 12.0
+
+
+TABLE = 65  # points a side: with 33, dark strong colours were up to 9 levels of 255 off
+
+
+def sdr_table(cfg: FFmpegCfg, path: str, transfer: str) -> str:
+    """What the HDR-to-SDR filters (effects.TONEMAP) make of every colour of this film, as a
+    .cube file. Looking a colour up is several times faster than working it out.
+
+    The film's peak is given to `tonemap`: in ffmpeg 8 `zscale` drops it from the pictures,
+    and `tonemap` then takes every film for one of 1000 nits."""
+    side = np.linspace(0, 1, TABLE, dtype="<f4")
+    b, g, r = np.meshgrid(side, side, side, indexing="ij")  # a .cube counts red up first
+    graph = (f"setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=gbr:range=pc,"
+             "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+             f"tonemap=hable:desat=0:peak={signal_peak(cfg, path, transfer):.4f},"
+             "zscale=t=bt709:r=pc,format=gbrpf32le")
+    raw = run_piped([cfg.binary, "-v", "error", "-f", "rawvideo", "-pix_fmt", "gbrpf32le",
+                     "-s", f"{TABLE * TABLE}x{TABLE}", "-i", "-", "-vf", graph,
+                     "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gbrpf32le", "-"],
+                    b"".join(x.tobytes() for x in (g, b, r)), timeout=120)
+    g, b, r = np.clip(np.frombuffer(raw, dtype="<f4"), 0, 1).reshape(3, -1)
+    return "\n".join([f"LUT_3D_SIZE {TABLE}",
+                      *(f"{x:.6f} {y:.6f} {z:.6f}" for x, y, z in zip(r, g, b, strict=True))]
+                     ) + "\n"
+
+
 class Prober:
     """probe() with results kept in SQLite, keyed by path and invalidated by mtime/size."""
 
@@ -168,7 +270,7 @@ class Prober:
         return out
 
     def __call__(self, path: str) -> dict[str, Any]:
-        st = os.stat(path)
+        st = onelook.stat(path)
         row = self.db.one("SELECT mtime, size, info FROM probe_cache WHERE path = ?", (path,))
         if row and row["mtime"] == st.st_mtime and row["size"] == st.st_size:
             cached: dict[str, Any] = json.loads(row["info"])
@@ -185,10 +287,14 @@ class Prober:
 def decode_audio(
     cfg: FFmpegCfg, path: str, start: float, duration: float, sample_rate: int
 ) -> np.ndarray:
-    """Mono float32 PCM of [start, start+duration) at `sample_rate`."""
+    """Mono float32 PCM of [start, start+duration) at `sample_rate`.
+
+    Holes in the sound are filled with silence, so a sample's place is its time in the file.
+    """
     raw = run_capture(
         [cfg.binary, "-v", "error", "-ss", f"{max(start, 0):.3f}", "-t", f"{duration:.3f}",
-         "-i", path, "-vn", "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
+         "-i", path, "-vn", "-af", "aresample=async=1",
+         "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
         timeout=300,
     )
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
@@ -200,10 +306,10 @@ def detect_crop(cfg: FFmpegCfg, path: str, start: float, duration: float) -> str
     The black limit is relative (24/255) so 10-bit HDR, whose black sits at
     64/1023, is judged like 8-bit video.
     """
-    proc = subprocess.run(
+    proc = procs.run(
         [cfg.binary, "-v", "info", "-ss", f"{max(start, 0):.3f}", "-t", f"{duration:.3f}",
          "-i", path, "-vf", "cropdetect=limit=0.094:round=16:reset=0", "-f", "null", "-"],
-        capture_output=True, text=True, errors="replace", timeout=300, check=False)
+        timeout=300, text=True, errors="replace")
     crop = None
     for m in re.finditer(r"crop=(\d+:\d+:\d+:\d+)", proc.stderr):
         crop = m.group(1)
@@ -231,34 +337,30 @@ def run_with_progress(
 ) -> None:
     """Run ffmpeg (cmd must already hold `-progress pipe:1`), reporting 0..1."""
     try:
-        proc = subprocess.Popen(
+        running = procs.start(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace"
         )
     except FileNotFoundError as exc:
         raise FFmpegError(f"{cmd[0]} not found") from exc
+    proc = running.proc
     assert proc.stdout is not None and proc.stderr is not None
     err_lines: list[str] = []
     drain = threading.Thread(target=lambda: err_lines.extend(proc.stderr or []), daemon=True)
     drain.start()
-    def stop() -> None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
 
-    try:
-        for line in proc.stdout:
-            if cancel is not None and cancel.is_set():
-                raise JobCancelled("render cancelled")
-            key, _, val = line.strip().partition("=")
-            numeric = val.lstrip("-").isdigit()
-            if key in ("out_time_us", "out_time_ms") and numeric and total_seconds:
-                on_progress(min(max(int(val) / 1_000_000 / total_seconds, 0.0), 1.0))
-    except BaseException:  # cancelled, or on_progress raised: never leave ffmpeg running
-        stop()
-        raise
-    proc.wait()
+    with running:
+        try:
+            for line in proc.stdout:
+                if cancel is not None and cancel.is_set():
+                    raise JobCancelled("render cancelled")
+                key, _, val = line.strip().partition("=")
+                numeric = val.lstrip("-").isdigit()
+                if key in ("out_time_us", "out_time_ms") and numeric and total_seconds:
+                    on_progress(min(max(int(val) / 1_000_000 / total_seconds, 0.0), 1.0))
+        except BaseException:  # cancelled, or on_progress raised: never leave ffmpeg running
+            running.stop()
+            raise
+        proc.wait()
     drain.join(timeout=2)
     if cancel is not None and cancel.is_set():
         raise JobCancelled("render cancelled")

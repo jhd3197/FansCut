@@ -15,6 +15,9 @@ Results are cached under <data_dir>/art:
   tiles must not start 100 Plex transcodes);
 - the folder is capped at art.cache_mb; the oldest files go first.
 
+Posters only FansCut can hand out (Plex's, files) are fetched ahead of time, one after
+another (`warm`), so a page has them at once instead of an empty tile for seconds.
+
 With art.cache_remote on, TMDB and TVDB images that Radarr/Sonarr point at are
 fetched and cached here too, so browsers never talk to those CDNs.
 """
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import logging
 import os
 import tempfile
@@ -32,13 +36,16 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 from marcarr.common.clients import read_capped
 from marcarr.common.errors import ClientError
+from PIL import Image
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from .library.service import Library
 
 log = logging.getLogger("fanscut.art")
@@ -51,6 +58,9 @@ STALE_RETRY = 3600  # a failed background refresh is tried again after this
 CACHE_VERSION = 3
 MAX_FETCHES = 4
 MAX_IMAGE = 20_000_000
+WARM_WIDTH = 500  # what most tiles need, on 4K screens too; smaller ones are made from it
+WARM_SHARE = 0.6  # of the cache, at most: more would push out what was just fetched
+GONE = 5  # posters that fail in a row before warming waits for the next round
 REMOTE_HOSTS = {"image.tmdb.org", "artworks.thetvdb.com"}
 TMDB_SIZES = {"poster": (185, 342, 500, 780), "backdrop": (300, 780, 1280)}
 
@@ -115,6 +125,26 @@ def art_ref(item: Any, kind: str = "poster") -> str:
     return f"{url}#k={quote(str(item.key), safe='')}"
 
 
+def key_of(ref: str) -> str:
+    """An item's key from its art_ref: that is the image's web address when there is one,
+    which only a browser can use."""
+    _, mark, key = ref.partition("#k=")
+    return unquote(key) if mark and ref.startswith("https://") else ref
+
+
+def shrink(data: bytes, width: int) -> bytes:
+    """A picture as a JPEG at most `width` wide. Raises OSError when it is not a picture."""
+    with Image.open(io.BytesIO(data)) as im:
+        im.draft("RGB", (width, width))
+        small = im.convert("RGB")
+    if small.width > width:
+        small = small.resize((width, max(1, round(small.height * width / small.width))),
+                             Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    small.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
 @dataclass
 class Art:
     data: bytes
@@ -159,7 +189,7 @@ class ArtStore:
     def lookup(self, key: str, kind: str = "poster", width: int = 500) -> Art | None:
         if kind not in KINDS:
             raise ValueError(f"unknown art kind {kind!r}")
-        width = _width(width)
+        key, width = key_of(key), _width(width)
         hit = self._path(key, kind, width)
         miss = hit.with_suffix(".none")
         art = self._cached(hit)
@@ -177,7 +207,7 @@ class ArtStore:
             if self._fresh_miss(miss):
                 return None
             try:
-                data = self._fetch_limited(key, kind, width)
+                data = self._make(key, kind, width)
             except ClientError as exc:  # transient: remember nothing, try again next time
                 self.counts["error"] += 1
                 log.debug("art for %s not fetched: %s", key, exc)
@@ -226,7 +256,7 @@ class ArtStore:
         try:
             with self._lock(hit.name):
                 try:
-                    data = self._fetch_limited(key, kind, width)
+                    data = self._make(key, kind, width)
                 except ClientError:
                     # keep the old image; try again in an hour, not on every view
                     retry = time.time() - HIT_TTL + STALE_RETRY
@@ -243,6 +273,44 @@ class ArtStore:
         finally:
             with self._locks_guard:
                 self._refreshing.discard(hit.name)
+
+    def _make(self, key: str, kind: str, width: int) -> bytes | None:
+        """The image at this width: from the bigger one kept here, else from its source."""
+        if kind == "poster" and width < WARM_WIDTH:
+            big = self._path(key, kind, WARM_WIDTH)
+            with contextlib.suppress(OSError):
+                if time.time() - big.stat().st_mtime < HIT_TTL:
+                    return shrink(big.read_bytes(), width)
+        return self._fetch_limited(key, kind, width)
+
+    def warm(self, refs: Iterable[str], stop: threading.Event) -> int:
+        """Fetch the posters that are not here yet, one at a time: pages are served in
+        between. Images a browser gets from the web itself are left alone."""
+        room = self.max_bytes * WARM_SHARE - sum(st.st_size for _, st in self._files())
+        got = failed = 0
+        for key in dict.fromkeys(r for r in refs if not r.startswith("https://")):
+            if stop.is_set() or failed == GONE or room <= 0:
+                break
+            path = self._path(key, "poster", WARM_WIDTH)
+            if path.is_file() or self._fresh_miss(path.with_suffix(".none")):
+                continue
+            art = self.lookup(key, "poster", WARM_WIDTH)
+            if art:
+                got, failed, room = got + 1, 0, room - len(art.data)
+            elif not self._fresh_miss(path.with_suffix(".none")):
+                failed += 1
+        return got
+
+    def small(self, picture: Path, width: int) -> Path:
+        """A smaller JPEG of a picture file, made once; the file itself when that fails."""
+        width = _width(width)
+        try:
+            out = self._path(f"file:{picture}:{picture.stat().st_mtime_ns}", "poster", width)
+            if not out.is_file():
+                self._store(out, shrink(picture.read_bytes(), width))
+        except OSError:
+            return picture
+        return out
 
     def _fetch_limited(self, key: str, kind: str, width: int) -> bytes | None:
         with self._fetching:

@@ -364,9 +364,9 @@ jsonschema-specifications==2025.9.1 \
     --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe \
     --hash=sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d
     # via jsonschema
-marcarr==0.3.6 \
-    --hash=sha256:09c575f89373ab164c56454690a9c2a723d7ca81d140cc206eeec3a27a30795c \
-    --hash=sha256:5f5f3eb84aaf88c07708d0b7b3005e34d5fcb7091310efdc55af10d9d329a96a
+marcarr==0.3.9 \
+    --hash=sha256:1044a6648266f055124a63402ac5c25457ffded72769038ff36c482ed6d3dfdd \
+    --hash=sha256:69edf9502c516d752775a36571539f7a0da2fcfa70a331c6fb0b49d3282d4e2a
     # via -r requirements.txt
 numpy==2.4.6 ; python_full_version < '3.12' \
     --hash=sha256:001fbb8e08d942dd57599e781f2472269ee7f2755fae407b4f67b2f0b17da3f1 \
@@ -601,9 +601,9 @@ pillow==13.0.0 \
     # via
     #   -r requirements.txt
     #   prompture
-prompture==1.19.2 \
-    --hash=sha256:3637a66f79f15427827fed0d9610f4d57d3b14913bd49cea2a941bcff063576d \
-    --hash=sha256:52f3613f3a43288d22bd26f713bc501410590927464c9df3cb651e84a0d1b5bc
+prompture==1.19.4 \
+    --hash=sha256:39501e1aec3804d310cefac7732449b3eec9cd31c3229c4398ade8e2be4adf9d \
+    --hash=sha256:7ababbc7c51ed6993804ea1f2d12a430b77b9aefdc391a3adb8103aa7fd1955b
     # via -r requirements.txt
 pydantic==2.14.4 \
     --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc \

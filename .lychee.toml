@@ -11,6 +11,8 @@ exclude = [
   '^https?://([a-z0-9-]+\.)*example\.(com|org|net)',
   '^https?://([a-z0-9-]+\.)*fanscut\.lan',
   '^https://ntfy\.sh/my-fanscut',
+  # Reddit returns 403 to GitHub Actions for this public community page.
+  '^https://www\.reddit\.com/r/FansCut/$',
   # Edit links on the built site; not in the sources, listed for local runs.
   '^https://github\.com/jhd3197/FansCut/edit/',
 ]

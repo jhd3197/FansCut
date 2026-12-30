@@ -86,12 +86,12 @@ def test_snow_and_rain_are_weather_cues_of_themselves() -> None:
 
 
 def test_installed_marcarr_catalog_matches_docs() -> None:
-    """The installed Marcarr (0.3.6+, with #77) ships the same content-tag cues."""
+    """The installed Marcarr (0.3.7+) ships the same content-tag cues."""
     import marcarr
     from marcarr import api
 
     ver = tuple(int(x) for x in marcarr.__version__.split(".")[:3])
-    assert ver >= (0, 3, 6)
+    assert ver >= (0, 3, 7)
     shipped = api.vocab.public()
     got = {t["id"]: t for t in shipped["tags"]}
     assert set(got) == set(BY_ID)

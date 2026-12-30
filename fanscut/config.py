@@ -36,6 +36,8 @@ ENV_FIELDS = {
     "FANSCUT_RADARR_API_KEY": "library.radarr.api_key",
     "FANSCUT_PLEX_URL": "library.plex.url",
     "FANSCUT_PLEX_TOKEN": "library.plex.token",
+    "FANSCUT_JELLYFIN_URL": "library.jellyfin.url",
+    "FANSCUT_JELLYFIN_API_KEY": "library.jellyfin.api_key",
     "FANSCUT_AI_API_KEY": "ai.api_key",
     "FANSCUT_GITHUB_TOKEN": "community.github_token",
     "FANSCUT_TMDB_API_KEY": "catalogues.tmdb_api_key",
@@ -49,6 +51,7 @@ ENV_FIELDS = {
 # Fields the settings API will not change: they name programs FansCut runs, or
 # hold the keys that guard the API. Set them in config.yaml or the environment.
 READ_ONLY_HTTP = ("ffmpeg.binary", "ffmpeg.probe_binary", "render.effectcraft_cli",
+                  "sharpen.binary",
                   "server.api_key", "server.viewer_key", "server.auth",
                   "server.allowed_hosts", "server.trusted_proxies")
 
@@ -69,6 +72,7 @@ class NetworkCfg(BaseModel):
     timeout: float = 10.0  # seconds for Sonarr/Radarr/Plex calls (tests use 8)
     proxy: str = ""  # outbound HTTP(S) proxy for internet calls, e.g. http://proxy:3128
     proxy_bypass_local: bool = True  # LAN/loopback servers (Plex, *arr) skip the proxy
+    check_updates: bool = True  # ask GitHub once a day if there is a newer FansCut
 
 
 class PathsCfg(BaseModel):
@@ -93,6 +97,13 @@ class PlexCfg(BaseModel):
     movie_sections: list[str] = Field(default_factory=list)  # empty = every movie section
 
 
+class JellyfinCfg(BaseModel):
+    """Only for keeping categories there: FansCut doesn't read its films from Jellyfin."""
+
+    url: str = ""
+    api_key: str = Secret()
+
+
 class FolderCfg(BaseModel):
     path: str = ""
 
@@ -110,6 +121,7 @@ class LibraryCfg(BaseModel):
     sonarr: SonarrCfg = Field(default_factory=SonarrCfg)
     radarr: RadarrCfg = Field(default_factory=RadarrCfg)
     plex: PlexCfg = Field(default_factory=PlexCfg)
+    jellyfin: JellyfinCfg = Field(default_factory=JellyfinCfg)
     folder: FolderCfg = Field(default_factory=FolderCfg)
     movies: MoviesFolderCfg = Field(default_factory=MoviesFolderCfg)
     path_mappings: list[PathMapping] = Field(default_factory=list)
@@ -153,6 +165,13 @@ class FFmpegCfg(BaseModel):
     video_codec: Literal["auto", "h264", "hevc"] = "auto"
 
 
+class SharpenCfg(BaseModel):
+    """Better copies for virtual movies."""
+
+    binary: str = ""  # realesrgan-ncnn-vulkan; "" = looked for in <data>/sharpen and on PATH
+    folder: str = ""  # keeps the copies in <folder>/fanscut-sharper; "" = in the data folder
+
+
 class CutCfg(BaseModel):
     preset: Literal["canon_only", "canon_mixed", "everything", "custom"] = "canon_only"
     unknown_policy: Literal["keep", "skip"] = "keep"
@@ -192,6 +211,7 @@ class ScheduleCfg(BaseModel):
     library_refresh: str = "*/10 * * * *"  # re-list sources in the background
     fillers_refresh: str = "0 6 * * 1"  # AniFiller snapshot, weekly (skipped when offline)
     cut_updates: str = "0 7 * * *"  # look for new commits of installed community cuts
+    categories: str = "30 5 * * *"  # new films into the categories kept in Plex and Jellyfin
     library_check: str = "0 3 * * 0"  # the Health page's whole-library check, weekly
 
     @field_validator("*")
@@ -224,7 +244,10 @@ class CommunityCfg(BaseModel):
     # file:// URL works too, to try entries before they're published
     index_url: str = "https://raw.githubusercontent.com/jhd3197/fanscut-community/main/index.json"
     github_token: str = Secret()  # secret, for private cut repos; prefer FANSCUT_GITHUB_TOKEN
-    offline: bool = False
+    # where cuts are shared (community/ in this repo is that service); empty = nowhere
+    share_url: str = "https://community.fanscut.com"
+    ask: bool = True  # "Want to share it?" once a cut plays in Plex or is built
+    offline: bool = False  # neither the list nor sharing
 
 
 class AICfg(BaseModel):
@@ -234,7 +257,12 @@ class AICfg(BaseModel):
     model: str = ""
     vision_model: str = ""  # model that looks at frames when tagging; empty = model
     base_url: str = ""
-    api_key: str = Secret()  # secret; prefer FANSCUT_AI_API_KEY over the config file
+    # The key for base_url, and for a provider that has none in `keys`; secret, prefer
+    # FANSCUT_AI_API_KEY over the config file.
+    api_key: str = Secret()
+    # One key per Prompture provider ("openai", "claude", "google"), so the two models may
+    # come from different ones. Masked like any secret (SECRET_MAPS).
+    keys: dict[str, str] = Field(default_factory=dict)
     timeout: int = 120
 
 
@@ -338,6 +366,7 @@ def _m1(raw: dict[str, Any]) -> dict[str, Any]:
 class Config(ConfigBase):
     ENV_FIELDS: ClassVar[dict[str, str]] = ENV_FIELDS
     READ_ONLY: ClassVar[tuple[str, ...]] = READ_ONLY_HTTP
+    SECRET_MAPS: ClassVar[tuple[str, ...]] = ("ai.keys",)
     # Keys GET/PUT /api/settings add to the config; a PUT that sends them back is fine.
     ECHOED: ClassVar[tuple[str, ...]] = ("env_locked", "restart_required", "restart_fields")
     CONFIG_MIGRATIONS: ClassVar[Sequence[FileMigration]] = (_m1,)
@@ -352,6 +381,7 @@ class Config(ConfigBase):
     fillers: FillersCfg = Field(default_factory=FillersCfg)
     fingerprint: FingerprintCfg = Field(default_factory=FingerprintCfg)
     ffmpeg: FFmpegCfg = Field(default_factory=FFmpegCfg)
+    sharpen: SharpenCfg = Field(default_factory=SharpenCfg)
     cut: CutCfg = Field(default_factory=CutCfg)
     render: RenderCfg = Field(default_factory=RenderCfg)
     automation: AutomationCfg = Field(default_factory=AutomationCfg)

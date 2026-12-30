@@ -24,7 +24,7 @@ pressing. `automation.keep` sets the keep flag for those renders.
 It never re-renders the same cut twice: outputs are named after a hash of
 everything that shapes them, and an unchanged cut is served from the cache.
 Renders you don't mark "keep" are deleted after `render.ephemeral_days`, which
-suits a watch-and-clean-up flow. Manage the files on the Jobs page or via
+suits a watch-and-clean-up flow. Manage the files on the Activity page or via
 `/api/renders`.
 
 ## Scheduled tasks
@@ -39,10 +39,11 @@ tasks"; each can be run now, stopped or given a new cron there, or through
 | --- | --- | --- |
 | `prune` | `0 5 * * *` | trims the art cache, finished jobs older than 30 days and old catalogue replies |
 | `sweep_renders` | `30 4 * * *` | deletes renders not marked keep, past `render.ephemeral_days` |
-| `library_refresh` | `*/10 * * * *` | re-lists Sonarr, Radarr, Plex and folders in the background |
+| `library_refresh` | `*/10 * * * *` | re-lists Sonarr, Radarr, Plex and folders in the background, and gets new posters ahead of time; it also runs when FansCut starts |
 | `fillers_refresh` | `0 6 * * 1` | downloads the latest AniFiller data |
 | `cut_updates` | `0 7 * * *` | looks for updates to installed community cuts |
 | `library_check` | `0 3 * * 0` | checks the whole library for problems (the Health page) |
+| `categories` | `30 5 * * *` | updates the [categories](categories.md) you keep in Plex and Jellyfin |
 
 ## Notifications
 

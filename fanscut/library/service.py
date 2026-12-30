@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable
-from functools import partial
+import threading
+from collections.abc import Callable, Collection
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +21,10 @@ from marcarr.common.errors import ClientError, NotFoundError
 
 from ..cache import SourceCache
 from ..config import Config
+from ..jellyfin import JellyfinClient
 from ..models import Episode, Movie, Series
 from . import scan
-from .paths import map_path
+from .paths import map_path, tail
 
 # Seconds a listing is fresh. Older ones are still served while a background
 # refresh runs (see cache.SourceCache), so these only bound how stale a page can be.
@@ -37,12 +41,31 @@ def _hms(text: str | None) -> float | None:
     return h * 3600 + m * 60 + s
 
 
+@lru_cache(maxsize=16384)
+def _tmdb_by_title(title: str, year: int | None) -> int | None:
+    from ..virtual.finder import tmdb_of as looked_up
+
+    return looked_up(Movie(key="", source="", title=title, year=year))
+
+
+def tmdb_of(m: Movie) -> int | None:
+    """A film's TMDB id. A plain folder of films has none: then its title and year tell."""
+    return m.tmdb_id or _tmdb_by_title(m.title, m.year)
+
+
 class Library:
     def __init__(self, cfg: Config, prober: Callable[[str], dict[str, Any]] | None = None):
         self.cfg = cfg
         self.prober = prober
         self.cache = SourceCache(TTLS, max_entries=400)
         self._clients: dict[tuple[str, str, str, float], Any] = {}
+        # the films, each once, and the lists they were made of: see _once
+        self._films: tuple[list[list[Movie]], set[str], set[str], list[Movie]] | None = None
+        self._films_lock = threading.Lock()
+        # Plex collections that are not film series: FansCut's own categories
+        self.not_series: Callable[[], set[str]] = set
+        # tail() of the virtual movies' files: Plex lists them, but they are not films
+        self.own_files: Callable[[], set[str]] = set
 
     # -- plumbing -----------------------------------------------------------
     def _cached(self, key: str, fn: Callable[[], Any]) -> Any:
@@ -99,6 +122,10 @@ class Library:
     def plex(self) -> PlexClient | None:
         c = self.cfg.library.plex
         return self._client(PlexClient, c.url, c.token) if c.url else None
+
+    def jellyfin(self) -> JellyfinClient | None:
+        c = self.cfg.library.jellyfin
+        return self._client(JellyfinClient, c.url, c.api_key) if c.url else None
 
     def sources(self) -> list[str]:
         lib = self.cfg.library
@@ -195,17 +222,28 @@ class Library:
         with Plex's collections added); a second edition is a second file and
         stays. merged=False keeps every copy, for lookups by any key.
         """
-        out: list[Movie] = []
+        lists: list[list[Movie]] = []
         errors: dict[str, str] = {}
         for src in self._movie_sources():
             try:
-                out.extend(copy.copy(x) for x in
-                           self._cached(f"movies:{src}", partial(self._movies_of, src)))
+                lists.append(self._cached(f"movies:{src}", partial(self._movies_of, src)))
             except ClientError as exc:
                 errors[src] = str(exc)
-        if merged:
-            out = _merge_movies(out)
-        return sorted(out, key=lambda m: m.title.lower()), errors
+        own, hidden = self.own_files(), self.not_series()
+        return (self._once(lists, own, hidden) if merged else
+                sorted(_shown(lists, own, hidden), key=_by_title)), errors
+
+    def _once(self, lists: list[list[Movie]], own: set[str], hidden: set[str]) -> list[Movie]:
+        """The films of all sources, each once. Kept until a source is read again: merging looks
+        on the disk for films that are there twice, and a page asks for the films many times. On
+        a network drive that a build reads from, that adds up to half a minute."""
+        with self._films_lock:  # the others wait for the one that looks
+            had = self._films
+            if not (had and had[1:3] == (own, hidden) and len(had[0]) == len(lists)
+                    and all(a is b for a, b in zip(had[0], lists, strict=True))):
+                had = self._films = (lists, own, hidden, sorted(
+                    _merge_movies(_shown(lists, own, hidden)), key=_by_title))
+        return [copy.copy(m) for m in had[3]]
 
     def get_movie(self, key: str) -> Movie:
         movies, _ = self.list_movies(merged=False)
@@ -267,26 +305,40 @@ class Library:
     def find_movie(self, tmdb_id: int | None, title: str = "", edition: str = "") -> Movie | None:
         """Resolve a movie source: by TMDB id, then title; edition prefers a matching name."""
         movies, _ = self.list_movies()
-        cands = [m for m in movies if tmdb_id and m.tmdb_id == tmdb_id]
+        cands = [m for m in movies if tmdb_id and m.tmdb_id == tmdb_id] or [
+            m for m in movies if tmdb_id and not m.tmdb_id and tmdb_of(m) == tmdb_id]
         if not cands and title:
             cands = [m for m in movies if m.title.lower() == title.lower()]
         if edition and len(cands) > 1:
             pref = [m for m in cands
-                    if edition.lower() in m.title.lower()
+                    if edition.lower() in f"{m.title} {m.key}".lower()  # a folder is in its key
                     or (m.file and edition.lower() in Path(m.file).stem.lower())]
             if pref:
                 cands = pref
         return cands[0] if cands else None
 
     # -- episodes -------------------------------------------------------------
-    def episodes(self, key: str) -> list[Episode]:
+    def episodes(self, key: str, only: Collection[str] | None = None) -> list[Episode]:
+        """The episodes of a show. `only`: the ids of those a cut takes, when the length of no
+        other is needed: measuring a file can take a second or more. An episode it calls by
+        another number is there a second time, under that one."""
         src, _, ident = key.partition(":")
         if src not in ("sonarr", "plex", "folder") or not ident:
             raise NotFoundError(f"bad series key {key}")
-        eps: list[Episode] = self._cached(f"eps:{key}", partial(self._episodes_of, src, ident))
-        return eps
+        name, some = f"eps:{key}", None
+        if only is not None and not self.cache.peek(name):
+            some = frozenset(only)
+            name = f"{name} {' '.join(sorted(some))}"
+        eps: list[Episode] = self._cached(name, partial(self._episodes_of, src, ident, some))
+        if only is None:
+            return eps
+        have = {e.id for e in eps}
+        by = {i: e for e in eps for i in e.other_ids if i in only and i not in have}
+        return [*eps, *(replace(e, season=int(i[1:3]), number=int(i[4:]))
+                        for i, e in sorted(by.items()))]
 
-    def _episodes_of(self, src: str, ident: str) -> list[Episode]:
+    def _episodes_of(self, src: str, ident: str,
+                     only: frozenset[str] | None = None) -> list[Episode]:
         if src == "folder":
             root = Path(self.cfg.library.folder.path) / ident
             base = Path(self.cfg.library.folder.path).resolve()
@@ -297,13 +349,19 @@ class Library:
             eps = self._sonarr_episodes(ident)
         else:
             eps = self._plex_episodes(ident)
-        for e in eps:
-            if e.file and e.duration is None and self.prober and Path(e.file).is_file():
-                try:
-                    e.duration = self.prober(e.file).get("duration") or None
-                except Exception:  # noqa: BLE001 - one unreadable file must not hide the series
-                    e.duration = None
+        if todo := [e for e in eps if e.file and e.duration is None and self.prober
+                    and (only is None or e.id in only or e.other_ids & only)]:
+            with ThreadPoolExecutor(scan.READERS) as pool:  # a second or more for each file
+                list(pool.map(self._measure, todo))
         return sorted(eps, key=lambda e: (e.season, e.number))
+
+    def _measure(self, e: Episode) -> None:
+        """Fills in how long an episode is. One that can't be read must not hide the series."""
+        try:
+            if e.file and self.prober and Path(e.file).is_file():
+                e.duration = self.prober(e.file).get("duration") or None
+        except Exception:  # noqa: BLE001 - see above
+            e.duration = None
 
     def _sonarr_episodes(self, ident: str) -> list[Episode]:
         client = self.sonarr()
@@ -343,6 +401,21 @@ class Library:
 # -- one entry per show / file across sources -------------------------------------
 def _title_key(title: str, year: int | None) -> tuple[str, int | None]:
     return ("".join(ch for ch in title.lower() if ch.isalnum()), year)
+
+
+def same_show(shows: list[Series], about: dict[str, Any]) -> Series | None:
+    """The show a cut file is about ({title, year?, tvdb_id?}), or None. Sources write one
+    title in many ways ("Harbor: Lights", "Harbor - Lights"), and two shows can share it."""
+    tvdb, year = about.get("tvdb_id"), about.get("year")
+    if tvdb and (known := next((s for s in shows if s.tvdb_id == tvdb), None)):
+        return known
+    name = _title_key(about.get("title") or "", None)
+    found = [s for s in shows if not (tvdb and s.tvdb_id) and any(
+        _title_key(t, None) == name for t in (s.title, *s.alt_titles))]
+    if year:  # sources can be a year apart about the same show
+        found = [s for s in found if not s.year or abs(s.year - year) <= 1]
+        found.sort(key=lambda s: abs(s.year - year) if s.year else 2)
+    return found[0] if found and name[0] else None
 
 
 def _has_specials(s: dict[str, Any]) -> int:
@@ -388,6 +461,21 @@ def _remote_image(images: list[dict[str, Any]] | None, cover: str) -> str | None
         if img.get("coverType") == cover and str(img.get("remoteUrl", "")).startswith("https://"):
             return str(img["remoteUrl"])
     return None
+
+
+def _by_title(m: Movie) -> str:
+    return m.title.lower()
+
+
+def _shown(lists: list[list[Movie]], own: set[str], hidden: set[str]) -> list[Movie]:
+    """Copies of every source's films, without the virtual movies' files (`own`) and without
+    the collections that are categories (`hidden`)."""
+    out = [copy.copy(m) for films in lists for m in films
+           if not (own and m.source == "plex" and m.file and tail(m.file) in own)]
+    if hidden:
+        for m in out:
+            m.collections = [c for c in m.collections if c not in hidden]
+    return out
 
 
 def _file_key(path: str) -> str:

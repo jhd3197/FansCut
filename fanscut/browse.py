@@ -17,6 +17,8 @@ from marcarr.common.errors import NotFoundError
 
 from .art import art_ref
 from .library import check, known
+from .posters import FilmPosters
+from .timeline.recipe import cut_type
 
 if TYPE_CHECKING:
     from .core import Core
@@ -28,7 +30,7 @@ def _edition(m: Movie) -> str | None:
 
 
 def _collections_of(m: Movie) -> list[str]:
-    """Plex collection tags plus the known set (The Hobbit, The Lord of the Rings…)."""
+    """Plex collection tags plus the known set."""
     out = list(m.collections)
     k = known.movie(m.tmdb_id, m.title, m.year)
     if k and k["set"] not in out:
@@ -142,14 +144,14 @@ def find_group(movies: list[Movie], ref: str) -> dict[str, Any] | None:
 
 
 def _franchise(name: str) -> str:
-    """"The Hobbit Collection" -> "the hobbit": what a show's title must equal to join."""
+    """"Tide Pool Collection" -> "tide pool": what a show's title must equal to join."""
     n = known.norm(name)
     return n[:-len(" collection")] if n.endswith(" collection") else n
 
 
 def _show_members(core: Core, names: list[str]) -> dict[str, list[Series]]:
     """Shows in each collection: Plex's own show collections, or a show whose title is
-    the collection's franchise ("Attack on Titan" joins "Attack on Titan Collection")."""
+    the collection's franchise ("Harbor Lights" joins "Harbor Lights Collection")."""
     try:
         series, _ = core.library.list_series()
     except Exception:  # noqa: BLE001 - collections still list their films
@@ -295,9 +297,10 @@ def collection(core: Core, ref: str) -> dict[str, Any]:
     sugg = [s for s in core.suggestions()["suggestions"]
             if s["kind"] in ("collection_merge", "watch_order") and set(s.get("keys", [])) & keys]
     shows = _show_members(core, [name]).get(name, [])
-    keys = {s.key for s in shows}
+    film_keys, keys = keys, {s.key for s in shows}
     cuts = [c for c in all_cuts(core)["cuts"]
-            if tmdbs & set(c.get("tmdb_ids", [])) or c["series_key"] in keys]
+            if tmdbs & set(c.get("tmdb_ids", [])) or c["series_key"] in keys
+            or film_keys & set(c.get("keys", []))]
     probes = _probes(core, members)
     return {"id": collection_ids(ms)[name], "name": name,
             "films": [movie_row(m, health, probes) for m in members],
@@ -326,7 +329,8 @@ def movie(core: Core, key: str) -> dict[str, Any]:
                          "shows": [show_row(s) for s in show_sets.get(c, [])],
                          "films": [movie_row(x, health, probes) for x in sorted(
             (x for x in ms if c in _collections_of(x)), key=lambda x: (x.year or 0, x.title))]})
-    cuts = [c for c in all_cuts(core)["cuts"] if m.tmdb_id and m.tmdb_id in c["tmdb_ids"]]
+    cuts = [c for c in all_cuts(core)["cuts"]
+            if (m.tmdb_id and m.tmdb_id in c["tmdb_ids"]) or m.key in c.get("keys", [])]
     if info is not None:
         row["video"] = video_facts(info)
     versions = [{"key": x.key, "edition": _edition(x), "on_disk": bool(x.file)}
@@ -358,15 +362,23 @@ def episode(core: Core, key: str, episode_id: str) -> dict[str, Any]:
             "next": ids[i + 1] if i + 1 < len(ids) else None, "cuts": cuts}
 
 
+def made(core: Core) -> list[str]:
+    """The ids of the cuts in My cuts that have a finished film."""
+    return core.made.which((r["id"], json.loads(r["doc"]), r["series_key"]) for r in
+                           core.db.query("SELECT id, doc, series_key FROM timelines"))
+
+
 def all_cuts(core: Core) -> dict[str, Any]:
     """Every timeline plus every render: the "My cuts" list."""
     cuts = []
+    posters = FilmPosters(core.library)
     installs = {i["timeline_id"]: f"https://github.com/{i['repo']}"
                 for i in core.db.query("SELECT timeline_id, repo FROM installs")}
     for r in core.db.query("SELECT * FROM timelines ORDER BY updated_at DESC"):
         doc = json.loads(r["doc"])
         srcs = doc.get("sources", {})
         seconds = sum(s["end"] - s["start"] for p in doc["parts"] for s in p["segments"])
+        own = core.posters.current(r["id"])
         cuts.append({
             "kind": "timeline", "id": r["id"], "series_key": r["series_key"],
             "title": r["title"], "parts": len(doc["parts"]),
@@ -376,8 +388,13 @@ def all_cuts(core: Core) -> dict[str, Any]:
             "episode_ids": [k for k, s in srcs.items() if s.get("kind", "episode") == "episode"],
             "credits": doc.get("credits", {}), "updated_at": r["updated_at"],
             "version": doc.get("version") or doc.get("credits", {}).get("version", ""),
+            "type": cut_type(doc),
             "category": doc.get("category", ""), "tagline": doc.get("tagline", ""),
             "repo": installs.get(r["id"], ""),
+            # "scene": made from one when it is asked for, with its films' posters until then
+            "poster": str(own.stat().st_mtime_ns) if own
+            else "scene" if core.posters.scenes.wanted(doc) else "",
+            "art": [] if own else posters.of_cut(doc, r["series_key"]),
             "synced": core.db.one("SELECT 1 FROM timeline_syncs WHERE timeline_id = ?",
                                   (r["id"],)) is not None})
     # watch-order playlists FansCut made in Plex (nothing rendered)
@@ -386,7 +403,19 @@ def all_cuts(core: Core) -> dict[str, Any]:
         cuts.append({"kind": "playlist", "id": f"playlist:{p['rating_key']}",
                      "playlist_id": p["rating_key"], "suggestion": p["ref"],
                      "title": p["title"], "films": films, "parts": 1, "segments": len(films),
+                     "art": posters.of_playlist(p["detail"]),
                      "minutes": None, "tmdb_ids": [], "episode_ids": [], "series_key": "",
                      "updated_at": p["created_at"], "synced": True})
+    # films joined on the fly (fanscut/virtual): nothing rendered either
+    for v in core.virtual.rows():
+        cuts.append({"kind": "virtual", "id": v["id"], "title": v["title"], "films": v["films"],
+                     "keys": v["keys"], "parts": 1, "segments": len(v["films"]),
+                     "minutes": round(v["duration"] / 60) if v["duration"] else None,
+                     "tmdb_ids": v["tmdb_ids"], "episode_ids": [], "series_key": v["series"],
+                     "served": v["served"], "going": v["going"], "problems": v["problems"],
+                     "cover_v": v["cover_v"], "updated_at": v["updated_at"], "synced": True})
+    shared = core.shares.refs()  # {"virtual:<id>": its id in the community}
+    for c in cuts:
+        c["shared"] = shared.get(f"{c['kind']}:{c['id']}", "")
     renders = core.list_renders()
     return {"cuts": cuts, "renders": renders}

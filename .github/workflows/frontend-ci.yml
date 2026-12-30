@@ -1,12 +1,15 @@
 name: Frontend CI
 
-# ESLint, the Vitest suite and the UI build. Like backend-ci.yml, release.yml
+# ESLint, the Vitest suite and the UI build, and the tests of the community
+# service (community/), which needs nothing but Node. Like backend-ci.yml, release.yml
 # gates on it, and a dev -> main pull request skips it because the push
 # already tested that commit.
 on:
   pull_request:
     paths:
       - 'ui/**'
+      - 'community/**'
+      - 'tests/fixtures/shared-cut.json'
       - '.github/workflows/frontend-ci.yml'
   workflow_call:
 
@@ -37,3 +40,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: node --test community/worker.test.mjs
+        working-directory: .

@@ -1,5 +1,6 @@
 // @ts-check
 // Timeline math, kept free of React so it can be tested.
+import { segLength } from './sound.js';
 
 export const TRIM_KINDS = ['recap', 'intro', 'outro', 'preview'];
 export const TRIM_NAMES = { recap: 'Recap', intro: 'OP', outro: 'ED', preview: 'Preview' };
@@ -65,7 +66,7 @@ export function flatSegments(doc) {
   let at = 0;
   (doc?.parts || []).forEach((part, pi) => {
     (part.segments || []).forEach((seg, si) => {
-      const dur = Math.max(0, (seg.end ?? 0) - (seg.start ?? 0));
+      const dur = segLength(seg);
       out.push({ pi, si, seg, at, dur, n: out.length + 1 });
       at += dur;
     });
@@ -159,6 +160,7 @@ export function setFx(seg, path, value) {
   const neutral = value == null || value === '' || Number.isNaN(value) || NEUTRAL[path] === value
     || (path === 'transition.type' && value === 'cut');
   if (path === 'transition.type' && neutral) { delete seg.transition; return seg; }
+  if (path === 'title.text' && neutral) { delete seg.title; return seg; } // no title without words
   if (path === 'j_cut' && !neutral) delete seg.l_cut;
   if (path === 'l_cut' && !neutral) delete seg.j_cut;
   const chain = [seg];
@@ -179,19 +181,27 @@ export function setFx(seg, path, value) {
   return seg;
 }
 
+// When a segment's title shows, in seconds after the segment starts: an end title takes its
+// last seconds, after the picture faded (fanscut/render/effects.py).
+export function titleAt(seg, length) {
+  if (seg.title.place !== 'end') return { at: 0, seconds: Math.min(seg.title.duration, length) };
+  const seconds = Math.min(seg.title.duration, length - Math.min(seg.video?.fade_out || 1, length / 2));
+  return { at: length - seconds, seconds };
+}
+
 // The effect names on a segment, for the fx column and clip badges.
 export function fxList(seg) {
   const out = [];
   if (seg.speed) out.push(`${seg.speed}×`);
   if (seg.hold) out.push('hold');
-  if (seg.transition) out.push(seg.transition.type);
+  if (seg.transition && seg.transition.type !== 'join') out.push(seg.transition.type); // a build plays that as a cut
   if (seg.j_cut) out.push('J-cut');
   if (seg.l_cut) out.push('L-cut');
   if (seg.video?.grade) out.push('grade');
   if (seg.video?.crop) out.push('crop');
   if (seg.video?.fade_in || seg.video?.fade_out) out.push('fade');
   if (seg.video?.mirror) out.push('mirror');
-  if (seg.title) out.push('title');
+  if (seg.title) out.push(seg.title.place === 'end' ? 'end title' : 'title');
   if (seg.audio?.src) out.push('music');
   else if (seg.audio) out.push('audio');
   return out;
@@ -205,3 +215,13 @@ export function gradeFilter(g = {}) {
   return [`brightness(${(2 ** ex).toFixed(3)})`, `saturate(${g.saturation ?? 1})`, `contrast(${g.contrast ?? 1})`,
     t ? `sepia(${Math.min(Math.abs(t) / 100, 0.5).toFixed(2)}) hue-rotate(${t > 0 ? -10 : 170}deg)` : ''].filter(Boolean).join(' ');
 }
+
+// The notes on a cut as typed, one on each line. Empty lines stay while somebody types.
+export const toNotes = (text) => (text ? text.split('\n') : undefined);
+
+// A cut as it is saved: without empty parts and empty notes.
+export const toSave = (doc) => ({
+  ...doc,
+  parts: doc.parts.filter((p) => p.segments.length),
+  notes: doc.notes?.filter((n) => n.trim()),
+});

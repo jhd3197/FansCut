@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from fanscut.library.service import _merge_movies, _merge_series
+import os
+
+from fanscut.config import Config
+from fanscut.library.service import Library, _merge_movies, _merge_series, same_show
 from fanscut.models import Movie, Series
 
 
@@ -68,3 +71,50 @@ def test_radarr_entry_without_a_file_gives_way_to_plexs_copy():
         Movie("radarr:5", "radarr", "Dune Part Three", 2026, 9),
     ])
     assert [m.key for m in out] == ["plexmovie:4", "radarr:5"]
+
+
+def test_the_show_of_a_cut_file_is_found_however_it_is_written():
+    old = Series("plex:1", "plex", "Harbor: Lights", 2005, tvdb_id=7)
+    new = Series("plex:2", "plex", "Harbor: Lights", 2024, tvdb_id=8)
+    named = Series("folder:Kaito", "folder", "Kaito", alt_titles=["The Night Boat"])
+    for shows in ([old, new, named], [named, new, old]):  # not by which comes first
+        assert same_show(shows, {"title": "Harbor - Lights", "year": 2005}) is old
+        assert same_show(shows, {"title": "harbor lights", "year": 2023}) is new
+        assert same_show(shows, {"title": "Something else", "tvdb_id": 8}) is new
+        assert same_show(shows, {"title": "Harbor: Lights", "tvdb_id": 9}) is None
+        assert same_show(shows, {"title": "Harbor: Lights", "year": 2015}) is None
+        assert same_show(shows, {"title": "The night boat", "year": 1999}) is named
+        assert same_show(shows, {"title": "..."}) is None
+    assert same_show([old], {"title": "Harbor Lights"}) is old
+
+
+def test_the_disk_is_asked_once_until_a_source_is_read_again(tmp_path, monkeypatch):
+    """A film in two versions makes the list look on the disk, and a page asks for the list many
+    times: on a network drive that a build reads from, each look takes a moment."""
+    lib = Library(Config())
+    lib.cfg.library.movies.path = str(tmp_path)
+    first, second = tmp_path / "Harbor Lights.mkv", tmp_path / "Harbor Lights Extended.mkv"
+    first.write_bytes(b"x")
+    second.write_bytes(b"x")
+    monkeypatch.setattr(lib, "_movies_of", lambda _src: [
+        Movie("foldermovie:1", "folder", "Harbor Lights", 2001, 990001, file=str(first)),
+        Movie("foldermovie:2", "folder", "Harbor Lights", 2001, 990001, file=str(second))])
+    asked, exists = [], os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda p: asked.append(p) or exists(p))
+
+    got = lib.list_movies()[0]
+    assert len(got) == 2 and asked
+    got[0].title = "Tide Pool"  # what a page does with its copy stays there
+    asked.clear()
+    assert lib.find_movie(990001, edition="Extended").key == "foldermovie:2"
+    assert [m.title for m in lib.list_movies()[0]] == ["Harbor Lights"] * 2
+    assert asked == []
+
+    first.unlink()
+    lib.refresh()
+    assert [m.key for m in lib.list_movies()[0]] == ["foldermovie:2"]
+
+    lib.not_series = lambda: {"Rainy days"}  # another list is another answer, without a refresh
+    asked.clear()
+    lib.list_movies()
+    assert asked
