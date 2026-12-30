@@ -35,7 +35,7 @@
 
 .make-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); gap: 36px clamp(28px, 3vw, 64px); align-items: start; margin-top: 40px; }
 .make-more section { min-width: 0; }
-.make-more h2 { margin-bottom: 12px; }
+.make-more h2 { display: flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
 .make-more ul { list-style: none; margin: 0; padding: 0; }
 .make-film, .make-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 16px; }
 .make-film-name { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 16px; line-height: 1.3; }
@@ -61,7 +61,7 @@
   .is-episodes { columns: 2; column-gap: 48px; }
   .is-episodes .make-film { break-inside: avoid; }
 }
-.make-from-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin-bottom: 12px; }
+.make-from-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin-bottom: 8px; }
 .make-more .make-from-head h2 { margin: 0; }
 .make-all { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 18px; font-size: 15px; color: var(--dim); }
 .make-kind + .make-kind { margin-top: 24px; }

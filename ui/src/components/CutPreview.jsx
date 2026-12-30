@@ -21,7 +21,7 @@ export function toPlay(data, ask) {
 }
 
 // `films`: [{src, title}] of the cut; `again`: changes when there may be another movie to show.
-export function CutPreview({ id, url, extra, films, again }) {
+export function CutPreview({ id, url, extra, films, again, what = 'film' }) {
   const ask = id ? `id=${enc(id)}` : `url=${enc(url)}${extra ? `&extra=${enc(extra)}` : ''}`;
   const { data, error, reload } = useApi(`/cuts/preview?${ask}`, { quiet: true });
   useEffect(() => { reload(); }, [reload, again]);
@@ -35,11 +35,11 @@ export function CutPreview({ id, url, extra, films, again }) {
         : (
           <div className="cut2-stage make-nothing" role="status">
             {error ? <p>The preview didn’t load. <button type="button" className="txt" onClick={reload}>Try again</button></p>
-              : data ? <p>You can watch it here once one of its films is in your library.</p>
+              : data ? <p>You can watch it here once one of its {what}s is in your library.</p>
                 : <span className="cp-spin" aria-label="Loading the preview" />}
           </div>
         )}
-      {playable && <p className="make-watch-note">{data.made ? 'This is your finished movie.' : data.rough ? 'Played from your films, scene after scene. Effects and its own sound come with the finished movie.' : 'Played from your films, scene after scene, the way the finished movie goes.'}</p>}
+      {playable && <p className="make-watch-note">{data.made ? 'This is your finished movie.' : data.rough ? `Played from your ${what}s, scene after scene. Effects and its own sound come with the finished movie.` : `Played from your ${what}s, scene after scene, the way the finished movie goes.`}</p>}
     </section>
   );
 }

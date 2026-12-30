@@ -336,7 +336,7 @@ export function Make({ url, extra, tid: given }) {
     <div className="page make">
       {crumbs}
       <div className="make-top">
-        {view ? <CutPreview id={tid} url={url} extra={extra} films={view.films} again={`${view.made || ''}${view.updated || ''}${jobs.render?.status === 'done' ? jobs.render.id : ''}`} />
+        {view ? <CutPreview id={tid} url={url} extra={extra} films={view.films} what={kindOf(view)} again={`${view.made || ''}${view.updated || ''}${jobs.render?.status === 'done' ? jobs.render.id : ''}`} />
           : <div className="make-watch"><div className="cut2-stage" /></div>}
         <div className="make-main">
           <div className="make-head">
