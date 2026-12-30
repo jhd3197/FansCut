@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+FansCut has no cuts inside it any more. The ready-made joined movies come from the community list,
+like every other cut, so new ones appear without a new FansCut. It keeps the ones it read last for
+when you are offline. Movies you already made from them stay as they are.
+
 ## 0.1.18
 
 **A cut shows what you get before you make it.** Its page plays the movie from your own films, scene
