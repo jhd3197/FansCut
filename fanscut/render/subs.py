@@ -17,6 +17,7 @@ VobSub) can't be re-timed as text; they are reported, not dropped silently.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from ..models import Segment
 from ..virtual import mkv
 from ..virtual.check import CODES, LANGUAGE_NONE, LANGUAGES, language_code
 from .effects import sound_shifts
+from .ffmpeg import run_capture
 
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 SIDE_FILES = (".srt", ".ass", ".ssa", ".vtt")
@@ -298,3 +300,36 @@ def write_sidecars(ff: FFmpegCfg, segs: list[Segment], output: Path,
         warnings.append(f"image subtitles (PGS/VobSub) in {', '.join(some)} can't be "
                         "re-timed as text; they are not carried over")
     return written, warnings
+
+
+def written_for(film: Path) -> list[tuple[Path, str, bool, bool]]:
+    """The files write_sidecars left next to a movie: (file, language, forced, SDH)."""
+    out = []
+    for f in sorted(film.parent.iterdir()):
+        said = f.name[len(film.stem) + 1:].lower().split(".")
+        if (f.suffix.lower() == ".srt" and f.name.startswith(f"{film.stem}.")
+                and len(said) in (2, 3) and f.stat().st_size):
+            out.append((f, said[0], "forced" in said[1:], "sdh" in said[1:]))
+    return sorted(out, key=lambda x: (x[1], x[2], x[3]))  # the plain ones first
+
+
+def copy_with(ff: FFmpegCfg, film: Path, out: Path) -> int:
+    """A copy of a movie with the subtitles next to it inside. How many there are."""
+    found = written_for(film)
+    if not found:
+        shutil.copyfile(film, out)
+        return 0
+    mp4 = film.suffix.lower() in (".mp4", ".m4v")
+    cmd = [ff.binary, "-v", "error", "-y", "-i", str(film)]
+    for f, *_ in found:
+        cmd += ["-f", "srt", "-i", str(f)]
+    cmd += ["-map", "0", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy"]
+    for n, (_f, language, forced, sdh) in enumerate(found):
+        said = "+".join(w for w, on in (("forced", forced), ("hearing_impaired", sdh)) if on)
+        cmd += ["-map", f"{n + 1}:0", f"-metadata:s:s:{n}", f"language={language}",
+                f"-disposition:s:{n}", said or "0"]
+        if sdh:
+            cmd += [f"-metadata:s:s:{n}", "title=SDH"]
+    cmd += ["-c:s", "mov_text" if mp4 else "srt", "-f", "mp4" if mp4 else "matroska", str(out)]
+    run_capture(cmd, timeout=120 + film.stat().st_size / SLOW_DISK)
+    return len(found)
