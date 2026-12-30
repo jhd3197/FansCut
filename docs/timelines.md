@@ -49,7 +49,8 @@ category "Teaser" or "Trailer", and that still counts.
 - **Made from one film or one show,** it goes under that one.
 - **[In the repository of a cut](community.md#shorts-songs-and-trailers-in-the-same-repository),** it goes
   under the movie you made from that cut. If that movie isn't in Plex yet, the trailer waits and is
-  added with it.
+  added with it. A small file `.plexignore` in that movie's folder keeps Plex from listing the trailer
+  as a movie too.
 - **Made from several films, on its own,** it is a film to Plex, like any other cut.
 
 The film needs a folder of its own, and FansCut must be allowed to write in it. In a

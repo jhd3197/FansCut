@@ -1,5 +1,5 @@
 // Watching a cut on its page: from the films before it is made, the finished movie after that.
-// Works for a cut that isn't in My cuts yet (`url`: its repo) and for one that is (`id`).
+// Works for a cut that isn't in My cuts yet (`url`: its repo, `extra`: another one there) and for one that is (`id`).
 import { useEffect, useMemo } from 'react';
 import { useApi } from '../lib/store.js';
 import { CutPlayer } from './CutPlayer.jsx';
@@ -21,8 +21,8 @@ export function toPlay(data, ask) {
 }
 
 // `films`: [{src, title}] of the cut; `again`: changes when there may be another movie to show.
-export function CutPreview({ id, url, films, again }) {
-  const ask = id ? `id=${enc(id)}` : `url=${enc(url)}`;
+export function CutPreview({ id, url, extra, films, again }) {
+  const ask = id ? `id=${enc(id)}` : `url=${enc(url)}${extra ? `&extra=${enc(extra)}` : ''}`;
   const { data, error, reload } = useApi(`/cuts/preview?${ask}`, { quiet: true });
   useEffect(() => { reload(); }, [reload, again]);
   const ready = useMemo(() => (data ? toPlay(data, ask) : null), [data, ask]);

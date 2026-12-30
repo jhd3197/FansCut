@@ -18,7 +18,7 @@ The Docker image reads `/config/config.yaml`; start from
 | `art` | whether poster and fan art is fetched through FansCut, and the art cache size |
 | `paths` | `data_dir` (SQLite, filler snapshot, scratch) and `output_dir` |
 | `library` | `sonarr`, `radarr`, `plex`, `folder`, `movies`, and `path_mappings` (remote prefix to local prefix) |
-| `catalogues` | `offline: true` means never call AniList, Jikan or GitHub |
+| `catalogues` | `offline: true` means never call AniList, Jikan, TVmaze or GitHub |
 | `fillers` | where the snapshot lives, where to refresh it from, whether to use Jikan as a fallback |
 | `fingerprint` | sample rate, how many minutes of head/tail to analyse, min/max segment length, match threshold |
 | `sharpen` | where Real-ESRGAN is, for better copies in virtual movies, and the folder for the copies |
@@ -127,7 +127,11 @@ library:
 Any of these can be on at once; a source is on when its `url` or `path` is set.
 
 Folder mode expects one subfolder per series, with files named like
-`Harbor Lights - S01E03.mkv` (or `1x03`, or an absolute number).
+`Harbor Lights - S01E03.mkv` (or `1x03`). A number alone is enough too, as in `03 - Low Tide.mkv`
+or `Harbor Lights - 03 [1080p].mkv`: the season is then the one in the folder's name (`Season 2`)
+or the file's (`Harbor Lights S2 - 03.mkv`), and season 1 without either. Numbers that go on from
+one season's folder to the next stay one long season, and a cut finds its episodes there by season
+as well.
 
 Sonarr and Plex report paths as they see them. If FansCut sees the same files
 somewhere else, map the prefix in `path_mappings` (the longest match wins).
@@ -137,7 +141,7 @@ somewhere else, map the prefix in `path_mappings` (the longest match wins).
 
 ```yaml
 catalogues:
-  offline: false         # true = never call AniList/Jikan/GitHub, use caches only
+  offline: false         # true = never call AniList/Jikan/TVmaze/GitHub, use caches only
   cache_days: 14
   tmdb_api_key: ""       # cast for films outside Plex; prefer FANSCUT_TMDB_API_KEY
 

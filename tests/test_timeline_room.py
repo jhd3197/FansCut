@@ -192,6 +192,22 @@ def test_a_build_waits_its_turn_when_another_one_fills_the_disk(films, monkeypat
     assert films.post(f"/api/timelines/{tid}/render", json={}).status_code == 200
 
 
+def test_a_small_film_grows_when_it_is_encoded_again(films, cfg):
+    def mbit(rate: float, height: int = 1080, codec: str = "h264") -> float:
+        video = {"width": height * 16 // 9, "height": height}
+        return films.core._encoded(video, rate * 1e6 / 8, codec) * 8 / 1e6
+
+    cfg.ffmpeg.nvenc = True
+    assert 2 < mbit(1.5) / 1.5 < 4  # it was made with great care, in a newer format
+    assert mbit(40) / 40 < 0.7
+    assert mbit(5, 720) < mbit(5) < mbit(5, 2160)
+    assert 15 < mbit(25, 2160, "hevc") < 21  # as big as such a cut came out
+    card = mbit(5)
+    cfg.ffmpeg.nvenc = False
+    assert mbit(5) < card
+    assert films.core._encoded({}, 1e6, "h264") > 0  # a file that doesn't say how large it is
+
+
 @needs_ffmpeg
 def test_a_build_that_takes_long_can_copy_the_scenes_instead(films, cfg, tmp_path, monkeypatch):
     said = tmp_path / "media" / "Tide Pool" / "Tide Pool - S01E01.en.srt"
@@ -259,6 +275,7 @@ def test_a_show_that_does_not_fit_stops_before_it_encodes(films, cfg, monkeypatc
 @needs_ffmpeg
 def test_a_show_needs_its_own_size_and_twice_that_in_pieces(films, cfg, tmp_path, monkeypatch):
     episodes = sum(f.stat().st_size for f in (tmp_path / "media").rglob("*.mkv"))
+    monkeypatch.setattr(films.core, "_encoded", lambda video, rate, codec: rate * 0.8)
 
     def fits_in(times: float, **body) -> bool:
         free(monkeypatch, round(episodes * times))

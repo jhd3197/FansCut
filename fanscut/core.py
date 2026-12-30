@@ -9,6 +9,7 @@ import contextlib
 import datetime as _dt
 import itertools
 import json
+import math
 import re
 import tempfile
 import threading
@@ -31,6 +32,7 @@ from . import art, notify, onelook, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
+from .catalogues import tvmaze
 from .catalogues.http import CachedHttp
 from .config import Config
 from .fillers import anifiller, jikan_flags
@@ -46,6 +48,7 @@ from .scheduler import Scheduler
 from .schema import Database, dumps
 from .timeline import room
 from .updates import Updates
+from .virtual.check import language_code
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
@@ -168,6 +171,7 @@ class Core:
         self.worker = schema.worker(self.jobs, {k: self._pin(fn) for k, fn in handlers.items()},
                                     on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
+        self._no_name: dict[int, float] = {}  # a show's number -> when to ask for its name again
         self.apply_config(cfg)
         self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
                                and not self.cfg.catalogues.offline)
@@ -192,6 +196,7 @@ class Core:
         """List the library again, then get the posters pages will ask for, so none of them
         has to wait for Plex. The first round starts with FansCut."""
         listed = self.library.warm()
+        self.built_in_plex.trailers.mend()
         movies, series = self.library.list_movies()[0], self.library.list_series()[0]
         return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
                 "scenes": self.posters.warm(stop),
@@ -984,7 +989,7 @@ class Core:
                       ) -> dict[str, tuple[str | None, float | None]]:
         """Every source in the recipe -> (file, duration) of the user's copy, or None."""
         try:
-            episodes = {e.id: e for e in self.library.episodes(key)}
+            episodes = {e.id: e for e in self.library.episodes(key, only=doc["sources"])}
         except (NotFoundError, ClientError):
             episodes = {}  # movie-only timeline: no series attached
         out: dict[str, tuple[str | None, float | None]] = {}
@@ -1015,7 +1020,7 @@ class Core:
 
     def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
-        lang = self.cfg.render.language
+        lang = language_code(self.cfg.render.language)
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
@@ -1024,7 +1029,7 @@ class Core:
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
-                        if (t.get("language") or "").lower() == lang.lower()), None)
+                        if language_code(t.get("language") or "") == lang), None)
             if idx is None:
                 warnings.append(f"no '{lang}' audio track in {Path(f).name}; using the first")
             elif idx > 0:
@@ -1631,11 +1636,28 @@ class Core:
 
     LONG = 600  # seconds: a build that takes this long comes with the choice to copy instead
     FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
+    # What a new movie in 1080p is drawn to, in bits/s, when a graphics card makes it. Measured
+    # on parts of 28 films and episodes at the default CRF: small files grow, most of them two to
+    # four times, and large ones shrink.
+    SETTLES = {"h264": 12_000_000, "hevc": 7_000_000}
+    BY_PROCESSOR = 1 / 3  # x264 and x265 need less for the same picture
+
+    def _encoded(self, video: dict[str, Any], rate: float, codec: str) -> float:
+        """Bytes a second of a film that has `rate` now, once it is encoded again."""
+        size = int(video.get("width") or 0) * int(video.get("height") or 0) or 1920 * 1080
+        to = self.SETTLES[codec] / 8 * math.sqrt(size / (1920 * 1080))
+        return math.sqrt(rate * to * (1 if self.cfg.ffmpeg.nvenc else self.BY_PROCESSOR))
 
     def _sized(self, dry: dict[str, Any], fast: bool) -> list[dict[str, Any]]:
         """The parts of a dry run that are built, each with about how many `bytes` it will be."""
         parts = [p for p in dry["parts"] if not p.get("skipped")]
         rate: dict[str, float] = {}  # the films' own bytes a second
+
+        def video(file: str) -> dict[str, Any]:
+            try:
+                return self.prober(file).get("video") or {}
+            except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
+                return {}
 
         def of(file: str) -> float:
             if file not in rate:
@@ -1647,9 +1669,13 @@ class Core:
             return rate[file]
 
         for p in parts:
-            size = sum(s["duration"] * (self.FAST_BITRATE / 8 if fast else of(s["file"])
-                                        * (1.0 if p["mode"] == "copy" else 0.8))
-                       for s in p["segments"])
+            looks = {s["file"]: video(s["file"]) for s in p["segments"]}
+            hdr = any(plan.is_hdr({"video": v}) for v in looks.values())
+            codec = self.cfg.ffmpeg.video_codec
+            codec = codec if codec != "auto" else "hevc" if hdr else "h264"
+            each = {f: self.FAST_BITRATE / 8 if fast else of(f) if p["mode"] == "copy"
+                    else self._encoded(v, of(f), codec) for f, v in looks.items()}
+            size = sum(s["duration"] * each[s["file"]] for s in p["segments"])
             if p["copied"]:  # the film it is copied from says how big that is
                 size += p["copied"] * (of(p["output"]) - size / p["runtime"])
             p["bytes"] = round(size)
@@ -2085,7 +2111,7 @@ class Core:
         genres_of = {m.tmdb_id: m.genres for m in movies if m.tmdb_id and m.genres}
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
         shows = {s.tvdb_id: s for s in series if s.tvdb_id}
-        installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
+        installed = {r["repo"].lower(): r["timeline_id"] for r in self.db.query(
             "SELECT repo, timeline_id FROM installs WHERE path = ?", (community.MAIN,))}
         out = []
         stars = self._stars()
@@ -2100,7 +2126,7 @@ class Core:
                         "tagline": e["tagline"],
                         "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
                         "source": e["slug"], "poster": e["poster"], "art": art,
-                        "installed": installed.get(e["slug"]),
+                        "installed": installed.get(e["slug"].lower()),
                         "stars": stars.get(e["slug"].lower(), 0),
                         "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
@@ -2147,8 +2173,9 @@ class Core:
         branch, sha = self._github().head(repo, ref)
         done = self._install(repo, branch, sha, extra or community.MAIN)
         if not extra:
-            for row in self.db.query("SELECT path FROM installs WHERE repo = ? AND path != ?"
-                                     " AND sha != ?", (repo.slug, community.MAIN, sha)):
+            for row in self.db.query("SELECT path FROM installs WHERE repo = ? COLLATE NOCASE"
+                                     " AND path != ? AND sha != ?",
+                                     (repo.slug, community.MAIN, sha)):
                 with contextlib.suppress(AppError):  # gone from the repo: what is here stays
                     self._install(repo, branch, sha, row["path"])
         return done
@@ -2158,7 +2185,9 @@ class Core:
 
         clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
                                    self._fill_movie_durations)
-        row = self.db.one("SELECT * FROM installs WHERE repo = ? AND path = ?", (repo.slug, path))
+        # "Took" and "took" are the same repo to GitHub
+        row = self.db.one("SELECT * FROM installs WHERE repo = ? COLLATE NOCASE AND path = ?",
+                          (repo.slug, path))
         now = _dt.datetime.now().isoformat(timespec="seconds")
         summary = ""
         old = self.db.one("SELECT doc FROM timelines WHERE id = ?",
@@ -2174,7 +2203,7 @@ class Core:
             changed = True
         # the community's list has the poster of the main cut, which says nothing about a trailer
         listed = "" if path != community.MAIN else next(
-            (e["poster"] for e in self._index() if e["slug"] == repo.slug), "")
+            (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()), "")
         poster = self._fetch_poster(repo.slug, clean.get("poster") or listed, tid)
         self.db.execute(
             "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
@@ -2204,13 +2233,34 @@ class Core:
         return doc
 
     def _timeline_key(self, doc: dict[str, Any]) -> str:
-        match = same_show(self.library.list_series()[0], doc["series"])
+        about = doc["series"]
+        shows = self.library.list_series()[0]
+        match = same_show(shows, about)
+        if match is None and (named := self.show_called(doc)):
+            match = same_show(shows, {**about, **named})  # a plain folder only has names
         if match:
             return match.key
         movie = next((s for s in doc["sources"].values() if s.get("kind") == "movie"), None)
         if movie:
             return f"movie:{movie['tmdb']}"
         raise AppError("no series or movie from this cut is in the library")
+
+    def show_called(self, doc: dict[str, Any]) -> dict[str, Any] | None:
+        """{title, year?} of the show a cut's episodes are from, by its number. Its file may only
+        have that, to keep real names out of public files."""
+        tvdb = doc["series"].get("tvdb_id")
+        if not tvdb or all(s.get("kind") == "movie" for s in doc["sources"].values()):
+            return None
+        if time.time() < self._no_name.get(tvdb, 0):
+            return None
+        try:
+            named = tvmaze.show(self.http_jikan, tvdb)
+        except ClientError:
+            named = {}
+        if named.get("title"):
+            return {k: v for k, v in named.items() if v}
+        self._no_name[tvdb] = time.time() + 600  # a page asks often: not each time in vain
+        return None
 
     def _fetch_poster(self, slug: str, url: str, tid: str) -> str:
         from . import community
@@ -2404,7 +2454,7 @@ class Core:
     # -- first-run suggestions ----------------------------------------------------
     def _lang_ok(self, path: str | None) -> str | None:
         """None if fine, else the reason this file fails the preferred-language check."""
-        lang = self.cfg.render.language
+        lang = language_code(self.cfg.render.language)
         if not lang or not path:
             return None
         try:
@@ -2413,8 +2463,7 @@ class Core:
             return None  # file not reachable; the missing-file check reports it instead
         except FFmpegError:
             return "a file that can't be read"  # broken, or still being copied
-        if tracks and not any((t.get("language") or "").lower() == lang.lower()
-                              for t in tracks):
+        if tracks and not any(language_code(t.get("language") or "") == lang for t in tracks):
             return f"no '{lang}' audio track"
         return None
 

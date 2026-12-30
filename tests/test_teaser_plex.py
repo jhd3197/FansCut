@@ -28,7 +28,8 @@ def is_trailer(f: Path) -> bool:
 
 
 class TrailerPlex(FolderPlex):
-    """Trailers are no films to it, and it sees them only when it looks at the film again."""
+    """Trailers are no films to it, and it sees them only when it looks at the film again.
+    But a folder Trailers right in the folder of a library is a folder of films."""
 
     def __init__(self, films: Path, shows: Path):
         super().__init__()
@@ -39,6 +40,19 @@ class TrailerPlex(FolderPlex):
         self.items = {str(films / n / f"{n}.mkv"): str(100 + i) for i, n in enumerate((POOL, TWO))}
         self.show = {"ratingKey": "300", "title": "Harbor Lights", "year": 2005,
                      "Guid": [{"id": "tvdb://555"}], "Location": [{"path": str(shows / SHOW)}]}
+
+    def no_film(self, f: Path) -> bool:
+        box = f.parent
+        if box.name not in teaser.FOLDERS or not any(
+                Path(at["path"]) == box.parent for s in self.sections for at in s["Location"]):
+            return is_trailer(f)
+        said = box.parent / ".plexignore"
+        return said.is_file() and f"{box.name}/*" in said.read_text("utf-8").splitlines()
+
+    def films(self, client, key) -> list[str]:
+        """What is in that library after a scan."""
+        client.core.in_plex.scan(key, "")
+        return sorted(m["title"] for m in client.core.in_plex.client.movies(key))
 
     def answer(self, method, path, q, body):
         if path == "/library/sections/2/all":
@@ -63,9 +77,9 @@ class TrailerPlex(FolderPlex):
                 {"Part": [{"file": f}]}]} for f in self.extras.get(m[1], [])]}
         out = super().answer(method, path, q, body)
         if path.endswith(("/all", "/refresh")) and out and "Metadata" in out:
-            self.items = {f: k for f, k in self.items.items() if not is_trailer(Path(f))}
+            self.items = {f: k for f, k in self.items.items() if not self.no_film(Path(f))}
             out["Metadata"] = [{**x, "title": re.sub(r" [({].*", "", x["title"])}
-                               for x in out["Metadata"] if not is_trailer(
+                               for x in out["Metadata"] if not self.no_film(
                 Path(x["Media"][0]["Part"][0]["file"]))]
         return out
 
@@ -375,6 +389,44 @@ def test_an_extra_goes_under_its_cut(client, plex, tmp_path):
     assert sorted(m["title"] for m in films) == ["Tide Pool", "Tide Pool Two"]
     client.delete(f"/api/timelines/{trailer}")
     assert not (movie.parent / "Trailers").exists() and movie.is_file()
+
+
+@needs_ffmpeg
+def test_an_extra_is_not_a_film_of_its_own_too(client, plex):
+    main = cut(client, "Both Tides", films=(901, 902), category="", id="harbor/both-tides")
+    movie = Path(build(client, main, to_plex=True)["outputs"][0])
+    build(client, extra(client, "Both Tides trailer", "trailer"), to_plex=True)
+    build(client, extra(client, "Both Tides song", "song"), to_plex=True)
+    key = client.core.plex_items("cut")[0]["detail"]["section"]
+    assert plex.films(client, key) == ["Both Tides"]
+    said = movie.parent / ".plexignore"
+    assert said.read_bytes() == b"Shorts/*\nTrailers/*\n"
+
+    # added by 0.1.17: they are there twice until FansCut lists the library the next time
+    said.unlink()
+    assert len(plex.films(client, key)) == 3
+    plex.scanned.clear()
+    client.core.built_in_plex.trailers.mend()
+    assert plex.scanned == [(key, str(movie.parent))]
+    assert plex.films(client, key) == ["Both Tides"]
+    plex.scanned.clear()
+    client.core.built_in_plex.trailers.mend()
+    assert plex.scanned == []
+
+
+@needs_ffmpeg
+def test_a_library_that_was_there_gets_no_such_file(client, plex, films):
+    build(client, cut(client), to_plex=True)
+    client.core.built_in_plex.trailers.mend()
+    assert not list(films.rglob(".plexignore"))
+
+
+def test_what_somebody_told_plex_stays(tmp_path):
+    at = tmp_path / ".plexignore"
+    at.write_bytes(b"# mine\r\nTrailers/*\r\n*.avi")
+    assert teaser.set_aside(tmp_path)
+    assert at.read_bytes() == b"# mine\r\nTrailers/*\r\n*.avi\nShorts/*\n"
+    assert not teaser.set_aside(tmp_path)
 
 
 @needs_ffmpeg

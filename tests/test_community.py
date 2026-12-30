@@ -11,7 +11,9 @@ from marcarr.common.errors import AppError
 from marcarr.common.jobs import JobContext
 
 from fanscut import community
+from fanscut.catalogues import tvmaze
 from fanscut.core import Core
+from fanscut.models import Segment
 
 SHA1 = "a" * 40
 SHA2 = "b" * 40
@@ -181,6 +183,56 @@ def test_a_look_finds_the_episodes_of_a_show(client, sonarr_mock):
     assert look("lights", "Harbor Lights") == [("S01E01", True), ("S01E02", True)]
     # a show that isn't here is missing, and the page still opens
     assert look("other", "Another Show") == [("S01E01", False), ("S01E02", False)]
+
+
+SHOW_CUT = {**TOOK, "id": "jhd3197/tide", "series": {"title": "Tide, shorter", "tvdb_id": 4242},
+            "sources": {"S01E01": {"duration": 6.0}, "S01E02": {"duration": 6.0}},
+            "parts": [{"title": "One", "segments": [{"src": "S01E01", "start": 0.0, "end": 4.0},
+                                                    {"src": "S01E02", "start": 1.0, "end": 5.0}]}]}
+
+
+def test_a_plain_folder_has_the_show_of_a_cut_that_only_says_its_number(
+        client, sonarr_mock, tmp_path, monkeypatch):
+    """A folder has the name of a show, and a cut file may only have its number."""
+    core = _core(client)
+    for n in (1, 2):
+        at = tmp_path / "shows" / "Tide Pool (2019)" / f"Tide Pool S01E0{n}.mkv"
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_bytes(b"0")
+    core.cfg.library.folder.path = str(tmp_path / "shows")
+    tracks = {n: [{"language": x} for x in langs]
+              for n, langs in ((1, ["jpn", "en", "ger", ""]), (2, ["eng", "jpn", "fre"]))}
+    info = {"duration": 6.0, "video": {"codec": "h264", "width": 160, "height": 120}}
+    monkeypatch.setattr(type(core.prober), "__call__",
+                        lambda _s, p: {**info, "audio_tracks": tracks[int(p[-5])]})
+    sonarr_mock.add(responses.GET, "https://raw.githubusercontent.com/jhd3197/tide/HEAD/"
+                    "fanscut.json", body=json.dumps(SHOW_CUT))
+    url = {"url": "https://github.com/jhd3197/tide"}
+
+    # nobody can say what the show is called: it is missing, and that is asked once
+    core.http_jikan.offline = False
+    sonarr_mock.add(responses.GET, tvmaze.URL, status=404)
+    for _ in range(2):
+        out = client.get("/api/cuts/look", params=url).json()
+        assert [f["have"] for f in out["films"]] == [False, False] and out["sound"] is None
+        assert out["show"] == {"title": "Tide, shorter", "art": None}
+    asked = [c for c in sonarr_mock.calls if c.request.url.startswith(tvmaze.URL)]
+    assert len(asked) == 1 and asked[0].request.params == {"thetvdb": "4242"}
+
+    core._no_name.clear()
+    sonarr_mock.replace(responses.GET, tvmaze.URL,
+                        json={"name": "Tide Pool", "premiered": "2019-01-05"})
+    out = client.get("/api/cuts/look", params=url).json()
+    assert [f["have"] for f in out["films"]] == [True, True]
+    assert out["show"] == {"title": "Tide Pool", "art": "folder:Tide Pool (2019)"}
+    # only what both episodes have, whichever way a file writes its language
+    assert out["sound"] == {"now": "jpn", "languages": [{"code": "jpn", "name": "Japanese"},
+                                                        {"code": "eng", "name": "English"}]}
+    core.cfg.render.language = "eng"
+    assert client.get("/api/cuts/look", params=url).json()["sound"]["now"] == "eng"
+    files = [str(p) for p in sorted((tmp_path / "shows").rglob("*.mkv"))]
+    segments = [Segment(episode_id="S01E01", file=f, start=0.0, end=1.0) for f in files]
+    assert core.audio_tracks(segments) == ({files[0]: 1}, [])  # "en" in one, "eng" in the other
 
 
 def test_one_button_adds_it_and_makes_it_once(client, sonarr_mock):
@@ -483,6 +535,88 @@ def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_m
     seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
     assert [e["installed"] for e in seen] == [None, made["id"]]
     assert core.extras_of(main)[0][0] == made["id"]
+
+
+def test_all_extras_are_made_with_one_press(client, sonarr_mock, monkeypatch, tmp_path):
+    core = _core(client)
+    core.worker.stop()
+    long = {"src": "AUJ", "start": 1.0, "end": 9.0}
+    _mock_extras(sonarr_mock, trailer=_short("Took trailer", "trailer", parts=[
+        {"title": "Took trailer", "segments": [long]}]))
+    url = "https://github.com/jhd3197/took"
+
+    def press() -> tuple[list[str], list[dict[str, str]]]:
+        r = client.post("/api/cuts/extras", json={"url": url, "to_plex": True})
+        assert r.status_code == 202, r.text
+        names = {c["id"]: c["title"] for c in client.get("/api/cuts").json()["cuts"]}
+        return [names[i] for i in r.json()["started"]], r.json()["failed"]
+
+    assert press() == ([], [])  # the film isn't here
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
+    asked = len([c for c in sonarr_mock.calls if c.request.url.startswith(API)])
+    assert press() == (["Took song", "Took trailer"], [])  # the shortest first
+    asked = len([c for c in sonarr_mock.calls if c.request.url.startswith(API)]) - asked
+    assert asked == 4  # which version is the newest (2), then each file
+    kinds = [j["kind"] for j in core.jobs.list(20)]
+    assert kinds.count("timeline_render") == kinds.count("timeline_sync") == 2
+    assert press() == ([], [])  # both are being made
+
+    core.db.execute("UPDATE jobs SET status = 'failed'")
+    room = core.timeline_no_room
+    trailer = next(c["id"] for c in client.get("/api/cuts").json()["cuts"]
+                   if c["title"] == "Took trailer")
+    monkeypatch.setattr(core, "timeline_no_room",
+                        lambda t, *a, **k: "It needs 9 GB." if t == trailer else room(t, *a, **k))
+    started, failed = press()
+    assert started == ["Took song"] and [f["title"] for f in failed] == ["Took trailer"]
+    assert "It needs 9 GB." in failed[0]["why"]
+
+
+def test_another_movie_in_the_repo_has_a_page_of_its_own(client, sonarr_mock, monkeypatch,
+                                                        tmp_path):
+    core = _core(client)
+    core.worker.stop()
+    _mock_extras(sonarr_mock, trailer=_short("Took II", "movie"))
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
+    url = "https://github.com/jhd3197/took"
+    seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
+    assert (seen["title"], seen["type"], seen["runtime"]) == ("Took II", "movie", 2)
+    assert seen["extra_of"] == {"id": None, "title": "Took"}  # as its cut file says
+    assert seen["installed"] is None and not seen["waits"]  # a movie doesn't wait for another
+    assert client.get("/api/cuts/look", params={"url": url}).json()["extra_of"] is None
+    bad = client.get("/api/cuts/look", params={"url": url, "extra": "../../else/where.json"})
+    assert bad.status_code == 422
+
+    # hours of work are not what "make all" is pressed for
+    r = client.post("/api/cuts/extras", json={"url": url}).json()
+    assert [c["title"] for c in client.get("/api/cuts").json()["cuts"]] == ["Took song"]
+    assert len(r["started"]) == 1 and r["failed"] == []
+    main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
+    two = client.post("/api/cuts/make", json={"url": url, "extra": TRAILER}).json()["id"]
+    seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
+    assert seen["installed"] == two and seen["extra_of"] == {"id": main, "title": "Took"}
+
+
+def test_an_address_is_the_same_with_and_without_capitals(client, sonarr_mock):
+    core = _core(client)
+    core.worker.stop()
+    _mock_extras(sonarr_mock)
+    big = "https://github.com/jhd3197/Took"
+    for r in sonarr_mock.registered():  # GitHub answers both
+        if "jhd3197/took" in r.url:
+            sonarr_mock.add(responses.GET, r.url.replace("jhd3197/took", "jhd3197/Took"),
+                            body=r.body, status=r.status)
+    tid = client.post("/api/cuts/install", json={"url": big.lower()}).json()["id"]
+    song = client.post("/api/cuts/install", json={"url": big.lower(), "extra": SONG}).json()["id"]
+    assert client.get("/api/cuts/look", params={"url": big}).json()["installed"] == tid
+    seen = client.get("/api/cuts/extras", params={"url": big}).json()["extras"]
+    assert song in [e["installed"] for e in seen]
+    assert client.post("/api/cuts/install", json={"url": big}).json()["id"] == tid
+    assert len(client.get("/api/cuts").json()["cuts"]) == 2
 
 
 def test_extras_follow_the_main_cut(client, sonarr_mock):

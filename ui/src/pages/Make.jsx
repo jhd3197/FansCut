@@ -7,11 +7,11 @@ import { api, openInPlex } from '../lib/api.js';
 import { rise, watching } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { GOING, longTime, secondsLeft } from '../lib/jobs.js';
-import { bandPath, jobsOf, stageOf, stepOf } from '../lib/making.js';
+import { bandPath, jobsOf, offerPage, stageOf, stepOf } from '../lib/making.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { plexStep } from '../lib/virtual.js';
-import { filmsInWords, listed, sentence } from '../lib/words.js';
+import { filmsInWords, needed, sentence } from '../lib/words.js';
 import { ArtPoster, Poster, SRC_COLOURS, enc } from '../components/kit.jsx';
 import { CutPreview } from '../components/CutPreview.jsx';
 import { Top } from '../components/Top.jsx';
@@ -29,17 +29,23 @@ function Check({ on, set, children }) {
   return <label className="make-check"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />{children}</label>;
 }
 
-function Film({ film, i, runtime, made }) {
+// A cut is made from films, or from the episodes of a show.
+const kindOf = (view) => (view?.show ? 'episode' : 'film');
+
+// Films as the cut comes to them. Episodes by their number: there can be many.
+const inOrder = (view) => (view.show ? [...view.films].sort((a, b) => a.src.localeCompare(b.src)) : view.films);
+
+function Film({ film, i, runtime, made, episode }) {
   const colour = SRC_COLOURS[i % SRC_COLOURS.length];
   const here = film.have ? (film.unsure ? `Yours may not be the ${film.edition} one: its name doesn’t say` : [film.edition, 'in your library'].filter(Boolean).join(', '))
     : film.optional ? 'Not in your library, and it works without' : `Not in your library yet${film.edition ? `. It has to be the ${film.edition} one` : ''}`;
   return (
     <li className="make-film">
       <div className="make-film-name">
-        <span className={`make-film-art${film.have ? '' : ' is-gone'}`}><ArtPoster keys={film.art ? [film.art] : []} fallback={<Poster title={film.title} />} /></span>
+        {!episode && <span className={`make-film-art${film.have ? '' : ' is-gone'}`}><ArtPoster keys={film.art ? [film.art] : []} fallback={<Poster title={film.title} />} /></span>}
         <div>
           <b>{film.title}</b>
-          <span className={film.have && !film.unsure ? '' : 'is-look'}>{here.charAt(0).toUpperCase() + here.slice(1)}</span>
+          {!episode && <span className={film.have && !film.unsure ? '' : 'is-look'}>{here.charAt(0).toUpperCase() + here.slice(1)}</span>}
         </div>
       </div>
       <div className="make-film-takes">
@@ -47,28 +53,35 @@ function Film({ film, i, runtime, made }) {
           <path opacity=".32" d={bandPath(film, runtime)} />
           {film.have && <path d={bandPath(film, runtime, made)} />}
         </svg>
-        <span><b>{longTime(film.kept)}</b> of {longTime(film.length)}</span>
+        {episode && !film.have ? <span className="is-look">{film.optional ? 'Not in your library, optional' : 'Not in your library'}</span> : <span><b>{longTime(film.kept)}</b> of {longTime(film.length)}</span>}
       </div>
     </li>
   );
 }
 
 // Ready: the button, how long it takes, and the two things worth asking. `fast`: the smaller
-// version in 1080p, when the best one doesn't fit on the disk.
-function Ready({ view, card: own, plex, making, make, again, fast = false }) {
+// version in 1080p, when the best one doesn't fit on the disk. `sound`: the languages to choose
+// from, when every file has more than one.
+function Ready({ view, card: own, sound, plex, making, make, again, fast = false }) {
   const film = plex && view.parts === 1 && !view.waits; // a cut in several parts is a show to Plex
   const [toPlex, setToPlex] = useState(true);
   const [card, setCard] = useState(true);
+  const [spoken, setSpoken] = useState(sound?.now);
   const time = own && card ? own : view.seconds;
   return (
     <>
       <div className="make-go">
-        <button type="button" className="cta grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
+        <button type="button" className="cta grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, language: spoken === sound?.now ? undefined : spoken, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
         {time != null && <p>About {longTime(time)}, then it’s in {film && toPlex ? 'Plex' : 'your FansCut folder'}.</p>}
       </div>
       {plex && view.waits && <Later view={view} />}
-      {(film || own) && (
+      {(film || own || sound) && (
         <div className="make-checks">
+          {sound && (
+            <label className="make-sound">Sound
+              <select value={spoken} onChange={(e) => setSpoken(e.target.value)}>{sound.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select>
+            </label>
+          )}
           {film && <Check on={toPlex} set={setToPlex}>Put it in Plex</Check>}
           {own && <Check on={card} set={setCard}>Use my graphics card</Check>}
         </div>
@@ -81,7 +94,7 @@ function Ready({ view, card: own, plex, making, make, again, fast = false }) {
 const Later = ({ view }) => <p className="make-p">In Plex it goes under {view.extra_of.title}, as soon as {view.extra_of.title} is there.</p>;
 
 // It would fill the disk: said before the button is pressed.
-function NoRoom({ view, card, plex, making, make, look }) {
+function NoRoom({ view, card, sound, plex, making, make, look }) {
   const { act, busy } = useAct();
   const { why, fast } = view.no_room;
   const again = <button type="button" className={fast ? 'txt' : 'cta grow'} disabled={busy} onClick={() => act(look)}>{busy ? 'Looking' : 'Look again'}</button>;
@@ -91,7 +104,7 @@ function NoRoom({ view, card, plex, making, make, look }) {
       <p className="make-p">{why} {fast ? 'In 1080p it’s smaller, and that fits.' : 'Free some up, then look again.'}</p>
       {fast ? (
         <>
-          <Ready view={{ ...view, seconds: fast.seconds }} card={card && fast.card} plex={plex} making={making} make={make} fast />
+          <Ready view={{ ...view, seconds: fast.seconds }} card={card && fast.card} sound={sound} plex={plex} making={making} make={make} fast />
           <p className="make-p">Freed some up? {again}</p>
         </>
       ) : again}
@@ -122,7 +135,7 @@ function Making({ view, seconds, jobs, others, stop }) {
       <div role="progressbar" aria-label={`Making ${view.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
         <p className="make-big">{left == null ? 'Making it now' : `About ${longTime(left)} left`}</p>
       </div>
-      <p className="make-p">{stageOf(now, others)} You can close this page, FansCut keeps going.</p>
+      <p className="make-p">{stageOf(now, others, kindOf(view))} You can close this page, FansCut keeps going.</p>
       <button type="button" className="cta s line" onClick={async () => { setStopping(true); if (!await stop()) setStopping(false); }}>Stop</button>
     </>
   );
@@ -175,10 +188,11 @@ function Missing({ view }) {
   const gone = need.filter((f) => !f.have);
   const again = () => act(() => api('/library/refresh', { method: 'POST' }));
   const editions = [...new Set(gone.map((f) => f.edition).filter(Boolean))];
+  const what = kindOf(view);
   return (
     <>
-      <p className="make-big">{gone.length === need.length ? `It needs ${filmsInWords(need.length).toLowerCase()}.` : `${filmsInWords(gone.length)} to go.`}</p>
-      <p className="make-p">{view.title} needs {listed(gone.map((f) => f.title))}{editions.length === 1 ? `, the ${editions[0]} ${gone.length === 1 ? 'one' : 'ones'}` : ''}. Add {gone.length === 1 ? 'it' : 'them'} to your library, then look again.</p>
+      <p className="make-big">{gone.length === need.length ? `It needs ${filmsInWords(need.length, what).toLowerCase()}.` : `${filmsInWords(gone.length, what)} to go.`}</p>
+      <p className="make-p">{view.title} needs {needed(view)}{editions.length === 1 ? `, the ${editions[0]} ${gone.length === 1 ? 'one' : 'ones'}` : ''}. Add {gone.length === 1 ? 'it' : 'them'} to your library, then look again.</p>
       <button type="button" className="cta grow" disabled={busy} onClick={again}>{busy ? 'Looking' : 'Look again'}</button>
     </>
   );
@@ -225,7 +239,7 @@ function Art({ tid, src, title, view }) {
   return (
     <div className="make-art">
       {src && failed !== src ? <img className="cutp-poster" src={src} alt={`${title} poster`} width="600" height="900" fetchPriority="high" onError={() => setFailed(src)} />
-        : <ArtPoster keys={(view?.films || []).map((f) => f.art).filter(Boolean)} layout="split" fallback={<Poster title={title} />} />}
+        : <ArtPoster keys={[view?.show?.art, ...(view?.films || []).map((f) => f.art)].filter(Boolean)} layout="split" fallback={<Poster title={title} />} />}
     </div>
   );
 }
@@ -239,16 +253,17 @@ function Facts({ view }) {
   return (
     <dl className="make-facts">
       <div><dt>Length</dt><dd>{short ? fmtTime(view.runtime) : `${longTime(view.runtime)}, out of ${longTime(whole)}`}</dd></div>
-      <div><dt>Made from</dt><dd>{n === 1 ? view.films[0].title : filmsInWords(n)}{gone ? `, ${gone === n ? 'not' : `${gone} not`} in your library yet` : ', in your library'}</dd></div>
+      <div><dt>Made from</dt><dd>{n === 1 ? view.films[0].title : `${filmsInWords(n, kindOf(view))}${view.show ? ` of ${view.show.title}` : ''}`}{gone ? `, ${gone === n ? 'not' : `${gone} not`} in your library yet` : ', in your library'}</dd></div>
       {view.repo && <div><dt>Made by</dt><dd>{view.by && `${view.by}. `}<a href={view.repo} target="_blank" rel="noreferrer">See every scene on GitHub</a></dd></div>}
     </dl>
   );
 }
 
-// `url`: a cut in a GitHub repo; `tid`: one that is in My cuts. One of the two.
-export function Make({ url, tid: given }) {
+// `url`: a cut in a GitHub repo, or with `extra` another one there; `tid`: one that is in My cuts.
+// One of the two.
+export function Make({ url, extra, tid: given }) {
   const [added, setAdded] = useState(null); // {id} once this page added it
-  const look = useApi(given ? null : `/cuts/look?url=${enc(url)}`);
+  const look = useApi(given ? null : `/cuts/look?url=${enc(url)}${extra ? `&extra=${enc(extra)}` : ''}`);
   const tid = given || added || look.data?.installed || null;
   const own = useApi(tid ? `/cuts/${enc(tid)}/films` : null);
   const cat = useApi('/catalogue', { quiet: true });
@@ -256,10 +271,11 @@ export function Make({ url, tid: given }) {
   const jobsQ = useApi('/jobs', { quiet: true });
   const crumb = useCrumbRoot(given ? ['My cuts', '/'] : ['Community', '/community']);
   const { act } = useAct();
-  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card, quality, seconds}
+  const [asked, setAsked] = useState(null); // what was asked for: {toPlex, card, language, quality, seconds}
   const [state, setState] = useState({ busy: false, away: false, error: '' });
   const view = own.data || look.data;
-  const listedAs = (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
+  const of = extra ? look.data?.extra_of : view?.extra_of; // the cut it came with
+  const listedAs = !extra && !of && (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
   const title = view?.title || listedAs?.name || '';
   usePageTitle(title);
   useEffect(() => watching(tid), [tid]);
@@ -273,8 +289,9 @@ export function Make({ url, tid: given }) {
     setAsked(how);
     setState({ busy: true, away: false, error: '' });
     try {
-      if (how.card) await api('/settings', { method: 'PUT', body: { ffmpeg: { nvenc: true } } });
-      const r = await api('/cuts/make', { method: 'POST', body: { ...(tid ? { id: tid } : { url }), to_plex: how.toPlex, quality: how.quality } });
+      const wants = { ...(how.card && { ffmpeg: { nvenc: true } }), ...(how.language && { render: { language: how.language } }) };
+      if (Object.keys(wants).length) await api('/settings', { method: 'PUT', body: wants });
+      const r = await api('/cuts/make', { method: 'POST', body: { ...(tid ? { id: tid } : { url, extra }), to_plex: how.toPlex, quality: how.quality } });
       setAdded(r.id);
       await reloadJobs();
       setState({ busy: false, away: false, error: '' });
@@ -282,7 +299,7 @@ export function Make({ url, tid: given }) {
     } catch (e) {
       setState({ busy: false, away: e.status === 502, error: e.status === 502 ? '' : e.message });
     }
-  }, [tid, url, reloadJobs]);
+  }, [tid, url, extra, reloadJobs]);
   const stop = () => act(async () => {
     // the build first, or it would start once the lining up is gone
     for (const j of [jobs.render, jobs.sync]) if (j && GOING.includes(j.status)) await api(`/jobs/${enc(j.id)}/cancel`, { method: 'POST' });
@@ -310,8 +327,8 @@ export function Make({ url, tid: given }) {
   const made = step === 'making' ? (jobs.now.kind === 'timeline_render' ? jobs.now.progress || 0 : 0) : 1;
   const plex = Boolean(settings.data?.library?.plex?.url);
   const card = settings.data?.env_locked?.includes('ffmpeg.nvenc') ? null : view?.card; // it can't be turned on from here
-  const of = view?.extra_of; // the cut it came with, whose line it carries
-  const tagline = of ? '' : view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
+  const sound = settings.data?.env_locked?.includes('render.language') ? null : view?.sound;
+  const tagline = of && view?.type !== 'movie' ? '' : view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
   const poster = view?.poster || listedAs?.poster;
   const failure = [jobs.render, jobs.sync].find((j) => j?.status === 'failed')?.message;
 
@@ -319,23 +336,23 @@ export function Make({ url, tid: given }) {
     <div className="page make">
       {crumbs}
       <div className="make-top">
-        {view ? <CutPreview id={tid} url={url} films={view.films} again={`${view.made || ''}${view.updated || ''}${jobs.render?.status === 'done' ? jobs.render.id : ''}`} />
+        {view ? <CutPreview id={tid} url={url} extra={extra} films={view.films} again={`${view.made || ''}${view.updated || ''}${jobs.render?.status === 'done' ? jobs.render.id : ''}`} />
           : <div className="make-watch"><div className="cut2-stage" /></div>}
         <div className="make-main">
           <div className="make-head">
             <Art tid={tid} src={poster} title={title || 'This cut'} view={view} />
             <div>
               <h1>{title || 'This cut'}</h1>
-              {(tagline || of) && <p className="make-tag">{sentence(tagline)}{of && <>It comes with {of.id ? <Link to={`/cuts/${enc(of.id)}`}>{of.title}</Link> : of.title}.</>}</p>}
+              {(tagline || of) && <p className="make-tag">{sentence(tagline)}{of && <>It comes with {of.id || view.repo ? <Link to={of.id ? `/cuts/${enc(of.id)}` : offerPage(view.repo)}>{of.title}</Link> : of.title}.</>}</p>}
             </div>
           </div>
           {view && <Facts view={view} />}
           <div className="make-now" aria-live="polite">
             {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
-            {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
-            {step === 'ready' && <p className="make-p">FansCut takes these scenes out of your films and puts them into one new video. Your films stay as they are.</p>}
-            {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
-            {step === 'ready' && !view.no_room && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
+            {step === 'look' && <p className="make-p" role="status">Looking in your library.</p>}
+            {step === 'ready' && <p className="make-p">FansCut takes these scenes out of your {kindOf(view)}s and puts them into one new video. Your files stay as they are.</p>}
+            {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} sound={sound} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
+            {step === 'ready' && !view.no_room && <Ready view={view} card={card} sound={sound} plex={plex} making={state.busy} make={make} />}
             {step === 'making' && <Making view={view} seconds={asked?.seconds ?? own.data?.seconds} jobs={jobs} others={others} stop={stop} />}
             {step === 'done' && (tid ? <Done tid={tid} plex={plex} view={view} job={jobs.render?.id} /> : <Have view={view} plex={plex} making={state.busy} make={make} />)}
             {step === 'missing' && <Missing view={view} />}
@@ -343,7 +360,7 @@ export function Make({ url, tid: given }) {
               <>
                 <p className="make-big">It stopped.</p>
                 <p className="make-p" role="alert">{sentence(failure || 'Something went wrong')} <Link to="/logs?level=ERROR">See the log</Link></p>
-                <Ready view={view} card={card} plex={plex} making={state.busy} make={make} again />
+                <Ready view={view} card={card} sound={sound} plex={plex} making={state.busy} make={make} again />
               </>
             )}
             {state.error && <p className="make-p is-look" role="alert">{sentence(state.error)}</p>}
@@ -354,8 +371,8 @@ export function Make({ url, tid: given }) {
       <div className="make-more">
         {view && (
           <section aria-labelledby="make-from">
-            <h2 id="make-from">What it takes from each film</h2>
-            <ul>{view.films.map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} />)}</ul>
+            <h2 id="make-from">What it takes from each {kindOf(view)}</h2>
+            <ul className={view.show ? 'is-episodes' : undefined}>{inOrder(view).map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} episode={Boolean(view.show)} />)}</ul>
           </section>
         )}
         {view?.extras > 0 && view.repo && <Extras url={view.repo} title={title} jobs={jobsQ.data?.jobs || []} onChange={reloadJobs} />}
@@ -367,7 +384,8 @@ export function Make({ url, tid: given }) {
 // /discover/:id. A cut in a repo has the page above; everything else keeps its own.
 export function OfferPage() {
   const { id } = useParams();
-  return id.startsWith('repo:') ? <Make key={id} url={`https://github.com/${id.slice(5)}`} /> : <SuggestionPage />;
+  const extra = useSearchParams()[0].get('extra') || undefined; // another cut in the same repo
+  return id.startsWith('repo:') ? <Make key={`${id} ${extra}`} url={`https://github.com/${id.slice(5)}`} extra={extra} /> : <SuggestionPage />;
 }
 
 // /cuts/:id. A cut from a repo has the page above, unless a link asks for one of its scenes or

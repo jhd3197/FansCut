@@ -44,11 +44,11 @@ class Previews:
         self._locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
 
-    def _cut(self, tid: str, url: str) -> tuple[dict[str, Any], str]:
+    def _cut(self, tid: str, url: str, extra: str = "") -> tuple[dict[str, Any], str]:
         if tid:
             return self.core._timeline_ctx(tid)[:2]
         if url:
-            return self.one._newest(community.parse_repo(url), community.MAIN)
+            return self.one._newest(community.parse_repo(url), extra or community.MAIN)
         raise AppError("say which cut to play")
 
     def _made(self, tid: str, doc: dict[str, Any], key: str) -> Path | None:
@@ -59,10 +59,10 @@ class Previews:
         return self.core.made.find(doc, key)
 
     @onelook.once()
-    def pieces(self, tid: str = "", url: str = "") -> dict[str, Any]:
+    def pieces(self, tid: str = "", url: str = "", extra: str = "") -> dict[str, Any]:
         """What to play, in order. `scenes`: which film is on when, for the bar. `rough`: it has
         effects or a sound of its own, which only the finished movie has."""
-        doc, key = self._cut(tid, url)
+        doc, key = self._cut(tid, url, extra)
         files, kept = self.core.kept_scenes(doc, key)
         film = self._made(tid, doc, key)
         pieces: list[dict[str, Any]] = []
@@ -86,11 +86,12 @@ class Previews:
         return {"made": bool(film), "total": round(total, 3), "scenes": scenes, "pieces": pieces,
                 "rough": not film and any(g.get(k) for g in kept for k in HEARD)}
 
-    def clip(self, tid: str, url: str, src: str, start: float, end: float) -> Path:
+    def clip(self, tid: str, url: str, src: str, start: float, end: float,
+             extra: str = "") -> Path:
         """A piece as an MP4. `src`: one of the cut's films, or empty for the finished movie."""
         if not 0 <= start < end:
             raise AppError("the end has to come after the start")
-        doc, key = self._cut(tid, url)
+        doc, key = self._cut(tid, url, extra)
         file: str | None
         if src:
             if src not in doc["sources"]:
@@ -114,9 +115,9 @@ class Previews:
                 self._tidy(out)
         return out
 
-    def still(self, tid: str, url: str) -> Path:
+    def still(self, tid: str, url: str, extra: str = "") -> Path:
         """A picture of the cut, for the player before it plays: a cut often starts in black."""
-        doc, key = self._cut(tid, url)
+        doc, key = self._cut(tid, url, extra)
         out = self.core.posters.scenes.still(doc, key, self._made(tid, doc, key))
         if out is None:
             raise NotFoundError("none of its films are here")

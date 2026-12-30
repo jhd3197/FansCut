@@ -3,7 +3,9 @@
 // the jobs that make it.
 import { GOING } from './jobs.js';
 
-export const FILM_COLOURS = ['#EBA73A', '#46BDA2', '#E98563', '#8FB8F0', '#D9C36A', '#C79BE0', '#7FCF7A', '#F0A0B8'];
+
+// The page of a cut on GitHub before it is added, or of an extra in its repo.
+export const offerPage = (repo, extra) => `/discover/${encodeURIComponent(`repo:${repo.replace('https://github.com/', '')}`)}${extra ? `?extra=${encodeURIComponent(extra)}` : ''}`;
 
 const stamp = (s) => String(s || '').slice(0, 19);
 
@@ -29,10 +31,10 @@ export function stepOf(view, { sync, render, now }) {
   return last?.status === 'failed' ? 'failed' : 'ready';
 }
 
-// What it is doing now, in a sentence.
-export function stageOf(now, others) {
+// What it is doing now, in a sentence. `what`: a cut is made from films, or from episodes.
+export function stageOf(now, others, what = 'film') {
   if (now.status === 'queued') return others ? 'It starts when the job before it is done.' : 'Starting.';
-  if (now.kind === 'timeline_sync' || (now.phase?.i || 1) === 1) return 'Lining up your films.';
+  if (now.kind === 'timeline_sync' || (now.phase?.i || 1) === 1) return `Lining up your ${what}s.`;
   return now.phase.i >= 4 ? 'Nearly there.' : 'Making the movie.';
 }
 

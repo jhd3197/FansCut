@@ -3,12 +3,13 @@ lining up and building it in one go. The page shows no scene names, so it gives 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from pathlib import Path
 from typing import Any
 
-from marcarr.common.errors import AppError, NotFoundError
+from marcarr.common.errors import AppError, ClientError, NotFoundError
 
 from . import community, onelook
 from .art import art_ref
@@ -19,6 +20,7 @@ from .render import ffmpeg
 from .render.plan import Quality
 from .timeline import effects, room
 from .timeline import recipe as tl_recipe
+from .virtual.check import LANGUAGES, language_code
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
@@ -32,16 +34,20 @@ class OneClick:
 
     # -- before it is made ----------------------------------------------------------------
     @onelook.once()
-    def look(self, url: str) -> dict[str, Any]:
-        """What the cut in a GitHub repo takes from each film, without adding it."""
-        repo = community.parse_repo(url)
-        doc, key = self._newest(repo, community.MAIN)
-        row = self._added(repo, community.MAIN)
+    def look(self, url: str, extra: str = "") -> dict[str, Any]:
+        """What the cut in a GitHub repo takes from each film, without adding it. `extra`: one
+        of the repo's extras instead of its main cut."""
+        repo, path = community.parse_repo(url), extra or community.MAIN
+        doc, key = self._newest(repo, path)
+        row = self._added(repo, path)
         seen = self._view(doc, key)
         poster = str(doc.get("poster") or "")
         return {**seen, **self._how_long(doc, key, seen["runtime"]),
                 "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
+                "sound": self._sound(doc, key),
                 "repo": repo.url, "installed": row, "updated": "",
+                "extra_of": self._came_with(repo) if extra else None,
+                "waits": self.core.built_in_plex.trailers.waits(doc),
                 "poster": poster if poster.startswith("https://") else ""}
 
     def _newest(self, repo: community.Repo, path: str) -> tuple[dict[str, Any], str]:
@@ -58,11 +64,20 @@ class OneClick:
         except AppError:
             return doc, ""  # nothing of it is here
 
+    def _came_with(self, repo: community.Repo) -> dict[str, Any]:
+        """The main cut of a repo, for the page of one of its extras. No id: it isn't added."""
+        tid, title = self.core.main_cut(repo.slug)
+        if not tid:
+            with contextlib.suppress(AppError):
+                title = self._newest(repo, community.MAIN)[0]["title"]
+        return {"id": tid, "title": title}
+
     def _added(self, repo: community.Repo, path: str) -> str | None:
-        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ? AND path = ?",
-                               (repo.slug, path))
+        row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ? COLLATE NOCASE"
+                               " AND path = ?", (repo.slug, path))
         return str(row["timeline_id"]) if row else None
 
+    @onelook.once()
     def extras(self, url: str) -> list[dict[str, Any]]:
         """What else there is in the repo of a cut: its trailer, its songs. The ones in My cuts
         as they are there, the others as they are on GitHub."""
@@ -81,10 +96,12 @@ class OneClick:
                 continue  # it isn't there, or it is no cut: the others still are
             seen = self._view(doc, key)
             when = tid and self.core.db.one("SELECT updated_at FROM timelines WHERE id = ?", (tid,))
-            out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime")},
+            out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime",
+                                            "show")},
                         "file": path, "installed": tid,
                         "updated": when["updated_at"] if when else "",
-                        "films": [{k: f[k] for k in ("title", "have", "optional")}
+                        "seconds": self._how_long(doc, key, seen["runtime"])["seconds"],
+                        "films": [{k: f[k] for k in ("src", "title", "have", "optional")}
                                   for f in seen["films"]]})
         return out
 
@@ -103,7 +120,8 @@ class OneClick:
         elif not going and not seen["made"]:
             no_room = self._no_room(tid, (doc, key, report))
         main = self.core.main_cut(doc["extra_of"]) if doc.get("extra_of") else None
-        return {**seen, **long, "no_room": no_room, "installed": tid,
+        return {**seen, **long, "no_room": no_room, "sound": self._sound(doc, key),
+                "installed": tid,
                 "extra_of": {"id": main[0], "title": main[1]} if main else None,
                 "waits": self.core.built_in_plex.trailers.waits(doc),
                 "updated": when["updated_at"] if when else "",
@@ -149,7 +167,36 @@ class OneClick:
                 "type": tl_recipe.cut_type(doc), "extras": len(doc.get("extras", [])),
                 "made": str(made.parent) if made else "",  # where a finished one is
                 "by": credits.get("author") or "", "parts": len(doc["parts"]),
-                "runtime": round(runtime) if kept else 0, "films": films}
+                "runtime": round(runtime) if kept else 0, "films": films,
+                "show": self._show(doc, key)}
+
+    def _show(self, doc: dict[str, Any], key: str) -> dict[str, Any] | None:
+        """The show of a cut that is made from episodes only."""
+        if any(s.get("kind") == "movie" for s in doc["sources"].values()):
+            return None
+        with contextlib.suppress(NotFoundError, ClientError):
+            here = self.core.library.get_series(key)
+            return {"title": here.title, "art": art_ref(here)}
+        named = self.core.show_called(doc) or doc["series"]
+        return {"title": str(named.get("title") or ""), "art": None}
+
+    def _sound(self, doc: dict[str, Any], key: str) -> dict[str, Any] | None:
+        """The languages every file here has sound in, and the one it gets as things are. None:
+        there is nothing to choose."""
+        spoken: list[list[str]] = []
+        for f in (f for f, _d in self.core._source_files(key, doc).values() if f):
+            try:
+                tracks = self.core.prober(f).get("audio_tracks") or []
+            except Exception:  # noqa: BLE001 - gone or unreadable: making it says so
+                continue
+            spoken.append([language_code(t.get("language") or "und") for t in tracks])
+        first = spoken[0] if spoken else []
+        both = [c for c in dict.fromkeys(first) if c != "und" and all(c in s for s in spoken)]
+        if len(both) < 2:
+            return None
+        wanted = language_code(self.core.cfg.render.language)
+        return {"now": wanted if wanted in both else first[0] if first[0] in both else "",
+                "languages": [{"code": c, "name": LANGUAGES.get(c, c.upper())} for c in both]}
 
     def _listed(self, tmdb: int | None) -> str:
         """What the community list calls a film that isn't here. A cut's file may only have its
@@ -220,6 +267,34 @@ class OneClick:
             jobs.append(core.submit_timeline_render(tid, require_sync=False, quality=quality,
                                                     to_plex=into_plex)["id"])
         return {"id": tid, "title": row["title"], "jobs": jobs, "made": False}
+
+    def make_extras(self, url: str, to_plex: bool) -> dict[str, Any]:
+        """The same for all the shorts, songs and trailers in the repo of a cut that aren't made
+        yet, the shortest first. One that can't be made doesn't hold up the others. Another movie
+        takes hours, so that one is only made from its own page."""
+        core, repo = self.core, community.parse_repo(url)
+        started: list[str] = []
+        failed: list[dict[str, str]] = []
+        branch = sha = ""
+        for e in sorted(self.extras(url), key=lambda e: e["runtime"]):
+            tid = e["installed"]
+            if (e["type"] == "movie" or (tid and (e["made"] or self.going(tid)))
+                    or any(not f["have"] and not f["optional"] for f in e["films"])):
+                continue
+            try:
+                if not tid:
+                    if not sha:  # once: GitHub counts each question
+                        branch, sha = core._github().head(repo)
+                    tid = core._install(repo, branch, sha, e["file"])["id"]
+                started.append(self.make(None, tid, to_plex)["id"])
+            except community.GitHubBusy as exc:
+                if not started:
+                    raise
+                failed.append({"title": e["title"], "why": str(exc)})
+                break
+            except AppError as exc:
+                failed.append({"title": e["title"], "why": str(exc)})
+        return {"started": started, "failed": failed}
 
     def _is_made(self, tid: str) -> bool:
         doc, key, _report = self.core._timeline_ctx(tid)

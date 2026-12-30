@@ -19,10 +19,14 @@
 .make-check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .make-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--sky); cursor: pointer; }
 .make-check input:focus-visible { outline: 3px solid var(--sky-text); outline-offset: 3px; }
+.make-sound { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.make-sound select { min-height: 44px; padding: 0 12px; border: 1px solid var(--border-strong, var(--border)); border-radius: 8px; background: var(--well); color: inherit; font: inherit; cursor: pointer; }
+.make-sound select:focus-visible { outline: 3px solid var(--sky-text); outline-offset: 3px; }
 .make-big { margin: 0; font: 700 28px/1.1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-wrap: balance; }
 .make-p { margin: 10px 0 0; max-width: 40em; }
 .make-p:first-child { margin-top: 0; }
 .make-p + .cta { margin-top: 18px; }
+.make-p + .make-go { margin-top: 18px; }
 .make-path { overflow-wrap: anywhere; color: var(--dim); }
 .make .is-look { color: var(--apricot); }
 .make-acts { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0 14px; }
@@ -46,6 +50,20 @@
 .make-film-takes svg { flex: 1 1 160px; min-width: 0; height: 16px; border-radius: 4px; background: var(--well); }
 .make-film-takes b { color: var(--text); font-weight: 600; }
 .make-film-takes > span { flex: none; }
+/* a show: many short rows, side by side where there is room */
+.make-more section { container-type: inline-size; }
+.is-episodes .make-film { flex-wrap: nowrap; padding: 7px 0; }
+.is-episodes .make-film-name { flex: 0 0 66px; }
+.is-episodes .make-film-takes { flex: 1 1 0; flex-wrap: nowrap; }
+.is-episodes .make-film-takes svg { flex-basis: 40px; }
+.is-episodes .make-film-takes > span { min-width: 12em; text-align: right; }
+@container (min-width: 960px) {
+  .is-episodes { columns: 2; column-gap: 48px; }
+  .is-episodes .make-film { break-inside: avoid; }
+}
+.make-from-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin-bottom: 12px; }
+.make-more .make-from-head h2 { margin: 0; }
+.make-all { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 18px; font-size: 15px; color: var(--dim); }
 .make-kind + .make-kind { margin-top: 24px; }
 .make-kind h3 { margin: 0 0 8px; }
 .make-extra > div { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
