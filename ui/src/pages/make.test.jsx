@@ -231,17 +231,36 @@ it('makes all that are left with one press, and says which one did not start', a
   expect(button('Make it')).toBeDefined();
 });
 
-it('gives another movie in the repo a page of its own', async () => {
+it('makes short movies with the same press, and each still has its page', async () => {
+  const part = (n) => extra({ file: `cuts/part-${n}.cut.json`, title: `Tide ${n}`, type: 'movie', runtime: 900, seconds: 300, own_page: false, poster: n === 2 ? 'https://example.test/two.jpg' : '' });
+  answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 2 }];
+  answers['/api/cuts/extras'] = [200, { extras: [part(2), part(3)] }];
+  await open();
+  expect(box.textContent).toContain('Movie, 15 minutes');
+  expect(box.textContent).toContain('About 10 minutes');
+  expect([...box.querySelectorAll('.make-extra a')].map((a) => a.textContent)).toEqual(['Tide 2', 'Tide 3']);
+  const covers = () => [...box.querySelectorAll('.make-extra')].map((e) => e.querySelector('.make-film-art > img')?.getAttribute('src') || 'drawn');
+  expect(covers()).toEqual(['https://example.test/two.jpg', 'drawn']);
+  await act(async () => box.querySelector('.make-extra img').dispatchEvent(new Event('error')));
+  expect(covers()).toEqual(['drawn', 'drawn']);
+  expect(button('Make it')).toBeDefined();
+  answers['/api/cuts/extras'] = [200, { extras: [part(2), part(3)], failed: [] }];
+  await act(async () => button('Make all 2').click());
+  await settle();
+  expect(posted).toEqual([['/api/cuts/extras', { url: 'https://github.com/me/tide', to_plex: true }]]);
+});
+
+it('gives a long movie in the repo a page of its own', async () => {
   const second = 'cuts/tide-two.cut.json';
   const show = { title: 'Harbor Lights', art: null };
-  const two = extra({ file: second, title: 'Tide II', type: 'movie', runtime: 64428, seconds: 3200, show, films: [2, 3, 4].map((n) => episode(n, false)) });
+  const two = extra({ file: second, title: 'Tide II', type: 'movie', runtime: 64428, seconds: 3200, own_page: true, show, films: [2, 3, 4].map((n) => episode(n, false)) });
   answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 3 }];
   answers['/api/cuts/extras'] = [200, { extras: [two, extra({ seconds: 60 }), extra({ file: 'cuts/n2.cut.json', title: 'Tide 2', seconds: 60 })] }];
   await open();
   expect(box.textContent).toContain('Movie, 17 h 54 min');
   expect(box.textContent).toContain('Needs episodes 2 to 4 of Harbor Lights');
-  expect(button('Make the other 2')).toBeUndefined();
-  expect(button('Make all 2')).toBeDefined(); // hours of work are not part of it
+  expect(button('Make all 2')).toBeUndefined();
+  expect(button('Make the 2 short ones')).toBeDefined(); // hours of work are not part of it
   const link = [...box.querySelectorAll('.make-extra a')].map((a) => a.getAttribute('href'));
   expect(new Set(link)).toEqual(new Set(['/discover/repo%3Ame%2Ftide?extra=cuts%2Ftide-two.cut.json']));
   await act(async () => root.unmount());

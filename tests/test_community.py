@@ -584,6 +584,7 @@ def test_another_movie_in_the_repo_has_a_page_of_its_own(client, sonarr_mock, mo
                                                         tmp_path):
     core = _core(client)
     core.worker.stop()
+    monkeypatch.setattr("fanscut.oneclick.LONG_MOVIE", 1.0)
     _mock_extras(sonarr_mock, trailer=_short("Both Tides II", "movie"))
     film = tmp_path / "film.mkv"
     film.write_bytes(b"x")
@@ -605,6 +606,25 @@ def test_another_movie_in_the_repo_has_a_page_of_its_own(client, sonarr_mock, mo
     two = client.post("/api/cuts/make", json={"url": url, "extra": TRAILER}).json()["id"]
     seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
     assert seen["installed"] == two and seen["extra_of"] == {"id": main, "title": "Both Tides"}
+
+
+def test_a_short_movie_is_made_with_the_other_extras(client, sonarr_mock, monkeypatch, tmp_path):
+    core = _core(client)
+    core.worker.stop()
+    cover = "https://example.test/two.jpg"
+    _mock_extras(sonarr_mock, trailer=_short("Both Tides II", "movie", poster=cover))
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
+    url = "https://github.com/somebody/both-tides"
+    seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
+    assert [e["poster"] for e in seen] == [cover, ""]
+    assert [(e["type"], e["own_page"]) for e in seen] == [("movie", False), ("song", False)]
+    sonarr_mock.add(responses.GET, cover, status=404)
+    r = client.post("/api/cuts/extras", json={"url": url}).json()
+    assert len(r["started"]) == 2 and r["failed"] == []
+    assert {c["title"] for c in client.get("/api/cuts").json()["cuts"]} == {
+        "Both Tides II", "Both Tides song"}
 
 
 def test_an_address_is_the_same_with_and_without_capitals(client, sonarr_mock):
