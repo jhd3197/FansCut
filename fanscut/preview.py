@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,7 @@ from .render import ffmpeg
 from .timeline import effects
 
 if TYPE_CHECKING:
-    from .oneclick import OneClick
+    from .core import Core
 
 FIRST = 6.0  # seconds of the clip that has to be there before anything plays
 NEXT = 20.0  # and of the ones after it, which are cut while that one plays
@@ -38,9 +39,10 @@ def windows(start: float, end: float) -> list[tuple[float, float]]:
 
 
 class Previews:
-    def __init__(self, one: OneClick):
-        self.one = one
-        self.core = one.core
+    def __init__(self, core: Core,
+                 newest: Callable[[community.Repo, str], tuple[dict[str, Any], str]]):
+        self.core = core
+        self._newest = newest  # a cut file of a repo, as it is on GitHub now
         self._locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
 
@@ -48,7 +50,7 @@ class Previews:
         if tid:
             return self.core._timeline_ctx(tid)[:2]
         if url:
-            return self.one._newest(community.parse_repo(url), extra or community.MAIN)
+            return self._newest(community.parse_repo(url), extra or community.MAIN)
         raise AppError("say which cut to play")
 
     def _made(self, tid: str, doc: dict[str, Any], key: str) -> Path | None:
@@ -124,8 +126,6 @@ class Previews:
         return out
 
     def _make(self, file: str, start: float, end: float, out: Path) -> None:
-        from .core import HDR_TO_SDR
-
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.mp4")
         hdr = (self.core.prober(file).get("video") or {}).get("hdr") not in (None, "", "SDR")
@@ -141,7 +141,7 @@ class Previews:
 
         try:
             try:
-                cut(f"{SMALL},{HDR_TO_SDR}" if hdr else SMALL)
+                cut(f"{SMALL},{ffmpeg.HDR_TO_SDR}" if hdr else SMALL)
             except ffmpeg.FFmpegError:
                 if not hdr:
                     raise

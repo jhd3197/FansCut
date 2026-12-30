@@ -11,15 +11,13 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 import numpy as np
 from marcarr.common.errors import AppError, NotFoundError
 
+from .config import Config
 from .render import ffmpeg
-
-if TYPE_CHECKING:
-    from .core import Core
 
 log = logging.getLogger("fanscut.posters")
 
@@ -34,6 +32,31 @@ SMALL = 320  # px wide, to compare them
 DARK = 18  # of 255: a line of a picture no brighter than this belongs to the black bars
 
 Place = tuple[str, float]  # (file, second)
+
+
+class Cuts(Protocol):
+    """What a poster needs to know of the app."""
+
+    cfg: Config
+    prober: ffmpeg.Prober
+
+    @property
+    def built_in_plex(self) -> Any:
+        """The movies made from a cut, wherever they are now."""
+
+    def _timeline_ctx(self, tid: str) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        """A cut, its series and its sync report."""
+
+    def kept_scenes(self, doc: dict[str, Any], key: str
+                    ) -> tuple[dict[str, tuple[str | None, float | None]],
+                               list[dict[str, Any]]]:
+        """Its files, and the scenes it takes from them."""
+
+    def _preview_path(self, file: str, what: str, ext: str) -> Path:
+        """Where a still of a film is kept."""
+
+    def _keep(self, tmp: Path, out: Path) -> None:
+        """Put a finished still in its place."""
 
 
 def bars(lum: np.ndarray) -> tuple[int, int, int, int]:
@@ -112,7 +135,7 @@ def of(data: bytes) -> float:
 
 
 class ScenePosters:
-    def __init__(self, core: Core):
+    def __init__(self, core: Cuts):
         self.core = core
         self._locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
@@ -219,8 +242,6 @@ class ScenePosters:
 
     def _frame(self, place: Place, width: int) -> bytes:
         """One frame as a JPEG; `width` 0 is as big as a poster needs it."""
-        from .core import HDR_TO_SDR
-
         file, t = place
         hdr = (self.core.prober(file).get("video") or {}).get("hdr") not in (None, "", "SDR")
         size = f"scale={width}:-2" if width else f"scale=-2:'min({HEIGHT + 500},ih)'"
@@ -232,7 +253,7 @@ class ScenePosters:
                 "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "pipe:1"], timeout=WAIT)
 
         try:
-            data = grab(f"{size},{HDR_TO_SDR}" if hdr else size)
+            data = grab(f"{size},{ffmpeg.HDR_TO_SDR}" if hdr else size)
         except ffmpeg.FFmpegError as exc:
             if not hdr or "timed out" in str(exc):
                 raise

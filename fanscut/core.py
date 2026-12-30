@@ -53,9 +53,6 @@ from .virtual.check import language_code
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
 TimelineCtx = tuple[dict[str, Any], str, dict[str, Any]]  # a cut, its series, its sync report
-# PQ / HLG to SDR for stills (zimg): linear light, BT.709 primaries, Hable curve
-HDR_TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
-              "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 CROP_RE = re.compile(r"^\d{1,5}:\d{1,5}:\d{1,5}:\d{1,5}$")  # cropdetect's w:h:x:y
 
 
@@ -1886,7 +1883,7 @@ class Core:
 
             if hdr:  # an HDR frame shown as is looks grey and flat: tone-map it to SDR
                 try:
-                    grab(f"{HDR_TO_SDR},{vf}")
+                    grab(f"{ffmpeg.HDR_TO_SDR},{vf}")
                 except FFmpegError:  # an ffmpeg without zscale: the plain frame
                     grab(vf)
             else:

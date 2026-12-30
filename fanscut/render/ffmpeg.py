@@ -20,6 +20,9 @@ from .. import onelook, procs
 from ..config import FFmpegCfg
 
 STDERR_TAIL = 6
+# PQ / HLG to SDR for stills (zimg): linear light, BT.709 primaries, Hable curve
+HDR_TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+              "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 NEW_OPTIONS = 59  # libavutil's number in FFmpeg 7.0
 
 

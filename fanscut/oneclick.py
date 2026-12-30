@@ -30,7 +30,7 @@ class OneClick:
     def __init__(self, core: Core):
         self.core = core
         self._read: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
-        self.previews = Previews(self)
+        self.previews = Previews(core, self._newest)
 
     # -- before it is made ----------------------------------------------------------------
     @onelook.once()
