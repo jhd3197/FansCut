@@ -1,42 +1,80 @@
-<h1><img src="docs/screenshots/readme-banner.webp" width="100%" alt="FansCut. Make the cut you’d rather watch." /></h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/fanscut-hero.webp" />
+    <img src="docs/screenshots/fanscut-hero.gif" width="100%" alt="Three movies are cut into scenes. The best ones become one new movie, and the people in the cinema throw their popcorn. FansCut: make the cut you’d rather watch." />
+  </picture>
+</p>
 
-FansCut edits the shows and films you already own and puts the result in Plex. Your originals
-stay untouched.
+<h1 align="center">FansCut</h1>
 
-**[Get FansCut for Windows, macOS or Linux](https://github.com/jhd3197/FansCut/releases/latest)**, or [put it on a server](#put-it-on-a-server).
+<p align="center"><strong>Make new cuts of the movies and shows you already own.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/jhd3197/FansCut/releases/latest"><img src="https://img.shields.io/github/v/release/jhd3197/FansCut?style=flat-square&amp;label=version&amp;color=00aeef&amp;labelColor=04202c" alt="Latest version" /></a>
+  <a href="https://github.com/jhd3197/FansCut/releases"><img src="https://img.shields.io/github/downloads/jhd3197/FansCut/total?style=flat-square&amp;color=00aeef&amp;labelColor=04202c" alt="Downloads" /></a>
+  <a href="docs/docker.md"><img src="https://img.shields.io/badge/docker-amd64_%7C_arm64-00aeef?style=flat-square&amp;labelColor=04202c" alt="Docker image for amd64 and arm64" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-00aeef?style=flat-square&amp;labelColor=04202c" alt="MIT license" /></a>
+  <a href="https://discord.gg/ckxXtbke3s"><img src="https://img.shields.io/badge/Discord-join_us-00aeef?style=flat-square&amp;labelColor=04202c" alt="Join the FansCut Discord" /></a>
+</p>
+
+<p align="center">
+  <strong><a href="https://github.com/jhd3197/FansCut/releases/latest">Download FansCut</a></strong> ·
+  <a href="#start-with-one-thats-ready">Try a ready cut</a> ·
+  <a href="#make-your-own-with-ai">Make one with AI</a> ·
+  <a href="#put-it-on-a-server">Docker</a> ·
+  <a href="https://fanscut.com">Website</a>
+</p>
+
+You know those fan ports of old games, where you bring your own copy of the game? FansCut is that for movies.
+
+A **cut** is a small file that says which scenes to take. It has no video in it, so people can share it. You bring
+your own movies, and FansCut makes the new one from them on your computer. Your files stay as they are.
 
 ## Start with one that’s ready
 
 <a href="https://github.com/jhd3197/took"><img src="docs/screenshots/readme-took.webp" width="100%" alt="Took: a dragon flies past a mountain at sunset, with a road leading up to it" /></a>
 
-[Took](https://github.com/jhd3197/took) turns three long films into one movie of 5 h 12 min. You need the films. FansCut makes
-the movie from your copies.
+[Took](https://github.com/jhd3197/took) turns three long films into one movie of 5 h 12 min. Open it in FansCut, watch the
+scenes from your own copies, and press one button to make it.
 
-## Or make your own
+## Make your own with AI
 
-Ask your own AI for it. FansCut gives you [a prompt to copy](docs/ask-ai.md) into Claude Code or Codex. The agent
-finds the scenes, makes the cut and shows it to you.
+Tell Claude Code, Codex or another agent what you want to watch. FansCut gives you [the prompt to copy](docs/ask-ai.md). The
+agent finds the scenes, makes the cut and shows it to you.
 
-Leave out the filler. FansCut knows which episodes are [filler](docs/filler-data.md), finds the
-[openings and recaps](docs/trimming.md), and shows how long the season gets.
-
-<img src="docs/screenshots/readme-filler.webp" width="100%" alt="A season in FansCut, with the filler episodes unticked and the openings marked" />
-
-[Move scenes around](docs/timelines.md), and hear every join before you make the movie.
+You can also do it by hand. [Move scenes around](docs/timelines.md), and hear every join before you make the movie.
 
 <img src="docs/screenshots/readme-arrange.webp" width="100%" alt="The editor, with a film playing and its scenes in a row below" />
 
-[Play a whole series as one movie](docs/virtual-movies.md). FansCut joins the films while you watch, so it needs
-no second copy on your disk.
+## What else it does
+
+- **Skips the filler.** It knows which anime episodes are [filler](docs/filler-data.md), finds
+  [openings and recaps](docs/trimming.md), and shows how long the season gets.
+- **Plays a whole series as one movie.** It [joins the films](docs/virtual-movies.md) while you watch, so there is no
+  second copy on your disk.
+- **Puts it in Plex** with one button, with its poster and subtitles. Without Plex you get a normal video file.
+
+<img src="docs/screenshots/readme-filler.webp" width="100%" alt="A season in FansCut, with the filler episodes unticked and the openings marked" />
+
+## Get it
+
+| System | What to take from the [latest release](https://github.com/jhd3197/FansCut/releases/latest) |
+|---|---|
+| **Windows** | The file that ends in `win-x64-installer.exe`. Choose **Install for me only**. |
+| **macOS** | `osx-arm64-app.zip` for Apple silicon, `osx-x64-app.zip` for Intel |
+| **Linux** | `linux-x64.tar.gz` or `linux-arm64.tar.gz` |
+| **Server or NAS** | [Docker](#put-it-on-a-server) |
+
+Python and FFmpeg are inside. The downloads aren’t signed, so Windows and macOS ask before they open one:
+[what to click](docs/install.md).
 
 ## What you need
 
-Your own films or shows as files, such as MKV or MP4. Discs and streaming apps don’t work, and FansCut comes
-with no films.
-
-Space for the movie it makes, and twice that while it builds a cut with many scenes. A joined series needs
-almost none. An NVIDIA graphics card makes building several times faster, but you don’t need one. You don’t
-need Plex either.
+- **Your own films or shows as files,** such as MKV or MP4. Discs and streaming apps don’t work, and FansCut comes
+  with no films.
+- **Space** for the movie it makes, and twice that while it builds a cut with many scenes. A joined series needs
+  almost none.
+- **Not needed:** Plex, an AI, or an NVIDIA graphics card. The card makes building several times faster.
 
 ## Put it on a server
 
