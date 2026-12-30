@@ -6,6 +6,8 @@ FansCut has no cuts inside it any more. The ready-made joined movies come from t
 like every other cut, so new ones appear without a new FansCut. It keeps the ones it read last for
 when you are offline. Movies you already made from them stay as they are.
 
+## 0.1.19
+
 **Plex gets the new version of a trailer, song or short.** When FansCut made one again, Plex kept the
 old one, with the old scenes and without the new subtitles. FansCut now takes the old one out first,
 and checks that Plex has read the new one. Where Plex still has an old one, FansCut replaces it by
@@ -75,6 +77,10 @@ as a movie of its own. Ones that are there twice are put right after the update.
 The size FansCut names before it makes a movie fits better. Small files, such as a show in HEVC,
 grow when they are encoded again: a cut said 3 GB and came out at 7. The check for free disk space
 goes by that size, so it could let a build start that didn't fit.
+
+FansCut now needs Marcarr 0.3.9 and Prompture 1.19.4. On Windows, stopping an analysis in
+Marcarr really stops ffmpeg when it was installed with Chocolatey or Scoop. If your Marcarr
+runs on its own, update it too.
 
 ## 0.1.17
 
