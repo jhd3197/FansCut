@@ -54,6 +54,7 @@ def test_parse_episode(name, want):
 
 @pytest.mark.parametrize(("folder", "want"), [
     ("Season 02", 2), ("Harbor Lights S2 1080p", 2), ("Staffel 3", 3), ("2nd Season", 2),
+    ("Book 2: Low Tide", 2),
     ("Specials", 0), ("Season 0", 0), ("Extras", None), ("Seasons 1-3", None), ("Tides 2", None),
 ])
 def test_the_season_a_folder_says(folder, want):

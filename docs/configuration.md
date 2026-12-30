@@ -118,7 +118,7 @@ library:
   folder:
     path: ""             # plain mode: one subfolder per series, no Sonarr needed; "{tvdb-555}" sets the id
   movies:
-    path: ""             # one subfolder per movie; "{tmdb-555}" in the name sets the id
+    path: ""             # films, each in a folder or not; "{tmdb-555}" in the name sets the id
   path_mappings: []
   #  - remote: /tv
   #    local: /media/tv
@@ -132,6 +132,11 @@ or `Harbor Lights - 03 [1080p].mkv`: the season is then the one in the folder's 
 or the file's (`Harbor Lights S2 - 03.mkv`), and season 1 without either. Numbers that go on from
 one season's folder to the next stay one long season, and a cut finds its episodes there by season
 as well.
+
+A folder for each film works whatever its files are called, and the year goes into the folder's
+name: `Harbor Lights (2010)`. Films that lie loose in the movies folder count when their file names
+have the year, as in `Harbor Lights (2010).mkv` or `Harbor.Lights.2010.1080p.mkv`. So do several
+films in one folder, such as a trilogy.
 
 Sonarr and Plex report paths as they see them. If FansCut sees the same files
 somewhere else, map the prefix in `path_mappings` (the longest match wins).

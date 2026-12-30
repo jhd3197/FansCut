@@ -44,7 +44,7 @@ library:
   folder:
     path: ""             # plain mode: one subfolder per series, no Sonarr needed; "{tvdb-555}" sets the id
   movies:
-    path: ""             # one subfolder per movie; "{tmdb-555}" in the name sets the id
+    path: ""             # films, each in a folder or not; "{tmdb-555}" in the name sets the id
   # Sonarr/Plex report paths as they see them. If FansCut sees the same files
   # somewhere else, map the prefix (longest match wins).
   path_mappings: []

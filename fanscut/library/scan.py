@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 
 from ..models import Episode, Movie, Series
@@ -27,11 +28,16 @@ _LOOSE = [
     re.compile(r"(?:^|[\s.-])(?!(?:19|20)\d\d$)(\d{1,4})(?:v\d)?$"),
 ]
 _SEASON = re.compile(
-    r"(?i)(?:^|[\s.\[(-])(?:(?:season|series|staffel|saison|temporada|stagione)[\s.-]*|s)(\d{1,2})"
-    r"(?=[\s.\])-]|$)|(?:^|[\s.\[(-])(\d{1,2})(?:st|nd|rd|th)[\s.-]+season\b")
+    r"(?i)(?:^|[\s.\[(-])(?:(?:season|series|book|staffel|saison|temporada|stagione)[\s.-]*|s)"
+    r"(\d{1,2})(?=[\s.\]):-]|$)|(?:^|[\s.\[(-])(\d{1,2})(?:st|nd|rd|th)[\s.-]+season\b")
 _EXTRAS = {"behind the scenes", "deleted scenes", "extras", "featurettes", "interviews", "sample",
            "samples", "scenes", "shorts"}
 _YEAR = re.compile(r"\s*\((\d{4})\)\s*$")
+# "Tide Pool (2001) Extended", else the last year in "Tide.Pool.2001.EXTENDED.1080p"
+_RELEASED = [re.compile(r"^(.+?)[\s._]*\(((?:19|20)\d\d)\)"),
+             re.compile(r"^(.+)[\s._]((?:19|20)\d\d)(?=[\s._]|$)")]
+_YEARS = re.compile(r"\d{4}\)?[\s._]*-[\s._]*\(?\d{4}")  # of a box set
+_PLACE = re.compile(r"^\d{1,2}(?:[.)]|\s*-)\s+")  # "1. " in a box set
 READERS = 8  # folders read at once: over a network almost all of the time is waiting
 
 
@@ -63,6 +69,15 @@ def parse_episode(name: str, folder: int | None = None) -> tuple[int, int, bool]
 def clean_title(folder: str) -> tuple[str, int | None]:
     m = _YEAR.search(folder)
     return (folder[: m.start()].strip(), int(m.group(1))) if m else (folder.strip(), None)
+
+
+def released(name: str) -> tuple[str, int] | None:
+    """The title and year in a file or folder name, or None without a year."""
+    m = next((m for rx in _RELEASED if (m := rx.search(name))), None)
+    if m is None or _YEARS.search(name) or int(m.group(2)) > date.today().year + 1:
+        return None
+    title = m.group(1) if " " in m.group(1) else re.sub(r"[._]+", " ", m.group(1))
+    return title.strip(" -"), int(m.group(2))
 
 
 def _is_trailer(p: Path, folder: Path) -> bool:
@@ -184,11 +199,54 @@ def _is_sample(p: Path, folder: Path) -> bool:
         _SAMPLE.search(n) for n in (p.stem, *(d.name for d in p.relative_to(folder).parents)))
 
 
+def _film(key: str, name: str, file: Path, alone: bool = True) -> Movie:
+    """'{tmdb-27205}' or '[tmdbid-27205]' in the name sets the id."""
+    tmdb = _TMDB_TAG.search(name)
+    title, year = clean_title(_ID_TAG.sub("", name).strip())
+    said = None if tmdb or year else released(title)
+    # "Low Tide 1984" can be the whole title of a film in a folder of its own
+    if said and not (alone and title.endswith(str(said[1]))):
+        title, year = said
+    return Movie(key=f"foldermovie:{key}", source="folder", title=title, year=year,
+                 tmdb_id=int(tmdb.group(1)) if tmdb else None, file=str(file), alone=alone)
+
+
+def _loose(root: Path) -> list[Movie]:
+    """The films that lie in the folder itself. Without a year in its name a file could be
+    anything."""
+    with os.scandir(root) as entries:
+        files = sorted(Path(e.path) for e in entries if not e.name.startswith(".")
+                       and os.path.splitext(e.name)[1].lower() in VIDEO_EXT and e.is_file())
+    return [_film(p.name, p.stem, p, alone=False) for p in files
+            if released(p.stem) and not _SXXEXX.search(p.stem) and not _is_trailer(p, root)
+            and not _SAMPLE.search(p.stem) and not TEMP_NAME.search(p.name)]
+
+
+def _box_set(d: Path, vids: list[Path]) -> list[Movie]:
+    """The films of a folder that has several: their names, or the ones of the folders they are
+    in, say so. Empty for one film, which may have other versions and extras next to it."""
+    if _TMDB_TAG.search(d.name) or released(d.name):
+        return []
+    films: dict[tuple[str, int], Movie] = {}
+    for p in vids:
+        folders = [q.name for q in p.relative_to(d).parents if q.name]
+        if any(n.lower() in _EXTRAS for n in folders) or _SXXEXX.search(p.stem):
+            continue
+        name = next((n for n in (p.stem, *folders) if released(n)), "")
+        if said := released(name):
+            key = ("".join(c for c in said[0].lower() if c.isalnum()), said[1])
+            # the one the folder stood for before keeps that key: what was saved goes by it
+            films.setdefault(key, _film(d.name if p == vids[0] else f"{d.name} - {name}",
+                                        _PLACE.sub("", name), p, alone=False))
+    return list(films.values()) if len(films) > 1 else []
+
+
 def list_movies_folder(root: Path) -> list[Movie]:
-    """One subfolder per movie; '{tmdb-27205}' or '[tmdbid-27205]' in the name sets the id."""
+    """One subfolder per movie. Films that lie loose or share a folder count when their names say
+    the year."""
     if not root.is_dir():
         return []
-    out = []
+    out = _loose(root)
     folders = _folders(root)
     with ThreadPoolExecutor(READERS) as pool:
         files = list(pool.map(_videos, folders))
@@ -196,10 +254,6 @@ def list_movies_folder(root: Path) -> list[Movie]:
         # a half-finished mux ("muxing.tmp.mkv") never wins over a finished file
         vids = sorted((p for p in inside if not _is_sample(p, d)),
                       key=lambda p: bool(TEMP_NAME.search(p.name)))
-        if not vids:
-            continue
-        tmdb = _TMDB_TAG.search(d.name)
-        title, year = clean_title(_ID_TAG.sub("", d.name).strip())
-        out.append(Movie(key=f"foldermovie:{d.name}", source="folder", title=title, year=year,
-                         tmdb_id=int(tmdb.group(1)) if tmdb else None, file=str(vids[0])))
+        if vids:
+            out += _box_set(d, vids) or [_film(d.name, d.name, vids[0])]
     return out

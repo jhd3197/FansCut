@@ -311,7 +311,7 @@ class Library:
             cands = [m for m in movies if m.title.lower() == title.lower()]
         if edition and len(cands) > 1:
             pref = [m for m in cands
-                    if edition.lower() in m.title.lower()
+                    if edition.lower() in f"{m.title} {m.key}".lower()  # a folder is in its key
                     or (m.file and edition.lower() in Path(m.file).stem.lower())]
             if pref:
                 cands = pref

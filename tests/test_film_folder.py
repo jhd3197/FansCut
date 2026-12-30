@@ -7,8 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from fanscut.core import Core
 from fanscut.library import scan
+from fanscut.library.check import LibraryChecker
 from fanscut.library.service import Library
+from fanscut.schema import Database
 
 
 def put(root: Path, *files: str) -> None:
@@ -26,6 +29,12 @@ def put(root: Path, *files: str) -> None:
     ("Tide Pool (2001) {imdb-tt0000901}", "Tide Pool", 2001, None),
     ("Tide Pool (2001) [imdbid-tt0000901] [tmdbid-901]", "Tide Pool", 2001, 901),
     ("Tide Pool [2001]", "Tide Pool [2001]", None, None),
+    ("Tide Pool (2001) {edition-Extended}", "Tide Pool", 2001, None),  # as Plex wants it
+    ("Tide Pool (2001) (1080p BluRay x265)", "Tide Pool", 2001, None),
+    ("Tide.Pool.2001.EXTENDED.1080p.BluRay.x264-GRP", "Tide Pool", 2001, None),
+    ("1999.2001.1080p", "1999", 2001, None),
+    ("Low Tide 1984", "Low Tide 1984", None, None),  # the year may be part of the title
+    ("Low Tide 2199 1080p", "Low Tide 2199 1080p", None, None),
 ])
 def test_a_folder_name_tells_the_title_the_year_and_the_id(tmp_path, folder, title, year, tmdb):
     put(tmp_path, f"{folder}/film.mkv")
@@ -41,6 +50,62 @@ def test_a_show_has_its_id_in_the_name_too(tmp_path, folder):
     put(tmp_path, f"{folder}/Season 01/Harbor Lights S01E01.mkv")
     [show] = scan.list_folder_series(tmp_path)
     assert (show.title, show.year, show.tvdb_id) == ("Harbor Lights", 2010, 77)
+
+
+def films(root: Path) -> dict[str, tuple[str, int | None, str]]:
+    return {m.key.removeprefix("foldermovie:"): (
+        m.title, m.year, Path(m.file).relative_to(root).as_posix())
+        for m in scan.list_movies_folder(root)}
+
+
+def test_a_film_that_lies_loose_counts_when_its_name_says_the_year(tmp_path):
+    put(tmp_path, "Tide Pool (2001).mkv", "Harbor.Lights.2010.1080p.mkv", "holiday.mkv",
+        "Tide Pool (2001)-trailer.mkv", "Harbor.Lights.2010.sample.mkv", "Low.Tide.2005.S01E01.mkv",
+        "Night Boat (2012).mkv.part", "Night Boat (2012).srt", "Storm (2003) {tmdb-77}.mp4")
+    assert films(tmp_path) == {
+        "Tide Pool (2001).mkv": ("Tide Pool", 2001, "Tide Pool (2001).mkv"),
+        "Harbor.Lights.2010.1080p.mkv": ("Harbor Lights", 2010, "Harbor.Lights.2010.1080p.mkv"),
+        "Storm (2003) {tmdb-77}.mp4": ("Storm", 2003, "Storm (2003) {tmdb-77}.mp4")}
+
+
+@pytest.mark.parametrize("box", ["Tides", "Tides Trilogy 2001-2005", "Tides.2001-2005.1080p"])
+def test_a_folder_with_several_films_has_all_of_them(tmp_path, box):
+    put(tmp_path, f"{box}/1. Tide Pool (2001).mkv", f"{box}/Low Tide/Low.Tide.2003.1080p.mkv",
+        f"{box}/Low Tide/Low.Tide.2003.720p.mkv", f"{box}/High Tide (2005)/x.mkv",
+        f"{box}/Extras/Making of (2006).mkv", f"{box}/thanks.mkv")
+    assert films(tmp_path) == {  # what was saved about the folder still finds its film
+        box: ("Tide Pool", 2001, f"{box}/1. Tide Pool (2001).mkv"),
+        f"{box} - High Tide (2005)": ("High Tide", 2005, f"{box}/High Tide (2005)/x.mkv"),
+        f"{box} - Low.Tide.2003.1080p": ("Low Tide", 2003, f"{box}/Low Tide/Low.Tide.2003.1080p.mkv")}
+
+
+@pytest.mark.parametrize("folder", ["Tide Pool (2001)", "Tide Pool {tmdb-901}", "Tide Pool"])
+def test_versions_and_extras_of_one_film_are_not_several(tmp_path, folder):
+    put(tmp_path, f"{folder}/Tide Pool (2001) Extended.mkv", f"{folder}/Tide Pool (2001).mkv",
+        f"{folder}/Extras/Tide Pool, 20 years on (2021).mkv")
+    assert [k for k in films(tmp_path)] == [folder]
+
+
+def test_films_next_to_each_other_are_not_versions_of_one(tmp_path, cfg):
+    put(tmp_path, "Tide Pool (2001).mkv", "holiday.mkv", "Tides/Low Tide (2003).mkv",
+        "Tides/High Tide (2005).mkv", "Harbor (2010)/Harbor (2010).mkv", "Harbor (2010)/b.mkv")
+    cfg.library.movies.path = str(tmp_path)
+    core = Core(cfg, Database(":memory:"))
+    films = core.library.list_movies()[0]
+    # the library check would offer to rename a film's other files after it
+    check = LibraryChecker(cfg, core.db, core.prober, core.library)
+    for files in (lambda m: core.virtual.copies(m, films), check.movie_files):
+        assert {m.title: sorted(Path(p).name for p in files(m)) for m in films} == {
+            "Tide Pool": ["Tide Pool (2001).mkv"], "Low Tide": ["Low Tide (2003).mkv"],
+            "High Tide": ["High Tide (2005).mkv"], "Harbor": ["Harbor (2010).mkv", "b.mkv"]}
+
+
+def test_the_edition_can_be_in_the_folder(tmp_path, cfg):
+    put(tmp_path, "Tide Pool (2001)/film.mkv", "Tide Pool (2001) {edition-Extended}/film.mkv")
+    cfg.library.movies.path = str(tmp_path)
+    lib = Library(cfg)
+    found = lib.find_movie(None, "Tide Pool", edition="Extended")
+    assert found is not None and "Extended" in found.file
 
 
 def test_many_folders_are_read_at_once_and_stay_in_order(tmp_path):
