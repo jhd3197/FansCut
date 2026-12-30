@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.19
 
 **Plex gets the new version of a trailer, song or short.** When FansCut made one again, Plex kept the
 old one, with the old scenes and without the new subtitles. FansCut now takes the old one out first,
