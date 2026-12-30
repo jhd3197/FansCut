@@ -8,6 +8,9 @@ when you are offline. Movies you already made from them stay as they are.
 
 The README now features three cuts with links to their recipes and to FansCut Community.
 
+Picking a shared cut could answer "GitHub unreachable" when FansCut had been open for a while, and
+worked on the second try. FansCut now makes that second try by itself.
+
 ## 0.1.19
 
 **Plex gets the new version of a trailer, song or short.** When FansCut made one again, Plex kept the
