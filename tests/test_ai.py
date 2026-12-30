@@ -88,3 +88,68 @@ def test_model_spec_maps_config_to_prompture():
     assert ai.model_spec(cfg)[0] == "claude/claude-opus-5-5"
     with pytest.raises(ai.AIError, match="provider prefix"):
         ai.model_spec(AICfg(model="qwen3:8b"))
+
+
+# -- keys per provider, and the models they give -------------------------------------
+def test_each_provider_uses_its_own_key():
+    cfg = AICfg(model="openai/some-model", vision_model="claude/other", api_key="old",
+                keys={"openai": "mine"})
+    assert ai.model_spec(cfg)[1]["api_key"] == "mine"
+    assert ai.model_spec(cfg, vision=True)[1]["api_key"] == "old"
+    # a login takes no key
+    assert ai.model_spec(AICfg(model="codex/default", api_key="old"))[1] == {}
+
+
+@pytest.fixture
+def found(monkeypatch):
+    from marcarr import models
+
+    asked = []
+
+    def available(cfg, refresh=False):
+        asked.append((dict(cfg.keys), refresh))
+        row = {"id": "codex/default", "name": "default", "vision": None}
+        return {"providers": [{"id": "codex", "name": "Codex", "source": "live", "models": [row]}],
+                "keys": [{"provider": p, "set": False, "listed": False} for p in ("openai", "bfl")]}
+
+    monkeypatch.setattr(models, "available", available)
+    return asked
+
+
+def test_models_are_listed_with_a_key_that_is_not_saved_yet(client, found):
+    r = client.post("/api/ai/models?refresh=true", json={"ai": {"keys": {"openai": "sk-typed-now"}}})
+    assert r.status_code == 200, r.text
+    assert found == [({"openai": "sk-typed-now"}, True)]
+    assert [k["provider"] for k in r.json()["keys"]] == ["openai"]  # one for text
+    assert r.json()["providers"][0]["models"][0]["vision"] is False  # a login can't see
+    assert client.get("/api/settings").json()["ai"]["keys"] == {}  # and nothing was saved
+
+
+def test_a_saved_key_is_masked_and_kept(client, found):
+    client.put("/api/settings", json={"ai": {"keys": {"openai": "sk-secret-one"}}})
+    ai_now = client.get("/api/settings").json()["ai"]
+    assert ai_now["keys"] == {"openai": "••••"}
+    client.post("/api/ai/models", json={"ai": ai_now})
+    assert found[-1][0] == {"openai": "sk-secret-one"}
+    # saving the page keeps it, and an emptied field takes it away
+    client.put("/api/settings", json={"ai": ai_now})
+    assert client.app.state.core.cfg.ai.keys == {"openai": "sk-secret-one"}
+    client.put("/api/settings", json={"ai": {**ai_now, "keys": {"openai": ""}}})
+    assert not client.app.state.core.cfg.ai.keys.get("openai")
+
+
+def test_trying_a_model(client, fake_llm):
+    with fake_llm.answering("ready"):
+        ok = client.post("/api/ai/try", json={"ai": {"model": "ollama/small"}}).json()
+    assert ok["ok"] and ok["message"].startswith("ollama/small answered in")
+    no = client.post("/api/ai/try", json={"ai": {"model": ""}}).json()
+    assert not no["ok"] and "not configured" in no["message"]
+
+
+def test_the_saved_key_never_goes_to_a_new_address(client, fake_llm):
+    client.put("/api/settings", json={"ai": {"base_url": LLM, "model": "m", "api_key": "sk-abc123"}})
+    with fake_llm.answering("ready"):
+        body = {"base_url": "http://elsewhere.test/v1", "model": "m", "api_key": "••••"}
+        no = client.post("/api/ai/try", json={"ai": body}).json()
+        assert not no["ok"] and "enter the key again" in no["message"]
+        assert fake_llm.models == []

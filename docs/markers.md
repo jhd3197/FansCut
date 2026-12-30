@@ -41,8 +41,8 @@ the closest today), content tags can map to it without renumbering anything.
   (`"retired": true`), never deleted or renamed.
 - New tags only arrive in a new list version. A marker file names the version
   it was made with.
-- Tags are for things in the scene, not for the franchise: no `hogwarts` or
-  `quidditch`. Franchise words stay local (section 8).
+- Tags are for things in the scene, not for the franchise: no places,
+  creatures or games one story made up. Franchise words stay local (section 8).
 
 ## 2. Content tags (first pass)
 
@@ -165,7 +165,7 @@ Only the model calls that name the AI-checked cut tags cost tokens.
 ### Extending a cut
 
 Cut tags let FansCut stretch a cut toward a target length (say a 26 minute
-"Christmas at Hogwarts" to an hour) without inventing story:
+"Christmas at the castle" to an hour) without inventing story:
 
 1. Widen each moment into neighbouring stretches with the same content tags
    (more of the same snowy courtyard).
@@ -190,10 +190,10 @@ Who is on screen comes from faces, not only from dialogue:
    tried first with a looser threshold; anyone else needs a stricter one.
 3. **Track**: faces with matching features across neighbouring frames of one
    shot become one track, which gives real screen time per person.
-4. **Confirm**: low-scoring names are shown as "Harry Potter?" for a person to
+4. **Confirm**: low-scoring names are shown with a question mark for a person to
    confirm or rename once; the answer applies to the whole film.
 
-Measured on the 44 stills of "Christmas at Hogwarts": 66 faces found, 25
+Measured on the 44 stills of a Christmas cut: 66 faces found, 25
 named. Names at 0.40 or higher were right in every case checked by eye; below
 that, roughly one in three was wrong, which is why those stay unconfirmed.
 
@@ -210,8 +210,8 @@ One file per film and edition, JSON, at most 1 MB.
   "schema": 1,
   "kind": "fanscut-markers",
   "tags_version": 1,
-  "film": {"tmdb": 673, "title": "Harry Potter and the Prisoner of Azkaban",
-           "year": 2004, "edition": null, "duration": 8502.2},
+  "film": {"tmdb": 901, "title": "Tide Pool",
+           "year": 2001, "edition": null, "duration": 8502.2},
   "version": 3,
   "updated": "2026-11-25",
   "authors": ["jhd3197"],

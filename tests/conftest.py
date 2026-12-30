@@ -122,6 +122,12 @@ def test_host(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def not_this_computer(monkeypatch):
+    """A started server doesn't connect the Plex, Radarr and Sonarr of whoever runs the tests."""
+    monkeypatch.setenv("FANSCUT_AUTODETECT", "0")
+
+
+@pytest.fixture(autouse=True)
 def no_retry_sleep(monkeypatch):
     # Replacing time.sleep on the module itself also disables thread waits in other tests.
     from unittest.mock import Mock

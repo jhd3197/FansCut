@@ -1,0 +1,31 @@
+.first { --focus: #04202C; position: relative; min-height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #00AEEF; color: #04202C; font: 400 17px/1.5 var(--font); }
+.first-sky { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.first-in { position: relative; z-index: 1; width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 56px 0; }
+.first-in > img { display: block; }
+.first-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 36px 88px; margin-top: clamp(32px, 4.4vw, 56px); }
+.first-say { flex: 999 1 460px; min-width: 0; max-width: 680px; }
+.first h1 { font: 800 clamp(46px, 6.4vw, 84px)/1 var(--display); letter-spacing: -.032em; text-wrap: balance; }
+.first-p { margin: 18px 0 26px; max-width: 30em; font-size: 19px; line-height: 1.45; }
+.first-error { margin: 0 0 16px; font-size: 18px; font-weight: 700; }
+.first .conn { --pick: #04202C; --pick-on: #0A3A4F; --pick-t: #F5FAFC; --field: #F5FAFC; --field-t: #04202C; --field-line: #04202C; --field-ph: #4A6572; }
+.first .cta { --b: #04202C; --t: #F5FAFC; }
+.first-more { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; }
+.first-more, .first-more:hover { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
+.first-more:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.first-for { flex: 1 1 250px; max-width: 290px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.first-for img { width: 200px; height: 300px; border-radius: 9px; object-fit: cover; }
+.first-for h2 { margin: 0 0 6px; font: 700 19px/1.2 var(--display); }
+.first-for ul { list-style: none; margin: 0; padding: 0; font-size: 16px; line-height: 1.35; }
+.first-for li { padding: 7px 0; }
+.first-for li + li { border-top: 1px solid rgb(4 32 44 / .28); }
+/* the air over their heads lies behind the page, so it all fits on one screen */
+.first-crowd { position: relative; margin-top: auto; }
+.first-crowd .crowd-row { height: calc(var(--s) * 12); margin-top: calc(var(--s) * -4.5); }
+
+@media (max-width: 760px) {
+  .first-in { padding: 20px 20px 0; }
+  .first-cols { gap: 28px; }
+  .first-say, .first-for { flex: 1 1 100%; max-width: none; }
+  .first-for { flex-direction: row; align-items: center; }
+  .first-for img { width: 92px; height: 138px; flex: none; }
+}

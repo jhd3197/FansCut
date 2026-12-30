@@ -4,9 +4,11 @@ import json
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from fanscut.config import FFmpegCfg, FingerprintCfg
+from fanscut.render import ffmpeg
 from fanscut.timeline import anchors
 from tests.conftest import needs_ffmpeg
 
@@ -90,10 +92,46 @@ def _corrected(release, t, anchor):
     return r
 
 
+@pytest.mark.parametrize("name", ["base", "letterbox"])
+def test_the_pictures_are_read_once_an_edge(releases, monkeypatch, name):
+    path = str(releases[name])
+    asked = []
+    look = anchors._look
+    monkeypatch.setattr(anchors, "_look", lambda *a: asked.append(a[3]) or look(*a))
+    monkeypatch.setattr(anchors, "_bars", {})
+    for t in CUTS:
+        bars = ffmpeg.detect_crop(FF, path, t - anchors.WINDOW, 2 * anchors.WINDOW)
+        frames = ffmpeg.decode_video(FF, path, t - anchors.WINDOW, 2 * anchors.WINDOW,
+                                     anchors.VIDEO_FPS, bars)
+        assert anchors.make_anchors(FF, path, t, FP, ("v",)) == {
+            "v": anchors.encode_hashes(anchors.video_hashes(frames))}
+    assert len(asked) == len(CUTS) + 1  # the black bars are only news the first time
+
+
+def test_a_card_that_cannot_read_the_file(releases, author_anchors, monkeypatch):
+    monkeypatch.setattr(ffmpeg, "card_works", lambda *a: True)
+    monkeypatch.setattr(anchors, "ON_CARD", ["-hwaccel", "none-of-that"])
+    made = anchors.make_anchors(FFmpegCfg(nvenc=True), str(releases["base"]), 61.2, FP)
+    assert made == author_anchors[61.2]
+
+
+def test_a_scene_is_looked_for_near_its_time_first(releases, author_anchors, monkeypatch):
+    read = []
+    decode = ffmpeg.decode_audio
+    monkeypatch.setattr(ffmpeg, "decode_audio", lambda *a: read.append(a[3]) or decode(*a))
+    near, far = 2 * (anchors.NEAR + anchors.WINDOW), 2 * (anchors.SEARCH + anchors.WINDOW)
+    a = author_anchors[61.2]
+    assert abs(_corrected(releases["base"], 59.0, a)["offset"] - 2.2) <= 0.05
+    assert read == [near]
+    read.clear()
+    assert abs(_corrected(releases["base"], 81.2, a)["offset"] + 20) <= 0.11
+    assert read == [near, far]
+
+
 def test_same_release_is_exact(releases, author_anchors):
     for t, a in author_anchors.items():
         r = _corrected(releases["base"], t, a)
-        assert abs(r["time"] - t) <= 0.1 and r["method"] == "audio"
+        assert abs(r["time"] - t) <= 0.05 and r["method"] == "audio"
 
 
 def test_bumper_shift_corrects(releases, author_anchors):
@@ -135,6 +173,16 @@ def test_letterbox_matches_via_crop(releases, author_anchors):
         assert abs(r["time"] - t) <= 0.3 and r["method"] == "video"
 
 
+def test_a_cut_near_the_beginning_or_the_end_is_not_off(releases):
+    """Its anchor has less than 4 s on one side."""
+    for t in (0.8, 2.5, 118.2):
+        marks = anchors.make_anchors(FF, str(releases["base"]), t, FP)
+        for kind, close in (("a", 0.3), ("v", 0.4)):
+            for name, off in (("base", 0.0), ("shifted", 2.3)):
+                r = anchors.find_in_file(FF, FP, str(releases[name]), t, {kind: marks[kind]})
+                assert r["offset"] == pytest.approx(off, abs=close), (t, kind, name, r)
+
+
 def test_dub_resolves_through_video(releases, author_anchors):
     for t, a in author_anchors.items():
         r = _corrected(releases["dub"], t, a)
@@ -152,3 +200,86 @@ def test_reconcile_blockcut_per_boundary(releases, author_anchors):
     assert abs(by_t[100.0]["corrected"] - 70.0) <= 0.3
     assert abs(by_t[30.5]["corrected"] - 30.5) <= 0.3
     assert by_t[61.2]["low_confidence"] is True
+
+
+def _frames_moved(releases, name: str, t: float) -> int:
+    """The truth, one frame at a time: how many frames later `name` shows what base shows at t,
+    both asked for the way a build asks (these files start their sound before the picture)."""
+    def frames(path, start: float, n: int) -> np.ndarray:
+        raw = ffmpeg.run_capture(
+            [FF.binary, "-v", "error", "-ss", f"{start:.6f}", "-i", str(path), "-frames:v", str(n),
+             "-vf", "scale=160:120,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo",
+             "-"], timeout=60)
+        return np.frombuffer(raw, np.uint8).reshape(-1, 120, 160).astype(int)
+    off = np.abs(frames(releases[name], t - 5 / 24, 75) - frames(releases["base"], t, 1))
+    return int(off.mean((1, 2)).argmin()) - 5
+
+
+@pytest.mark.parametrize(("name", "about"), [("base", 0), ("reenc", 0), ("shifted", 2.3),
+                                             ("dub", 1.7)])
+def test_a_whole_cut_moves_with_the_picture(releases, author_anchors, name, about):
+    """A tenth of a second off is a flash of the next shot at every cut."""
+    path = str(releases[name])
+    frames = np.mean([_frames_moved(releases, name, t) for t in CUTS])
+    assert frames / 24 == pytest.approx(about, abs=0.2)
+    found = [{"t": t, **anchors.find_in_file(FF, FP, path, t, a)}
+             for t, a in author_anchors.items()]
+    rec, moved = anchors.settle(FF, FP, path, anchors.reconcile(found),
+                                list(author_anchors.values()))
+    assert moved(12.0) * 24 == pytest.approx(frames)
+    assert [b["corrected"] for b in rec["boundaries"]] == [
+        round(t + frames / 24, 3) for t in author_anchors]
+
+
+def _settled(path: str, marks: dict[float, dict[str, str]]) -> dict[float, dict]:
+    found = [{"t": t, **anchors.find_in_file(FF, FP, path, t, a)} for t, a in marks.items()]
+    rec, _ = anchors.settle(FF, FP, path, anchors.reconcile(found), list(marks.values()))
+    return {b["t"]: b for b in rec["boundaries"]}
+
+
+@pytest.mark.parametrize("late", [0, 2300])
+def test_a_silent_moment_is_not_out_of_step(releases, tmp_path, late):
+    """As at the end of the credits: silence fits 4 seconds earlier just as well."""
+    film, copy = tmp_path / "film.mkv", tmp_path / "copy.mkv"
+    _run(["-i", str(releases["base"]), "-af", "volume=0:enable='between(t,50,72)'",
+          "-c:v", "copy", "-c:a", "aac"], film)
+    _run(["-i", str(film), "-vf", f"tpad=start_duration={late / 1000}", "-af", f"adelay={late}",
+          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"], copy)
+    marks = {t: anchors.make_anchors(FF, str(film), t, FP)
+             for t in (15.0, 30.5, 61.0, 85.0, 100.0)}
+    got = _settled(str(copy), marks)
+    assert not any(b["outlier"] or b["low_confidence"] for b in got.values())
+    moved = [round(b["corrected"] - t, 3) for t, b in got.items()]
+    assert moved == [moved[0]] * len(marks)
+    assert moved[0] == pytest.approx(late / 1000, abs=0.2)
+
+
+def test_a_scene_that_really_moved_stays_in_doubt(releases):
+    marks = {t: anchors.make_anchors(FF, str(releases["base"]), t, FP)
+             for t in (10.0, 20.0, 30.5, 40.0, 100.0)}
+    got = _settled(str(releases["blockcut"]), marks)
+    assert [t for t, b in got.items() if b["outlier"]] == [100.0]
+    assert got[100.0]["offset"] == pytest.approx(-30, abs=0.3)
+
+
+def test_a_nearly_still_picture_does_not_move_the_cut():
+    """It fits one frame as well as the next, so the places that are sure decide."""
+    assert anchors.agreed([(-60, 2.0), (-60, 0.8), (-60, 1.1), (-60, 0.4), (-61, 0.01)]) == -60
+    assert anchors.agreed([(55, 1.0), (56, 1.0)]) == 55.5  # the frames fall between each other
+    assert anchors.agreed([(3, 0.0), (3, 0.0), (9, 2.0)]) == 3
+
+
+def test_a_black_picture_leaves_it_to_the_sound(monkeypatch):
+    """Films fade to black: that fits every frame, and the first one tried was taken."""
+    black = np.zeros((32, 8, 9), np.uint8)
+    monkeypatch.setattr(ffmpeg, "detect_crop", lambda *_: None)
+    monkeypatch.setattr(ffmpeg, "decode_video", lambda *_: black)
+    mark = anchors.encode_hashes(anchors.video_hashes(black))
+    assert anchors.frames_moved(FF, "x", 24, 48, 2, [(26.0, mark)]) == 48
+
+
+def test_a_picture_alone_is_not_late(releases, author_anchors):
+    """It said 0.1 s too much in every file, the author's own too."""
+    for t, a in author_anchors.items():
+        r = anchors.find_in_file(FF, FP, str(releases["base"]), t, {"v": a["v"]})
+        assert r["method"] == "video" and abs(r["offset"]) <= 0.05

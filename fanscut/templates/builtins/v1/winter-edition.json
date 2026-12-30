@@ -6,7 +6,7 @@
   "needs": "movies",
   "version": "1.0.0",
   "order": 50,
-  "description": "A winter cut of the films you pick: every accepted Christmas or snow scene, in source order. Overlapping moments become one segment.",
+  "description": "Every Christmas and snow scene from your films.",
   "min_items": 1,
   "category": "Supercuts",
   "tagline": "Christmas or snow, in source order",

@@ -74,7 +74,10 @@ ENV_NAMES = [n for k in config.ENV_FIELDS for n in (k, f"{k}_FILE")]
 
 
 @pytest.fixture
-def clean_env(monkeypatch):
+def clean_env(monkeypatch, tmp_path):
+    # Default paths like ./data are relative to the working directory. Give each
+    # test its own database, including when several workers migrate it at once.
+    monkeypatch.chdir(tmp_path)
     for n in ENV_NAMES:
         monkeypatch.delenv(n, raising=False)
     return monkeypatch
@@ -299,7 +302,8 @@ def test_deleting_a_timeline_cascades(db):
     db.execute("INSERT INTO timelines (id, series_key, title, doc, created_at, updated_at)"
                " VALUES ('t1','sonarr:7','T','{}','x','x')")
     db.execute("INSERT INTO timeline_syncs VALUES ('t1','{}','x')")
-    db.execute("INSERT INTO installs VALUES ('t1','kaito/cut','main','s','', 'x','x')")
+    db.execute("INSERT INTO installs (timeline_id, repo, ref, sha, installed_at, updated_at)"
+               " VALUES ('t1','kaito/cut','main','s','x','x')")
     db.execute("DELETE FROM timelines WHERE id='t1'")
     assert db.one("SELECT * FROM timeline_syncs") is None and db.one("SELECT * FROM installs") is None
 

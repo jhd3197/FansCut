@@ -82,7 +82,9 @@ def variants_view(doc: dict[str, Any], available: set[str],
                   skip: set[tuple[int, int]] | None = None) -> dict[str, Any]:
     """Every variant (plus the defaults) with its runtime and any blocked toggles."""
     rows = []
-    for v in [{"id": "", "label": "Default", "toggles": {}}, *doc.get("variants", [])]:
+    variants: list[dict[str, Any]] = [{"id": "", "label": "Default", "toggles": {}}]
+    variants.extend(doc.get("variants", []))
+    for v in variants:
         values, view = resolve(doc, available, v["id"] or None)
         wanted = {t["id"]: t["default"] for t in doc.get("toggles", [])} | v["toggles"]
         blocked = [t for t in view if not t["enabled"] and wanted.get(t["id"])]

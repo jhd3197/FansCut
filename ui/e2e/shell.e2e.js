@@ -2,7 +2,7 @@ import { test, expect, sidebar } from './fixtures.js';
 
 test('the shell loads with the sidebar', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveTitle('Discover · FansCut');
+  await expect(page).toHaveTitle('My cuts · FansCut');
   const side = sidebar(page);
   await expect(side).toBeVisible();
   await expect(side.getByRole('link', { name: 'FansCut home' })).toBeVisible();
@@ -13,23 +13,25 @@ test('the sidebar reaches every section', async ({ page }) => {
   await page.goto('/');
   const side = sidebar(page);
   const sections = [
+    ['Community', '/community', /Community · FansCut/],
     ['Library', '/library', /Library · FansCut/],
-    ['My cuts', '/my-cuts', /My cuts · FansCut/],
-    ['Jobs', '/jobs', /Jobs · FansCut/],
-    ['Health', '/health', /Health · FansCut/],
+    ['Activity', '/jobs', /Activity · FansCut/],
     ['Settings', '/settings', /Settings · FansCut/],
-    ['Discover', '/', /Discover · FansCut/],
+    ['My cuts', '/', /My cuts · FansCut/],
   ];
   for (const [name, path, title] of sections) {
-    // a nav count may follow the name ("Discover 2")
-    const link = side.locator('.nav').getByRole('link', { name: new RegExp(`^${name}(\\s|$)`) });
+    // the number of running jobs may follow the name ("Activity 2")
+    const link = side.getByRole('link', { name: new RegExp(`^${name}(\\s|$)`) });
     await link.click();
     await expect(page).toHaveURL(path);
     await expect(page).toHaveTitle(title);
-    await expect(link).toHaveClass(/active/);
+    await expect(link).toHaveAttribute('aria-current', 'page');
   }
-  // Logs lives in the sidebar footer
-  await side.getByRole('link', { name: 'Logs' }).click();
+  // the version opens About; the log is beside the jobs
+  await side.getByRole('link', { name: /^FansCut \d/ }).click();
+  await expect(page).toHaveURL('/settings?part=about');
+  await side.getByRole('link', { name: /^Activity/ }).click();
+  await page.getByRole('link', { name: 'Logs', exact: true }).click();
   await expect(page).toHaveURL('/logs');
   await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible();
 });
@@ -37,7 +39,7 @@ test('the sidebar reaches every section', async ({ page }) => {
 test('an unknown route shows the empty state', async ({ page }) => {
   await page.goto('/no-such-page');
   await expect(page.getByText('Nothing here.')).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Discover' }).click();
+  await page.getByRole('link', { name: 'Back to My cuts' }).click();
   await expect(page).toHaveURL('/');
 });
 
@@ -52,5 +54,9 @@ test.describe('phone layout', () => {
     await tabbar.getByRole('link', { name: 'Library' }).click();
     await expect(page).toHaveURL('/library');
     await expect(page.getByRole('link', { name: /Harbor Lights/ })).toBeVisible();
+    // the last ones are a swipe away, and stay in view once opened
+    await tabbar.getByRole('link', { name: 'Settings' }).click();
+    await expect(page).toHaveURL('/settings');
+    await expect(tabbar.getByRole('link', { name: 'Settings' })).toBeInViewport({ ratio: 1 });
   });
 });

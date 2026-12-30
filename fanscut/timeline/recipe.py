@@ -9,8 +9,19 @@ seconds, ordering, and lossy cut-point anchors.
      "sources": {"S04E21": {"duration": 1420.3, "note": "..."}},
      "parts": [{"title": "Year -1003", "segments": [
          {"src": "S04E21", "start": 312.4, "end": 498.0,
-          "anchors": {"start": {"a": "a1:...", "v": "v1:..."}, "end": {...}}}]}],
+          "anchors": {"start": {"a": "a1:...", "v": "v1:..."}, "end": {...}},
+          "desc": "The harbour at night", "note": "Shorter, so the storm comes sooner."}]}],
+     "notes": ["The songs stay in.", "..."],
      "credits": {"author": "...", "based_on": "...", "license": "..."}}
+
+`type` says what the cut is: "movie" (the same as leaving it out; several parts are a show),
+"trailer", "song", which is scenes over one of the film's own songs or speeches, or "short",
+which tells one side of a story and is watched next to the movie, not in place of it. `extras`
+names the other cut files in the same repo ("cuts/first-song.cut.json"), and `extra_of` in such
+a file is the repo ("owner/name") whose main cut it belongs to; adding it from there fills it in.
+
+`desc` says what a scene is; `note` is what its author has to say about it, and `notes` about
+the whole cut. All three are optional.
 
 Everything here is untrusted input: validate() is strict and complete.
 """
@@ -18,12 +29,14 @@ Everything here is untrusted input: validate() is strict and complete.
 from __future__ import annotations
 
 import base64
+import json
 import math
 import re
 from typing import Any
 
 from marcarr.common.errors import AppError
 
+from ..library import known
 from . import effects
 
 SCHEMA = 2
@@ -40,8 +53,16 @@ MOVIE_RE = re.compile(r"^M\d{1,10}$")  # M + TMDB id
 ALIAS_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,15}$")  # short movie alias: AUJ, DOS, BOTFA
 ANCHOR_RE = re.compile(r"^[av]1:[A-Za-z0-9+/]+={0,2}$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+MAX_ANCHOR = {"a": 640, "v": 512}  # bytes: some more than the 8 seconds FansCut takes
+MIN_AUDIO = 5  # bytes: one row of 39 bits
 MAX_TOGGLES = 50
 MAX_VARIANTS = 20
+MAX_NOTES = 50  # on the whole cut
+MAX_EXTRAS = 50
+TYPES = ("movie", "short", "song", "trailer")
+EXTRA_RE = re.compile(r"^cuts/[a-z0-9][a-z0-9-]{0,59}\.cut\.json$")
+REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
+TRAILER_WORD = re.compile(r"\b(teaser|trailer)\b", re.I)
 TOLERANCE = 5.0  # a cut may point up to this far past the stated duration
 
 
@@ -60,10 +81,35 @@ def _text(v: Any, what: str, limit: int, required: bool = True) -> str:
     return v
 
 
+def cut_type(doc: dict[str, Any]) -> str:
+    """What the cut is, one of TYPES. Up to 0.1.14 only the category said that it is a trailer."""
+    return doc.get("type") or (
+        "trailer" if TRAILER_WORD.search(doc.get("category") or "") else "movie")
+
+
+def _type(v: Any) -> str:
+    v = "trailer" if v == "teaser" else v  # one thing, two words
+    if v not in TYPES:
+        raise TimelineError(f"type: want {' | '.join(TYPES)}")
+    return str(v)
+
+
+def _extras(v: Any) -> list[str]:
+    if not isinstance(v, list) or len(v) > MAX_EXTRAS:
+        raise TimelineError(f"extras: expected a list of at most {MAX_EXTRAS}")
+    for path in v:
+        if not isinstance(path, str) or not EXTRA_RE.match(path):
+            raise TimelineError("extras: want files like cuts/first-song.cut.json")
+    return list(dict.fromkeys(v))
+
+
 def _num(v: Any, what: str) -> float:
     if isinstance(v, bool) or not isinstance(v, int | float):
         raise TimelineError(f"{what}: expected a number")
-    v = float(v)
+    try:
+        v = float(v)
+    except OverflowError:  # an integer with hundreds of digits
+        v = math.inf
     if not math.isfinite(v):
         raise TimelineError(f"{what}: not a finite number")
     return v
@@ -87,9 +133,13 @@ def _anchors(v: Any, what: str) -> dict[str, dict[str, str]]:
             if not isinstance(val, str) or not ANCHOR_RE.match(val):
                 raise TimelineError(f"{what}.{side}.{kind}: bad anchor (want a1:/v1: base64)")
             try:
-                base64.b64decode(val[3:], validate=True)
+                size = len(base64.b64decode(val[3:], validate=True))
             except ValueError as exc:
                 raise TimelineError(f"{what}.{side}.{kind}: invalid base64") from exc
+            # looking for a longer one than FansCut makes would take gigabytes of memory
+            if not (size % 8 == 0 and size <= MAX_ANCHOR["v"] if kind == "v"
+                    else MIN_AUDIO <= size <= MAX_ANCHOR["a"]):
+                raise TimelineError(f"{what}.{side}.{kind}: not a fingerprint")
             clean[kind] = val
         if clean:
             out[side] = clean
@@ -161,7 +211,7 @@ def validate(doc: Any) -> dict[str, Any]:
     if not isinstance(series, dict):
         raise TimelineError("series must be an object")
     clean_series: dict[str, Any] = {"title": _text(series.get("title"), "series.title", MAX_TITLE)}
-    for k in ("tvdb_id", "anilist_id", "mal_id"):
+    for k in ("year", "tvdb_id", "anilist_id", "mal_id"):
         v = series.get(k)
         if v is not None:
             if isinstance(v, bool) or not isinstance(v, int) or v < 0:
@@ -239,7 +289,7 @@ def validate(doc: Any) -> dict[str, Any]:
             if not isinstance(seg, dict):
                 raise TimelineError(f"{what}: expected an object")
             src = seg.get("src")
-            if src not in sources:
+            if not isinstance(src, str) or src not in sources:
                 raise TimelineError(f"{what}: unknown src {src!r}")
             start = _num(seg.get("start"), f"{what}.start")
             end = _num(seg.get("end"), f"{what}.end")
@@ -259,6 +309,8 @@ def validate(doc: Any) -> dict[str, Any]:
                 clean_seg["anchors"] = _anchors(seg["anchors"], f"{what}.anchors")
             if seg.get("desc") is not None:
                 clean_seg["desc"] = _text(seg["desc"], f"{what}.desc", MAX_NOTE, required=False)
+            if seg.get("note"):
+                clean_seg["note"] = _text(seg["note"], f"{what}.note", MAX_NOTE)
             try:
                 clean_seg.update(effects.validate(seg, what, sources))
             except effects.EffectError as exc:
@@ -280,6 +332,11 @@ def validate(doc: Any) -> dict[str, Any]:
             raise TimelineError(f"over {MAX_SEGMENTS} segments in total")
         parts.append({"title": ptitle, "segments": segs})
 
+    notes = doc.get("notes") or []
+    if not isinstance(notes, list) or len(notes) > MAX_NOTES:
+        raise TimelineError(f"notes: expected a list of at most {MAX_NOTES}")
+    notes = [_text(n, f"note {i}", MAX_NOTE) for i, n in enumerate(notes, start=1)]
+
     credits = doc.get("credits")
     clean_credits = {}
     if credits is not None:
@@ -294,6 +351,8 @@ def validate(doc: Any) -> dict[str, Any]:
     variants = _variants(doc.get("variants"), toggles)
     if variants:
         out["variants"] = variants
+    if notes:
+        out["notes"] = notes
     if clean_credits:
         out["credits"] = clean_credits
     if doc.get("poster") is not None:  # a link only; downloaded locally on install
@@ -304,7 +363,26 @@ def validate(doc: Any) -> dict[str, Any]:
     for k, limit in (("category", 40), ("tagline", 80), ("id", 120), ("version", 40)):
         if doc.get(k) is not None:
             out[k] = _text(doc[k], k, limit, required=False)
+    if doc.get("type") is not None:
+        out["type"] = _type(doc["type"])
+    if doc.get("extras"):
+        out["extras"] = _extras(doc["extras"])
+    if doc.get("extra_of") is not None:
+        if not isinstance(doc["extra_of"], str) or not REPO_RE.match(doc["extra_of"]):
+            raise TimelineError('extra_of: want a repo like "owner/name"')
+        out["extra_of"] = doc["extra_of"]
     return out
+
+
+def same_places(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Whether two recipes cut the same places, whatever they call them. The cut points matched
+    for one then hold for the other."""
+    def places(doc: dict[str, Any]) -> str:
+        return json.dumps([
+            {k: {f: v for f, v in s.items() if f != "note"} for k, s in doc["sources"].items()},
+            [[{k: v for k, v in seg.items() if k not in ("desc", "note")}
+              for seg in p["segments"]] for p in doc["parts"]]], sort_keys=True)
+    return places(a) == places(b)
 
 
 def missing_sources(doc: dict[str, Any], available: set[str]) -> list[dict[str, Any]]:
@@ -315,5 +393,6 @@ def missing_sources(doc: dict[str, Any], available: set[str]) -> list[dict[str, 
             need.setdefault(seg["src"], [])
             if pi not in need[seg["src"]]:
                 need[seg["src"]].append(pi)
-    return [{"src": src, "parts": ps, "note": doc["sources"][src].get("note", "")}
+    return [{"src": src, "parts": ps,
+             "note": known.called(doc["sources"][src], doc["sources"][src].get("note", ""))}
             for src, ps in sorted(need.items()) if src not in available]

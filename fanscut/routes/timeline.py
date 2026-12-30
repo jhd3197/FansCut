@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from marcarr.common.errors import AppError, NotFoundError
 from pydantic import BaseModel, Field
 
+from ..security import on_this_computer, rate_limit
+from ..timeline import effectcraft
 from . import CoreDep
 
 router = APIRouter(prefix="/api", tags=["timelines"])
@@ -48,12 +50,18 @@ def poster_ai_discard(core: CoreDep, tid: str, name: str) -> dict[str, Any]:
 
 
 @router.get("/timelines/{tid}/poster")
-def poster_file(core: CoreDep, tid: str) -> FileResponse:
-    """The chosen AI poster; 404 when the cut has none."""
-    p = core.posters.chosen(tid)
+def poster_file(core: CoreDep, tid: str, own: bool = False,
+                w: int = Query(0, ge=0, le=2000)) -> FileResponse:
+    """The poster picked for the cut, else the one it came with (`own`: only that one), else a
+    scene of a trailer, song or short; 404 when it has none. `w`: a JPEG about that wide."""
+    p = core.posters.own(tid) if own else core.posters.shown(tid)
     if p is None:
-        raise NotFoundError("this cut has no AI poster")
-    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-cache"})
+        raise NotFoundError("this cut has no poster")
+    if w and (small := core.art.small(p, w)) != p:
+        return FileResponse(small, media_type="image/jpeg",
+                            headers={"Cache-Control": "no-cache"})
+    kind = {".jpg": "jpeg", ".webp": "webp"}.get(p.suffix, "png")
+    return FileResponse(p, media_type=f"image/{kind}", headers={"Cache-Control": "no-cache"})
 
 
 class PosterImageBody(BaseModel):
@@ -74,9 +82,15 @@ def poster_use_image(core: CoreDep, tid: str, body: PosterImageBody) -> dict[str
     return core.posters.use_image(tid, data, body.kind)
 
 
+@router.post("/timelines/{tid}/poster/scene", dependencies=[Depends(rate_limit("scene", 30, 60))])
+def poster_other_scene(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Another scene of the cut as its poster, picked by chance."""
+    return core.posters.another(tid)
+
+
 @router.delete("/timelines/{tid}/poster")
 def poster_clear(core: CoreDep, tid: str) -> dict[str, Any]:
-    """Stop using the AI poster (takes are kept)."""
+    """Stop using the picked poster (takes are kept). A cut with its own goes back to that."""
     return core.posters.clear(tid)
 
 
@@ -117,6 +131,58 @@ def export_timeline(core: CoreDep, tid: str,
     return core.export_timeline(tid, kinds)
 
 
+@router.get("/timelines/{tid}/editor")
+def timeline_for_editor(core: CoreDep, tid: str) -> dict[str, Any]:
+    """The cut as FCPXML, for EffectCraft, DaVinci Resolve or Final Cut Pro. It names the
+    user's own files, so it is not for sharing. `left_out`: what of the cut the file can't hold."""
+    return core.timeline_for_editor(tid)
+
+
+class ScenesBody(BaseModel):
+    first: int = Field(1, ge=1)  # counted from 1, over all parts
+    last: int = Field(ge=1)
+
+
+def _at_home(request: Request) -> None:
+    """EffectCraft opens on the screen of the computer FansCut runs on."""
+    if not on_this_computer(request):
+        raise AppError("EffectCraft opens on the computer FansCut runs on. Open FansCut there, "
+                       "at localhost")
+
+
+@router.get("/effectcraft")
+def effectcraft_there(core: CoreDep, request: Request) -> dict[str, bool]:
+    """Whether a cut can open in EffectCraft: it is installed, and this is that computer."""
+    return {"ready": on_this_computer(request) and effectcraft.found(core.cfg) is not None}
+
+
+@router.get("/timelines/{tid}/effectcraft")
+def effectcraft_view(core: CoreDep, tid: str) -> dict[str, Any]:
+    """The cut's scenes with their size, and the projects made of them."""
+    return core.in_effectcraft.view(tid)
+
+
+@router.post("/timelines/{tid}/effectcraft", status_code=202,
+             dependencies=[Depends(_at_home), Depends(rate_limit("effectcraft", 10, 60))])
+def effectcraft_make(core: CoreDep, tid: str, body: ScenesBody) -> dict[str, Any]:
+    """A job: cuts the scenes out, makes a project of them and opens it."""
+    return core.in_effectcraft.submit(tid, body.first, body.last)
+
+
+@router.post("/timelines/{tid}/effectcraft/{n}/open",
+             dependencies=[Depends(_at_home), Depends(rate_limit("effectcraft", 10, 60))])
+def effectcraft_open(core: CoreDep, tid: str, n: int) -> dict[str, bool]:
+    core.in_effectcraft.open(tid, n)
+    return {"ok": True}
+
+
+@router.delete("/timelines/{tid}/effectcraft/{n}")
+def effectcraft_delete(core: CoreDep, tid: str, n: int) -> dict[str, bool]:
+    """Deletes the project with its scenes, and what was done to it."""
+    core.in_effectcraft.delete(tid, n)
+    return {"ok": True}
+
+
 @router.post("/timelines/{tid}/sync", status_code=202)
 def sync_timeline(core: CoreDep, tid: str) -> dict[str, Any]:
     return core.submit_timeline_sync(tid)
@@ -139,6 +205,7 @@ class TimelineRenderBody(BaseModel):
     toggles: dict[str, bool] | None = None
     collection: bool = True  # add the result to Plex's "FansCut" collection
     quality: Literal["best", "fast"] = "best"  # fast: 1080p SDR H.264, always re-encoded
+    to_plex: bool = False  # Add to Plex by itself once it is built (a cut in one part)
 
 
 @router.post("/timelines/{tid}/render")
@@ -150,7 +217,8 @@ def render_timeline(core: CoreDep, tid: str, body: TimelineRenderBody | None = N
         return core.timeline_dry_run(tid, body.mode, body.variant, body.toggles, body.quality)
     return core.submit_timeline_render(tid, body.mode, body.keep, body.refresh,
                                        variant=body.variant, toggles=body.toggles,
-                                       collection=body.collection, quality=body.quality)
+                                       collection=body.collection, quality=body.quality,
+                                       to_plex=body.to_plex)
 
 
 class CutPointBody(BaseModel):
@@ -164,6 +232,14 @@ class CutPointBody(BaseModel):
 def set_cut_point(core: CoreDep, tid: str, body: CutPointBody) -> dict[str, Any]:
     """Nudge one cut point in the user's copy; the report comes back with it applied."""
     return core.set_cut_point(tid, body.part, body.segment, body.side, body.t)
+
+
+@router.get("/timelines/{tid}/broken-lines")
+def broken_lines(core: CoreDep, tid: str) -> dict[str, Any]:
+    """The scenes that start or stop in the middle of a line, each with the nearest quiet moment."""
+    from ..timeline.joins import broken_lines as find
+
+    return find(core, tid)
 
 
 @router.get("/timelines/{tid}/estimate")

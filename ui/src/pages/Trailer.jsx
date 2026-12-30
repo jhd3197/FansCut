@@ -1,4 +1,4 @@
-// Step 1 for a trailer (/cuts/:id/find when the cut's category is Trailer): one film's tagged
+// Step 1 for a trailer (/cuts/:id/find when the cut's type is trailer): one film's tagged
 // moments as short shots, grouped by where they sit in the film, against a target length.
 // Ticking adds or removes the shot in the recipe; Arrange orders them.
 import { useMemo, useState } from 'react';
@@ -28,7 +28,7 @@ const shotNote = (n, secs) => `${plural(n, 'shot')} · ${fmtTime(secs)}`;
 export async function createTrailer(film, title = '') {
   const src = `M${film.tmdb_id}`;
   const doc = {
-    schema: 2, kind: 'timeline', category: 'Trailer',
+    schema: 2, kind: 'timeline', type: 'trailer',
     title: (title || `${film.title} trailer`).slice(0, 200),
     series: { title: film.franchises?.[0] || film.title },
     sources: { [src]: { kind: 'movie', tmdb: film.tmdb_id, note: film.title, ...(film.duration ? { duration: Math.round(film.duration * 1000) / 1000 } : {}) } },

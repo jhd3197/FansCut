@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, seriesPath } from '../lib/api.js';
-import { useAct, useLoad, usePoll } from '../lib/hooks.js';
+import { useAct, useDebounced, useLoad, usePoll } from '../lib/hooks.js';
 import { labelTitle } from '../lib/labels.js';
 import { fmtDuration, fmtTime } from '../lib/time.js';
-import { Crumbs, Seg, enc } from '../components/kit.jsx';
-import { Dialog, ErrorBox, Loading, Notice, Progress, StatusTag } from '../components/ui.jsx';
+import { Seg, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
+import { Dialog, ErrorBox, Loading, MoreMenu, Notice, Progress, StatusTag } from '../components/ui.jsx';
 import { CutBar, CutLegend } from '../components/Timeline.jsx';
 import { RecipeDialog } from '../components/Recipe.jsx';
 import { useApi } from '../lib/store.js';
@@ -54,6 +55,15 @@ function BuildDialog({ base, season, settings, job, setJob, onClose }) {
   const { act, msg, busy, clear } = useAct();
   const body = useMemo(() => ({ seasons: scope === 'all' ? null : [season], options: opts }), [scope, season, opts]);
   const cutQ = useLoad(() => api(`${base}/cut`, { method: 'POST', read: true, body }), [base, body]);
+  // Whether it fits on the disk. That reads every episode, so it waits until the typing stops,
+  // and an answer only counts for the choices it was asked with.
+  const want = useMemo(() => ({ ...body, dry_run: true, mode, refresh }), [body, mode, refresh]);
+  const asked = useDebounced(want, 400);
+  const fits = useLoad(async () => {
+    const plan = await api(`${base}/render`, { method: 'POST', read: true, body: asked });
+    return { asked, noRoom: plan.no_room };
+  }, [base, asked]);
+  const noRoom = fits.data?.asked === want ? fits.data.noRoom : '';
   const val = (k) => opts[k] ?? settings[k];
   const setOpt = (k, v) => { setDry(null); setOpts((o) => ({ ...o, [k]: v })); };
   const num = (k, label) => (
@@ -145,10 +155,11 @@ function BuildDialog({ base, season, settings, job, setJob, onClose }) {
       )}
 
       {job && <JobCard job={job} onCancel={cancel} />}
+      {noRoom && <div className="notice notice-err" role="alert"><span>There is not enough free space. {noRoom}</span></div>}
 
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button type="button" className="btn" onClick={dryRun} disabled={busy || !cut?.segments.length}>Dry run</button>
-        <button type="button" className="btn btn-primary" onClick={render} disabled={busy || !cut?.segments.length || running}>Render</button>
+        <button type="button" className="btn btn-primary" onClick={render} disabled={busy || !cut?.segments.length || running || Boolean(noRoom)}>Render</button>
       </div>
     </Dialog>
   );
@@ -173,7 +184,9 @@ export function SeasonPage() {
   if (view.error && !view.data) return <div className="page"><ErrorBox error={view.error} onRetry={view.reload} /></div>;
   if (!view.data) return <div className="page"><Loading /></div>;
 
-  const { series, settings, episodes } = view.data;
+  const { series, settings, episodes, matches } = view.data;
+  // the presets sort episodes by canon and filler, which only a matched anime or your own labels have
+  const labelled = matches?.length > 0 || settings.preset === 'custom' || episodes.some((e) => e.label && e.label !== 'unknown');
   const showTo = `/series/${enc(key)}`;
   const seasons = [...new Set(episodes.map((e) => e.season))].sort((a, b) => (a === 0) - (b === 0) || a - b);
   const rows = episodes.filter((e) => e.season === season);
@@ -187,27 +200,27 @@ export function SeasonPage() {
     'Detection queued. It runs in Jobs; reload this page when it is done.');
 
   return (
-    <div className="page" style={{ gap: 22 }}>
-      <div className="toolbar">
-        <Crumbs items={[['Library', '/library'], [series.title, showTo], [seasonName(season)]]} />
-        <div className="row">
-          <button type="button" className="btn" onClick={() => setDialog('recipe')}>Cut file</button>
-          <button type="button" className="btn btn-primary" onClick={() => setDialog('build')} disabled={!rows.length}>Build cut</button>
-        </div>
-      </div>
+    <div className="page">
+      <Top crumbs={[['Library', '/library'], [series.title, showTo], [seasonName(season)]]}>
+        <button type="button" className="btn btn-primary" onClick={() => setDialog('build')} disabled={!rows.length}>Build cut</button>
+        <MoreMenu items={[
+          ['Find openings and endings', detect, { disabled: busy || !rows.length }],
+          ['Cut file', () => setDialog('recipe')],
+        ]} />
+      </Top>
 
-      <div className="toolbar">
-        <Seg label="Preset" value={settings.preset} options={PRESETS}
-          onChange={(preset) => call('/settings', 'PUT', { preset }, `Preset: ${PRESETS.find(([v]) => v === preset)[1]}`)} />
+      {(labelled || seasons.length > 1) && <div className="toolbar">
+        {labelled && <Seg label="Preset" value={settings.preset} options={PRESETS}
+          onChange={(preset) => call('/settings', 'PUT', { preset }, `Preset: ${PRESETS.find(([v]) => v === preset)[1]}`)} />}
         <div className="row wrap">
           <div role="tablist" aria-label="Season" style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-            {seasons.map((s) => {
+            {seasons.length > 1 && seasons.map((s) => {
               const eps = episodes.filter((e) => e.season === s);
               const onDisk = eps.filter((e) => e.has_file).length;
               const on = s === season;
               return (
                 <button key={s} type="button" role="tab" aria-selected={on} className="btn"
-                  style={{ height: 32, background: on ? 'var(--line)' : 'transparent', borderColor: on ? undefined : 'transparent', color: on ? undefined : 'var(--muted)' }}
+                  style={{ background: on ? 'var(--line)' : 'transparent', borderColor: on ? undefined : 'transparent', color: on ? undefined : 'var(--muted)' }}
                   onClick={() => nav(`${showTo}/season/${s}`)}>
                   {s === 0 ? 'Specials' : `S${s}`}
                   {onDisk < eps.length && <span className="mono c-danger" title={`${onDisk} of ${eps.length} on disk`}>{onDisk}</span>}
@@ -215,22 +228,19 @@ export function SeasonPage() {
               );
             })}
           </div>
-          <button type="button" className="btn" style={{ height: 32 }} onClick={detect} disabled={busy || !rows.length}
-            title="Fingerprint the audio of this season to find openings, endings and recaps">Detect OP / ED</button>
         </div>
-      </div>
+      </div>}
 
       <Notice msg={msg} onClose={clear} />
       {job && dialog !== 'build' && <JobCard job={job} onCancel={() => act(async () => setJob(await api(`/jobs/${job.id}/cancel`, { method: 'POST' })))} />}
       <CutLegend />
 
       {rows.length === 0 ? <p className="muted">No episodes in {seasonName(season).toLowerCase()}.</p> : (
-        <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflowX: 'auto' }}>
-          <table className="table" style={{ minWidth: 860 }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="table eps">
             <thead>
               <tr>
-                <th style={{ width: 72, padding: '10px 12px' }}>Episode</th><th>Title</th><th style={{ width: 96 }}>Label</th>
-                <th style={{ width: 64 }}>Keep</th><th style={{ width: 260 }}>What gets cut</th><th style={{ width: 128, textAlign: 'right' }}>Runtime</th>
+                <th>Episode</th><th>Title</th>{labelled && <th>Label</th>}<th>Keep</th><th>What gets cut</th><th>Runtime</th>
               </tr>
             </thead>
             <tbody>
@@ -245,26 +255,25 @@ export function SeasonPage() {
                       {!e.has_file && <span className="tag tag-error" style={{ marginLeft: 8 }}>no file</span>}
                       {e.segments && <span className="tag" style={{ marginLeft: 8 }} title="Custom segments: these exact ranges are kept">own cut</span>}
                     </td>
-                    <td>
+                    {labelled && <td>
                       <span title={labelTitle(e.label, e.label_source)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                         <span style={{ width: 8, height: 8, borderRadius: 2, background: LABEL_COLOR[e.label] || 'var(--dim)' }} />
-                        {e.label}{e.override?.label && <span className="dim tiny">·you</span>}
+                        {e.label}{e.override?.label && <span className="dim tiny">yours</span>}
                       </span>
-                    </td>
+                    </td>}
                     <td>
                       <span className="row" style={{ gap: 4 }}>
                         <input type="checkbox" checked={e.include} aria-label={`Keep ${e.id}`} title={e.include_reason} disabled={busy}
                           style={{ width: 16, height: 16, accentColor: 'var(--accent)', margin: 0 }}
                           onChange={(ev) => setInclude(e.id, ev.target.checked)} />
                         {e.override?.include != null && (
-                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} title="Back to the preset’s choice"
-                            aria-label={`Use the preset for ${e.id}`} onClick={() => setInclude(e.id, null)}>↺</button>
+                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0 4px' }} aria-label={`Undo your choice for ${e.id}`} onClick={() => setInclude(e.id, null)}>Undo</button>
                         )}
                       </span>
                     </td>
                     <td><CutBar episode={e} segments={segs} included={e.include} /></td>
-                    <td className="mono" style={{ textAlign: 'right', fontSize: 13 }}>
-                      <span className="muted">{fmtTime(e.duration)}</span> → {e.include ? (kept == null ? '…' : fmtTime(kept)) : <span className="muted">skipped</span>}
+                    <td className="mono" style={{ fontSize: 13 }}>
+                      {e.include ? <>{kept != null && kept < e.duration - 0.5 && <span className="muted was">{fmtTime(e.duration)} to </span>}{kept == null ? '…' : fmtTime(kept)}</> : <span className="muted">skipped</span>}
                     </td>
                   </tr>
                 );

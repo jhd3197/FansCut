@@ -61,6 +61,16 @@ def test_match_video_finds_shift():
     assert dist > anchors.VIDEO_DIST_MAX
 
 
+def test_a_picture_that_fits_everywhere_is_not_found():
+    """A long still shot, or a clip that comes twice, doesn't say which moment is meant."""
+    rng = np.random.default_rng(5)
+    hay = rng.integers(0, 2**64, 200, dtype=np.uint64)
+    hay[120:152] = hay[40:72]
+    assert anchors.match_video(hay[40:72], hay)[0] == -1
+    assert anchors.match_video(np.full(32, hay[0]), np.full(200, hay[0]))[0] == -1
+    assert anchors.match_video(hay[80:112], hay) == (80, 0.0)
+
+
 def _b(t, off, conf=0.9):
     return {"t": float(t), "offset": off, "confidence": conf}
 

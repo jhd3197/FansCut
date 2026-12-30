@@ -1,6 +1,7 @@
 """fanscut command line.
 
-    fanscut serve [--host H] [--port P] [--config FILE]
+    fanscut                       # the same as fanscut serve
+    fanscut [--config FILE] serve [--host H] [--port P]
     fanscut doctor
     fanscut fillers refresh
     fanscut scan                  # list what the configured sources see
@@ -21,13 +22,25 @@ from .core import Core
 from .schema import Database
 
 
+def _start_folder() -> None:
+    """A Mac app starts in "/", where nothing can be written. Relative folders in the
+    settings, like ./output, then belong in the user's own FansCut folder."""
+    if sys.platform != "darwin" or Path.cwd() != Path("/"):
+        return
+    home = Path.home() / "FansCut"
+    home.mkdir(exist_ok=True)
+    os.chdir(home)
+
+
 def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
     import uvicorn
 
-    from .server import create_app, ensure_api_key
+    from .server import connect_local, create_app, ensure_api_key
 
     # first start: make the API key and save it, so webhooks keep working across restarts
-    ensure_api_key(cfg, Path(args.config) if args.config else config.default_path())
+    path = Path(args.config) if args.config else config.default_path()
+    connect_local(cfg, path)
+    ensure_api_key(cfg, path)
 
     host, port = args.host or cfg.server.host, args.port or cfg.server.port
     # X-Forwarded-For/-Proto are believed only from these (a reverse proxy in front)
@@ -42,7 +55,9 @@ def _serve(args: argparse.Namespace, cfg: config.Config) -> int:
                     log_level="info", timeout_graceful_shutdown=5,
                     proxy_headers=True, forwarded_allow_ips=proxies)
         return 0
-    uvicorn.run(create_app(cfg, args.config), host=host, port=port, log_level="info",
+    app = create_app(cfg, args.config)
+    app.state.core.in_plex.drive.listening = (host, port)
+    uvicorn.run(app, host=host, port=port, log_level="info",
                 timeout_graceful_shutdown=5, proxy_headers=True, forwarded_allow_ips=proxies)
     return 0
 
@@ -138,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"fanscut {__version__}")
     ap.add_argument("--config", help="path to config.yaml (default: FANSCUT_CONFIG, ./config.yaml)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="run the web app")
     s.add_argument("--host")
     s.add_argument("--port", type=int)
@@ -162,8 +177,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="FansCut to talk to (default: FANSCUT_URL or this config's server)")
     m.set_defaults(fn=_mcp)
     args = ap.parse_args(argv)
+    if args.cmd is None:  # FansCut.bat and the Windows shortcuts start it without a command
+        args = s.parse_args([], args)
     logs.setup(None)
     try:
+        if args.fn is _serve and not args.config:
+            _start_folder()
         cfg = config.load(args.config)
         if args.fn is _serve:  # the server also writes the rotating log file
             logs.setup(cfg.data_dir)

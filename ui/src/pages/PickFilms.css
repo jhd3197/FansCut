@@ -1,0 +1,10 @@
+.pick-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(138px, 44%), 1fr)); gap: 26px 22px; }
+.pick-grid button { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--porcelain); font: 500 15px/1.35 var(--font); text-align: left; cursor: pointer; }
+.pick-grid .pst { margin-bottom: 9px; border-radius: 7px; }
+.pick-grid button:hover .pst { outline: 3px solid var(--border-hover); outline-offset: 2px; }
+.pick-grid button[aria-pressed=true] .pst { outline: 4px solid var(--sky); outline-offset: 2px; }
+.pick-grid button:focus-visible { outline: 3px solid var(--sky-text); outline-offset: 8px; border-radius: 4px; }
+.pick-n { position: absolute; top: 8px; left: 8px; min-width: 34px; padding: 6px 8px; border-radius: 8px; background: var(--sky); color: var(--on-sky); font: 700 18px/1.2 var(--display); text-align: center; }
+.pick-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 24px; padding: 14px 0; background: var(--page); border-top: 1px solid var(--border); }
+.pick-bar .cta { flex: 0 1 340px; }
+@media (max-width: 760px) { .pick-bar { bottom: calc(61px + env(safe-area-inset-bottom)); } }

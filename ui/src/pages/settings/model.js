@@ -6,6 +6,9 @@
 // Backup, and About last.
 import { secretForTest } from '@marcarr/settings-kit';
 
+// An address of all the settings; /settings by itself is the short page.
+export const allSettings = ({ search, hash }) => Boolean(hash) || /[?&](section|tab)=/.test(search);
+
 export const SECTIONS = [
   { id: 'general', label: 'General' },
   { id: 'access', label: 'Access' },
@@ -13,6 +16,7 @@ export const SECTIONS = [
   { id: 'sources', label: 'Sources' },
   { id: 'ai', label: 'AI' },
   { id: 'tags', label: 'Tags' },
+  { id: 'programs', label: 'Programs' },
   { id: 'output', label: 'Output' },
   { id: 'plex-out', label: 'Add to Plex' },
   { id: 'render', label: 'Rendering' },

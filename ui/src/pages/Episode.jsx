@@ -5,7 +5,8 @@ import { useAct, useLoad } from '../lib/hooks.js';
 import { LABELS, SOURCE_NAMES } from '../lib/labels.js';
 import { TRIM_KINDS, TRIM_NAMES } from '../lib/timeline.js';
 import { fmtTime } from '../lib/time.js';
-import { CutTile, Crumbs, KV, Section, enc } from '../components/kit.jsx';
+import { CutTile, KV, Section, enc } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { CutBar, cutPieces } from '../components/Timeline.jsx';
 import { TRIM_TITLES, TrimFields } from '../components/TrimFields.jsx';
@@ -31,12 +32,13 @@ const channels = (n) => (n === 1 ? '1.0' : n === 2 ? '2.0' : n === 6 ? '5.1' : n
 const isEnglish = (code) => ['eng', 'en'].includes((code || '').toLowerCase());
 const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-// "Japanese and French. No English track." for the show page.
+// "Japanese and French. No English track." for the show page. A track without a language
+// could be English, so then nothing is said about it.
 export function audioSummary(probe) {
   const tracks = probe?.audio_tracks || [];
   if (!tracks.length) return null;
   const langs = [...new Set(tracks.map((t) => langName(t.language)))];
-  const english = tracks.some((t) => isEnglish(t.language));
+  const english = tracks.some((t) => isEnglish(t.language) || langName(t.language) === LANGS.und);
   return { text: `${and(langs)}.${english ? '' : ' No English track.'}`, english };
 }
 export function subtitleSummary(probe) {
@@ -145,32 +147,19 @@ export function EpisodePage() {
   const year = (i.air_date || '').slice(0, 4);
 
   return (
-    <div className="page" style={{ gap: 30 }}>
-      <div className="toolbar">
-        <Crumbs items={[['Library', '/library'], [series.title, showTo], [seasonName(ep.season), `${showTo}/season/${ep.season}`], [`Episode ${ep.number}`]]} />
-        <div className="row">
-          {i.prev ? <Link className="btn" to={`${showTo}/episode/${enc(i.prev)}`}>Previous</Link>
-            : <button type="button" className="btn" disabled>Previous</button>}
-          {i.next ? <Link className="btn" to={`${showTo}/episode/${enc(i.next)}`}>Next episode</Link>
-            : <button type="button" className="btn" disabled>Next episode</button>}
-        </div>
-      </div>
+    <div className="page">
+      <Top crumbs={[['Library', '/library'], [series.title, showTo], [seasonName(ep.season), `${showTo}/season/${ep.season}`]]}>
+        {i.prev && <Link className="btn" to={`${showTo}/episode/${enc(i.prev)}`}>Previous</Link>}
+        {i.next && <Link className="btn" to={`${showTo}/episode/${enc(i.next)}`}>Next episode</Link>}
+      </Top>
 
       <Notice msg={msg} onClose={clear} />
 
-      <div className="hero" style={{ gap: 28 }}>
-        <div style={{ width: 320, maxWidth: '100%', flex: 'none', aspectRatio: '16 / 9', borderRadius: 6, background: 'var(--poster)', border: '1px solid var(--line)', display: 'flex', alignItems: 'flex-end', padding: 14, boxSizing: 'border-box' }}>
-          <span className="mono tiny muted">{eid} · {fmtTime(d)}{!ep.has_file && <span className="c-danger"> · no file</span>}</span>
-        </div>
-        <div className="hero-body" style={{ gap: 14 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <h1 style={{ margin: 0, font: '600 24px/1.2 var(--font)' }}>{ep.title || eid}</h1>
-            <span className="mono muted" style={{ fontSize: 13 }}>{[eid, year, fmtTime(d), ep.label].filter(Boolean).join(' · ')}</span>
-          </div>
+      <Hero title={ep.title || eid} meta={[ep.title && eid, year, fmtTime(d), ep.label !== 'unknown' && ep.label].filter(Boolean).join(' · ')}>
           <KV rows={[
             ['Video', videoText(probe, i.file)],
-            ['Audio', audioText],
-            ['Subtitles', subText],
+            audioText !== '–' && ['Audio', audioText],
+            subText !== 'None' && ['Subtitles', subText],
             ['File', i.file ? <span className="mono tiny">{i.file}</span> : <span className="c-danger">Not on disk</span>],
             ['Label', (
               <span className="row wrap">
@@ -179,31 +168,29 @@ export function EpisodePage() {
                   <option value="">auto ({ep.override?.label ? 'from data' : ep.label})</option>
                   {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
                 </select>
-                <span className="muted tiny">{SOURCE_NAMES[ep.label_source] || ep.label_source}</span>
+                {ep.label !== 'unknown' && <span className="muted tiny">{SOURCE_NAMES[ep.label_source] || ep.label_source}</span>}
               </span>
             )],
-          ]} />
+          ].filter(Boolean)} />
           <div className="row wrap" style={{ gap: 10 }}>
             <label className="check" style={{ fontSize: 14 }} title={ep.include_reason}>
               <input type="checkbox" checked={ep.include} disabled={busy} style={{ accentColor: 'var(--accent)', margin: 0, width: 16, height: 16 }}
                 onChange={(e) => call('/override', 'PUT', { include: e.target.checked })} />
               Keep this episode in cuts
             </label>
-            <span className="muted tiny">{ep.include_reason}</span>
             {ep.override?.include != null && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => call('/override', 'PUT', { include: null })}>Use the preset’s choice</button>
             )}
           </div>
-        </div>
-      </div>
+      </Hero>
 
       <section className="section" aria-labelledby="e-trims">
         <div className="section-head" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <h2 id="e-trims">What gets cut</h2>
           <span className="mono" style={{ fontSize: 13 }}>
             {!ep.include ? <span className="muted">skipped in cuts ({ep.include_reason})</span>
-              : kept == null ? <span className="muted">{fmtTime(d)}</span>
-                : <><span className="muted">{fmtTime(d)} →</span> {fmtTime(kept)} <span className="c-accent">{diff(Math.max(d - kept, 0))}</span></>}
+              : kept == null || d - kept < 0.5 ? <span className="muted">{fmtTime(d)}</span>
+                : <><span className="muted">{fmtTime(d)} to</span> {fmtTime(kept)} <span className="c-accent">{diff(d - kept)}</span></>}
           </span>
         </div>
         <CutBar episode={episode} segments={segs} included={ep.include} height={28} radius={4} />
@@ -216,34 +203,27 @@ export function EpisodePage() {
           {i.cuts.length > 0 ? (
             <Link className="btn" to={`/cuts/${enc(i.cuts[0].id)}/edit`}
               title={`Edit this episode's place in “${i.cuts[0].title}”`}>Open in editor</Link>
-          ) : (
-            <Link className="btn" to={`${showTo}/season/${ep.season}`}>Back to {seasonName(ep.season).toLowerCase()}</Link>
-          )}
+          ) : null}
           <button type="button" className="btn" disabled={busy || !userTrims.length} onClick={resetAll}
             title="Forget your edits to the trims of this episode">Reset to detected</button>
         </div>
       </section>
 
       <section className="section" aria-labelledby="e-own">
-        <div className="section-head"><h2 id="e-own">My own cut</h2>{ep.segments && <span className="n">{ep.segments.length} segment(s)</span>}</div>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Ranges to keep, used exactly as given. Once set, they beat the preset and the trims above. Unticking “Keep” still drops the episode.
-        </p>
+        <div className="section-head"><h2 id="e-own">My own cut</h2>{ep.segments && <span className="n">{ep.segments.length}</span>}</div>
         <SegmentsFields key={JSON.stringify(ep.segments)} episode={episode}
           save={(segments) => call('/segments', 'PUT', { segments }, segments ? 'Segments saved' : 'Back to preset and trims')} />
       </section>
 
-      <Section id="e-cuts" title="Used in" count={i.cuts.length}>
-        {i.cuts.length === 0 ? <p className="muted" style={{ margin: 0 }}>No timeline uses this episode yet.</p> : (
+      {i.cuts.length > 0 && <Section id="e-cuts" title="Used in" count={i.cuts.length}>
           <div className="shelf">
             {i.cuts.map((c) => (
-              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} sub={series.title} tag="Timeline" kind="order"
+              <CutTile key={c.id} to={`/cuts/${enc(c.id)}`} title={c.title} tag="Timeline"
                 meta={`${c.parts} part(s) · ${c.minutes} min`} status={c.synced ? 'ready' : undefined}
                 note={c.synced ? 'Synced' : 'Not synced yet'} />
             ))}
           </div>
-        )}
-      </Section>
+      </Section>}
     </div>
   );
 }

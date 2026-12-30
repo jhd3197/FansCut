@@ -6,7 +6,8 @@ import { useAct, usePageTitle } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { Empty, ErrorBox, Loading } from '../components/ui.jsx';
-import { Crumbs, Section, enc } from '../components/kit.jsx';
+import { Section, enc } from '../components/kit.jsx';
+import { Top } from '../components/Top.jsx';
 import { TagChips, isShownTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
 import { frameUrl } from './Scenes.jsx';
 import './Sets.css';
@@ -99,15 +100,12 @@ export function Sets() {
   const { sets, error, reload } = useSets();
   const content = sets || [];
   return (
-    <div className="page page-wide" style={{ gap: 30 }}>
-      <div className="toolbar">
-        <Crumbs items={[['Sets']]} />
-        <button type="button" className="btn btn-primary btn-sm" disabled title="Coming soon">New set</button>
-      </div>
+    <div className="page">
+      <Top name="Sets" tabs="library" />
       <ErrorBox error={error} onRetry={reload} />
       {!sets && !error && <Loading />}
       {sets && sets.length === 0 && (
-        <Empty>No tagged moments yet. Tag scenes on a film's <Link to="/library">Scenes and tags</Link> page.</Empty>
+        <Empty>Nothing tagged yet. Open a film in your <Link to="/library">library</Link> to tag its scenes.</Empty>
       )}
       {content.length > 0 && <div className="set-grid">{content.map((s) => <SetCard key={s.tag} s={s} />)}</div>}
     </div>
@@ -131,9 +129,9 @@ export function SetDetail() {
   const { act, busy } = useAct();
   const navigate = useNavigate();
 
-  const crumbs = [['Sets', '/sets'], [name]];
-  if (rowsQ.error && !rowsQ.data) return <div className="page"><Crumbs items={crumbs} /><ErrorBox error={rowsQ.error} onRetry={rowsQ.reload} /></div>;
-  if (!rowsQ.data) return <div className="page"><Crumbs items={crumbs} /><Loading /></div>;
+  const crumbs = [['Library', '/library'], ['Sets', '/sets'], [name]];
+  if (rowsQ.error && !rowsQ.data) return <div className="page"><Top crumbs={crumbs} /><ErrorBox error={rowsQ.error} onRetry={rowsQ.reload} /></div>;
+  if (!rowsQ.data) return <div className="page"><Top crumbs={crumbs} /><Loading /></div>;
 
   const moments = (rowsQ.data.tags || []).filter((r) => r.status !== 'rejected');
   const film = new Map((filmsQ.data?.films || []).map((f) => [f.key, f]));
@@ -164,34 +162,20 @@ export function SetDetail() {
   });
 
   return (
-    <div className="page" style={{ gap: 30 }}>
-      <Crumbs items={crumbs} />
+    <div className="page">
+      <Top crumbs={crumbs} />
 
       {moments.length === 0 ? <Empty>No moments with this tag yet.</Empty> : (<>
-        <div className="stack" style={{ gap: 16 }}>
-          <ul className="facts">
-            <li><b>{moments.length}</b>{moments.length === 1 ? 'moment' : 'moments'}</li>
-            <li><b>{films.length}</b>{films.length === 1 ? 'film' : 'films'}</li>
-            <li><b>{fmtTime(total)}</b>total</li>
-            <li><b>{accepted.length}</b>accepted</li>
-            <li><b>{moments.length - accepted.length}</b>proposed</li>
-          </ul>
-          <div className="row wrap">
-            <span className="rule-chip"><span>tag is</span><b>{name}</b></span>
-            <Link className="tiny" to={tagTo(tag)}>All moments with this tag</Link>
-          </div>
-        </div>
+        <p className="muted" style={{ margin: 0 }}>{plural(moments.length, 'moment')} in {plural(films.length, 'film')}, {fmtTime(total)}. {accepted.length} accepted. <Link to={tagTo(tag)}>See them all</Link></p>
 
-        <Section id="set-export" title="Export">
+        <Section id="set-export" title="Make a cut">
           <div className="row wrap">
             {[...perCollection.keys()].sort().map((c) => (
               <button key={c} type="button" className="btn btn-primary" disabled={busy}
                 title={`A cut of the ${perCollection.get(c)} accepted moments in ${c}`}
-                onClick={() => makeCut(c)}>Cut: {c}</button>
+                onClick={() => makeCut(c)}>{c}</button>
             ))}
-            {perCollection.size === 0 && <span className="muted tiny">Accept moments in a collection's films to make a cut.</span>}
-            <button type="button" className="btn" disabled title="Coming soon">Plex collection</button>
-            <button type="button" className="btn" disabled title="Coming soon">Marker file</button>
+            {perCollection.size === 0 && <span className="muted">Accept some moments first.</span>}
           </div>
         </Section>
 
@@ -203,7 +187,7 @@ export function SetDetail() {
                 {films.map((f) => (
                   <tr key={f.key}>
                     <td><Link to={`/movies/${enc(f.key)}`}>{f.title}</Link>{f.year ? <span className="muted"> {f.year}</span> : null}</td>
-                    <td>{f.collections.length ? f.collections.join(', ') : <span className="muted">—</span>}</td>
+                    <td>{f.collections.length ? f.collections.join(', ') : <span className="muted">None</span>}</td>
                     <td className="num">{f.moments}</td>
                     <td className="num">{f.accepted}</td>
                     <td className="num mono">{fmtTime(f.seconds)}</td>

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from fanscut.render import plan
 from fanscut.server import create_app
 from tests.conftest import make_video, needs_ffmpeg
 
@@ -157,3 +158,51 @@ def test_missing_source_fails_loudly(tl_client):
     tl_client.core.worker.run_pending()
     r = tl_client.post(f"/api/timelines/{tid}/render", json={"dry_run": True})
     assert r.status_code == 400 and "no file" in r.json()["detail"]
+
+
+def test_a_changed_cut_is_built_from_its_film_and_the_new_scenes(tl_client, cfg, monkeypatch):
+    monkeypatch.setattr(plan, "OPEN_PIXELS", 1)  # each scene is a piece
+    doc = deepcopy(TL)
+    del doc["parts"][1]
+    scenes = doc["parts"][0]["segments"] = [
+        {"src": "S01E03", "start": 1.0, "end": 4.0},
+        {"src": "S01E01", "start": 0.5, "end": 3.5, "xfade_ms": 200},  # can't just be copied
+        {"src": "S01E02", "start": 2.0, "end": 5.5}]
+    tid = tl_client.post(f"/api/series/{KEY}/timelines", json=doc).json()["id"]
+
+    def build(**body):
+        tl_client.post(f"/api/timelines/{tid}/sync")
+        tl_client.core.worker.run_pending()
+        job = tl_client.post(f"/api/timelines/{tid}/render", json=body).json()
+        tl_client.core.worker.run_pending()
+        done = tl_client.get(f"/api/jobs/{job['id']}").json()
+        assert done["status"] == "done", done["message"]
+        return done["result"]
+
+    first = build()
+    assert first["stats"][0]["copied"] == 0
+    scenes.insert(0, {"src": "S01E01", "start": 4.0, "end": 5.0})
+    assert tl_client.put(f"/api/timelines/{tid}", json=doc).status_code == 200
+    tl_client.post(f"/api/timelines/{tid}/sync")
+    tl_client.core.worker.run_pending()
+    est = tl_client.get(f"/api/timelines/{tid}/estimate").json()
+    assert est["best"]["copied"] >= 9
+    # what is copied is as big as it is in the film that is there
+    size = Path(first["outputs"][0]).stat().st_size
+    assert 0.8 * size < est["best"]["bytes"] < 1.4 * size
+    again = build()
+    assert again["cached"] == 0 and again["outputs"] == first["outputs"]
+    assert 9 <= again["stats"][0]["copied"] <= 10 and "from the film before" in again["message"]
+    assert _chapters(again["outputs"][0]) == ["S01E01", "S01E03", "S01E01", "S01E02"]
+    assert not list(Path(again["outputs"][0]).parent.glob(".*pieces"))
+    assert all("pieces" not in r for r in tl_client.core.list_renders())
+    speed = tl_client.core._measured_speed("encode", "sd", False)  # noqa: SLF001
+    assert speed == pytest.approx(first["stats"][0]["runtime"] / first["stats"][0]["seconds"])
+
+    # "Render again" makes all of it, and so does a film that isn't the one we made
+    assert build(refresh=True)["stats"][0]["copied"] == 0
+    scenes.pop(0)
+    tl_client.put(f"/api/timelines/{tid}", json=doc)
+    with open(again["outputs"][0], "ab") as f:
+        f.write(b"\0")
+    assert build()["stats"][0]["copied"] == 0

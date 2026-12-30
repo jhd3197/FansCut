@@ -13,7 +13,7 @@ const MIN_PIECE = 0.05;
 // -- timing (pure) ----------------------------------------------------------------------
 
 // Every clip window of the cut in play order: {n (segment), src, key (null: not in the
-// library), a, b (film time), at (cut time), dur}.
+// library), a, b (film time), at (cut time), dur}. A ready-made one has its clip's `url`.
 export function cutPieces(segs, filmOf, max = CLIP_MAX) {
   const out = [];
   for (const s of segs || []) {
@@ -26,7 +26,7 @@ export function cutPieces(segs, filmOf, max = CLIP_MAX) {
   return out;
 }
 
-export const canPlay = (p, bad) => Boolean(p?.key) && p.dur > MIN_PIECE && !bad?.has(p);
+export const canPlay = (p, bad) => Boolean(p?.key || p?.url) && p.dur > MIN_PIECE && !bad?.has(p);
 
 // The first piece at or after i that can play, or -1.
 export function playableFrom(pieces, i, bad) {
@@ -112,26 +112,30 @@ class Stale extends Error {}
 // -- the player -------------------------------------------------------------------------
 
 // `start` is the segment to open on; `onSegment(n)` reports the segment playing; the ref
-// gets { seekSegment(n, play), seekTime(t, play) } for a list beside it.
-export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSegment, ref }) {
+// gets { seekSegment(n, play), seekTime(t, play) } for a list beside it. `ready`: {pieces,
+// blocks, total} from the server in place of `segs` and `filmOf`; then only the first clip is
+// fetched before somebody presses Play. `cover`: the picture to show until then.
+export function CutPlayer({ id, segs, filmOf, ready, cover, srcOrder, srcName, start = 1, onSegment, ref }) {
   // Kept while what plays is the same: a refetched doc or film list must not restart it.
-  const fresh = useMemo(() => cutPieces(segs, filmOf), [segs, filmOf]);
-  const sig = fresh.map((x) => `${x.n}|${x.key}|${x.a}|${x.b}`).join(';');
+  const fresh = useMemo(() => ready?.pieces || cutPieces(segs, filmOf), [ready, segs, filmOf]);
+  const sig = fresh.map((x) => x.url || `${x.n}|${x.key}|${x.a}|${x.b}`).join(';');
   const [held, setHeld] = useState({ sig, pieces: fresh });
   const pieces = held.sig === sig ? held.pieces : fresh;
-  const total = (segs || []).reduce((t, s) => t + s.dur, 0);
+  const total = ready?.total ?? (segs || []).reduce((t, s) => t + s.dur, 0);
   const colourOf = useMemo(() => {
     const out = {};
     (srcOrder || []).forEach((s, i) => { out[s] = SRC_COLOURS[i % SRC_COLOURS.length]; });
     return out;
   }, [srcOrder]);
-  const blocks = barBlocks(segs, filmOf, total);
+  const blocks = ready?.blocks || barBlocks(segs, filmOf, total);
+  const lazy = useRef(Boolean(ready));
 
   const [t, setT] = useState(() => segmentStart(pieces, start));
   const [cur, setCur] = useState(null); // piece index on screen
   const [playing, setPlaying] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [shown, setShown] = useState(false); // a video has a frame up
+  const [started, setStarted] = useState(false);
   const [drag, setDrag] = useState(null); // cut time under the pointer while scrubbing
   if (held.sig !== sig) { // another cut (or reordered): back to the chosen segment
     setHeld({ sig, pieces: fresh });
@@ -159,7 +163,7 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
       gen: 0, playing: false, handing: false, bad: new Set(), raf: 0, edge: 0, alive: true, lastN: null,
     };
     E.current = S;
-    const urlOf = (i) => clipUrl(pieces[i].key, pieces[i].a, pieces[i].b);
+    const urlOf = (i) => pieces[i].url || clipUrl(pieces[i].key, pieces[i].a, pieces[i].b);
     const report = (i) => {
       setCur(i);
       const n = pieces[i]?.n;
@@ -204,6 +208,7 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
     // The spare slot holds the next piece after the one on screen, at its first frame;
     // the piece after that is cut on the server ahead of time.
     const prime = () => {
+      if (lazy.current && !S.playing) return;
       const k = 1 - S.active;
       const here = S.slot[S.active].i;
       if (here == null) return;
@@ -399,6 +404,7 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
   }), [pieces]);
 
   const any = playableFrom(pieces, 0) >= 0;
+  if (playing && !waiting && shown && !started) setStarted(true);
   const at = drag ?? t;
   const p = pieces[cur ?? pieceAt(pieces, at)];
   const timeAtX = (x) => {
@@ -414,11 +420,17 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
       api.current?.seek(Math.min(Math.max(now + (e.key === 'ArrowLeft' ? -5 : 5), 0), total));
     }
   };
-  const still = p ? sourceFrameUrl(id, p.src, p.a + Math.min(0.5, p.dur / 2)) : null;
-  const bar = (cls) => blocks.map((b) => (
-    <i key={b.n} className={`${cls}${b.on ? '' : ' cp-off'}`}
+  const still = p && !ready ? sourceFrameUrl(id, p.src, p.a + Math.min(0.5, p.dur / 2)) : null;
+  const bar = (cls) => blocks.map((b, i) => (
+    <i key={b.n ?? i} className={`${cls}${b.on ? '' : ' cp-off'}`}
       style={{ left: `${b.left}%`, width: `${b.width}%`, background: b.on ? colourOf[b.src] : undefined }} />
   ));
+  const said = (b) => [b.n, srcName(b.src)].filter(Boolean).join(' · ');
+  const film = ready ? blocks.findLast((b) => (b.left / 100) * total <= at + 1e-3) || blocks[0] : p;
+  const full = (e) => {
+    const box = e.currentTarget.closest('.cp');
+    if (document.fullscreenElement) document.exitFullscreen(); else box.requestFullscreen?.().catch(() => {});
+  };
   const pct = total ? (at / total) * 100 : 0;
 
   return (
@@ -427,6 +439,7 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
         {!shown && still && <img src={still} alt="" />}
         <video ref={v0} className="cp-v" preload="auto" playsInline disablePictureInPicture />
         <video ref={v1} className="cp-v" preload="auto" playsInline disablePictureInPicture />
+        {cover && !started && <img className="cp-cover" src={cover} alt="" onError={(e) => { e.currentTarget.hidden = true; }} />}
         {waiting && <span className="cp-spin" role="status" aria-label="Loading" />}
         {!playing && !waiting && any && <span className="cp-big" aria-hidden="true">▶</span>}
       </div>
@@ -449,9 +462,9 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
         onPointerCancel={() => { dragging.current = false; setDrag(null); }}>
         <div className="cp-track">{bar('cp-blk')}</div>
         <div className="cp-track cp-done" style={{ clipPath: `inset(0 ${100 - pct}% 0 0)` }}>{bar('cp-blk')}</div>
-        {blocks.map((b) => (
-          <span key={b.n} className="cp-hit" style={{ left: `${b.left}%`, width: `${b.width}%` }}
-            title={`${b.n} · ${srcName(b.src)}${b.on ? '' : ' · not in your library'}`} />
+        {blocks.map((b, i) => (
+          <span key={b.n ?? i} className="cp-hit" style={{ left: `${b.left}%`, width: `${b.width}%` }}
+            title={`${said(b)}${b.on ? '' : ' · not in your library'}`} />
         ))}
         <b className="cp-head" style={{ left: `${pct}%` }} />
       </div>
@@ -459,7 +472,8 @@ export function CutPlayer({ id, segs, filmOf, srcOrder, srcName, start = 1, onSe
         <button type="button" className="btn btn-sm btn-primary cp-play" disabled={!any}
           onClick={() => api.current?.toggle()}>{playing ? 'Pause' : 'Play'}</button>
         <span className="mono tiny">{fmtTime(at)} / {fmtTime(total)}</span>
-        {p && <span className="tiny muted cp-now">{p.n} · {srcName(p.src)}</span>}
+        {film && <span className="tiny muted cp-now">{said(film)}</span>}
+        {document.fullscreenEnabled && <button type="button" className="btn btn-sm btn-quiet cp-full" onClick={full}>Full screen</button>}
       </div>
     </div>
   );

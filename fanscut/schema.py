@@ -268,15 +268,97 @@ def _v13() -> str:
     return "ALTER TABLE scene_tags ADD COLUMN moved_at TEXT;"
 
 
+def _v14() -> str:
+    # Virtual movies: several films served as one file, with nothing copied. `doc` is what
+    # the user chose; `built` is what "prepare" found (files, sizes, cut times, problems).
+    return """
+        CREATE TABLE virtuals (
+            id         TEXT PRIMARY KEY,
+            title      TEXT NOT NULL,
+            doc        TEXT NOT NULL,              -- films, credits, intermission (JSON)
+            built      TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE mkv_facts (                   -- slow to find out, good until the file changes
+            path  TEXT NOT NULL,
+            kind  TEXT NOT NULL,                   -- "index", "area" or "track-<number>"
+            mtime REAL NOT NULL,
+            size  INTEGER NOT NULL,
+            data  BLOB NOT NULL,
+            PRIMARY KEY (path, kind)
+        );
+        CREATE TABLE virtual_sets (                -- film series in the library, checked
+            id         TEXT PRIMARY KEY,
+            films      TEXT NOT NULL,              -- [[library key, file], ...] (JSON)
+            sig        TEXT NOT NULL,              -- of every file that could be played
+            result     TEXT NOT NULL,              -- do they fit together (JSON)
+            checked_at TEXT NOT NULL
+        );
+    """
+
+
+def _v15() -> str:
+    # Categories (Magic, Heists): `doc` is what the user changed and switched on, `remote`
+    # the collections made for it in Plex and Jellyfin, with the items put in them.
+    return """
+        CREATE TABLE categories (
+            id         TEXT PRIMARY KEY,           -- a list's id, "cuts", or a random one
+            name       TEXT NOT NULL DEFAULT '',   -- '' = the list's own
+            doc        TEXT NOT NULL DEFAULT '{}',
+            remote     TEXT NOT NULL DEFAULT '{}',
+            problems   TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        );
+    """
+
+
+def _v16() -> str:
+    # Shows as virtual movies: where each episode's story seems to start and end, by
+    # episode (virtual/points.py). What the user accepts is saved in `doc`.
+    return """
+        ALTER TABLE virtuals ADD COLUMN points TEXT NOT NULL DEFAULT '{}';
+    """
+
+
+def _v17() -> str:
+    # Sharing with the community, one row per cut of the user's. With `key`: the user shared it
+    # (or tried to), and the key changes it or takes it down. With `cut` alone: it came from
+    # the community. With neither: "Not now", so it is not asked again.
+    return """
+        CREATE TABLE shares (
+            ref        TEXT PRIMARY KEY,           -- "virtual:<id>" or "timeline:<id>"
+            cut        TEXT NOT NULL DEFAULT '',   -- its id in the community
+            key        TEXT NOT NULL DEFAULT '',
+            doc        TEXT NOT NULL DEFAULT '{}', -- name, note, by, and what was sent
+            updated_at TEXT NOT NULL
+        );
+    """
+
+
+def _v18() -> str:
+    # What the pieces of a long film show (render/reuse.py): when its cut changes, the next
+    # build copies the ones that stayed the same. JSON; empty = made in one go.
+    return "ALTER TABLE renders ADD COLUMN pieces TEXT NOT NULL DEFAULT '';"
+
+
+def _v19() -> str:
+    # A repo can hold more than its main cut: which of its files this one came from.
+    return "ALTER TABLE installs ADD COLUMN path TEXT NOT NULL DEFAULT 'fanscut.json';"
+
+
 MIGRATIONS: list[Callable[[], str]] = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11,
-                                       _v12, _v13]
+                                       _v12, _v13, _v14, _v15, _v16, _v17, _v18, _v19]
 
 
 
-# Two lanes, so a long render does not hold up quick work: "heavy" (renders) and
-# "light" (detection, syncs, lookups), one job at a time in each.
-HEAVY = frozenset({"render", "timeline_render"})
-LANES: dict[str, str] = {kind: "heavy" for kind in HEAVY}
+# Four lanes, so a long render does not hold up quick work: "heavy" (renders), "light"
+# (detection, syncs, lookups), "look" (going over the whole library, or all of a film) and
+# "sharpen" (better copies, which can take days), one job at a time in each.
+HEAVY = frozenset({"render", "timeline_render", "virtual_copies"})
+LANES: dict[str, str] = {**{kind: "heavy" for kind in HEAVY}, "virtual_find": "look",
+                         "scene_index": "look",
+                         "virtual_sharpen": "sharpen"}
 
 
 class Database(_db.Database):
@@ -310,8 +392,8 @@ def job_store(db: _db.Database) -> JobStore:
 def worker(store: JobStore, handlers: Mapping[str, Handler],
            on_finish: Finished | None = None) -> Worker:
     """One thread per lane; nothing pauses."""
-    return Worker(store, handlers, on_finish, threads={"heavy": 1, "light": 1}, pausable=(),
-                  name="fanscut-worker")
+    return Worker(store, handlers, on_finish, pausable=(),
+                  threads={"heavy": 1, "light": 1, "look": 1, "sharpen": 1}, name="fanscut-worker")
 
 
 __all__ = ["HEAVY", "LANES", "MIGRATIONS", "Database", "dumps", "job_store", "worker"]
