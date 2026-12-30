@@ -7,10 +7,21 @@ import { database } from './local.mjs';
 import worker, { slug } from './worker.js';
 
 const file = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const READY = ['thaw', 'stag', 'hike'].map((n) => file(`../fanscut/virtual/ready/${n}.json`).cut);
+// Movies that play whole films or episodes one after the other, with prints as long as real ones.
+const PRINTS = { a: `a1:${'Vp1K'.repeat(170)}`, v: `v1:${'MGjY'.repeat(86)}` };
+const joined = (title, sources, series = {}) => ({
+  schema: 2, kind: 'timeline', title, series: { title, ...series }, sources,
+  parts: [{ title, segments: Object.entries(sources).map(([src, { duration }], i) => ({
+    src, start: i ? 40.5 : 0, end: duration - 60, anchors: { ...(i && { start: PRINTS }), end: PRINTS },
+    ...(i && { transition: { type: 'join', style: i % 2 ? 'blend' : 'cut' } }),
+  })) }],
+});
+const many = (n, name, source) => Object.fromEntries(Array.from({ length: n }, (_, i) => [name(i + 1), source(i + 1)]));
+const SHOW = joined('Harbor Lights', many(61, (i) => `S01E${String(i).padStart(2, '0')}`, (i) => ({ duration: 1400 + i / 8 })), { year: 2019, tvdb_id: 4242 });
+const FILMS = joined('Low Tide', many(8, (i) => `M90${i}`, (i) => ({ duration: 8200 + i, kind: 'movie', tmdb: 900 + i })));
 const FULL = file('../tests/fixtures/shared-cut.json'); // tests/test_shares.py reads it too
 // Those have no film titles in them. One that somebody shares has the ones from their library.
-const TIDES = structuredClone(READY[1]);
+const TIDES = structuredClone(FILMS);
 TIDES.title = 'All the Tides';
 Object.values(TIDES.sources).forEach((s, i) => { s.note = `Tide Pool ${i + 1}`; });
 const KEY = 'k'.repeat(40);
@@ -31,7 +42,7 @@ function service(vars = {}) {
 }
 
 test('real cut files come out as they went in', () => {
-  for (const cut of READY) assert.deepEqual(read({ cut, made: 'joined' }).cut, cut);
+  for (const cut of [SHOW, FILMS]) assert.deepEqual(read({ cut, made: 'joined' }).cut, cut);
   assert.deepEqual(read({ cut: FULL, made: 'scenes' }).cut, FULL);
 });
 
@@ -46,8 +57,8 @@ test('the list says what a cut needs', () => {
   assert.equal(entry.by, 'Mina');
   assert.equal(entry.count, 8);
   assert.equal(entry.sources.length, 8);
-  assert.deepEqual(entry.sources[0], { tmdb: 671, title: 'Tide Pool 1' });
-  assert.deepEqual(read({ cut: READY[0], made: 'joined' }).entry.sources, [{ title: 'Thaw', year: 2005, tvdb: 74852, episodes: 61 }]);
+  assert.deepEqual(entry.sources[0], { tmdb: 901, title: 'Tide Pool 1' });
+  assert.deepEqual(read({ cut: SHOW, made: 'joined' }).entry.sources, [{ title: 'Harbor Lights', year: 2019, tvdb: 4242, episodes: 61 }]);
   assert.deepEqual(read({ cut: FULL, made: 'scenes' }).entry.sources, [
     { title: 'Harbor Lights', year: 2019, tvdb: 4242, episodes: 2 },
     { tmdb: 603, title: 'Harbor Lights: The Film', edition: 'Extended' },
@@ -62,7 +73,7 @@ test('anything else is refused', () => {
     'data hidden in a scene': change((c) => { c.parts[0].segments[0].data = 'AAAA'; }),
     'a poster link': change((c) => { c.poster = 'https://example.org/x.jpg'; }),
     'a link in the name': change((c) => { c.title = 'Watch at www.example.org'; }),
-    'a link in a film name': change((c) => { c.sources.M671.note = 'http://example.org'; }),
+    'a link in a film name': change((c) => { c.sources.M901.note = 'http://example.org'; }),
     'a long name': change((c) => { c.title = 'x'.repeat(81); }),
     'a hidden character': change((c) => { c.title = 'Tide\u202ePool'; }),
     'a source that is not there': change((c) => { c.parts[0].segments[0].src = 'M1'; }),

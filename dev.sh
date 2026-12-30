@@ -8,7 +8,7 @@
 #   ./dev.sh ui             UI dev server with live reload (http://127.0.0.1:5464,
 #                           proxies /api to a running `./dev.sh serve`)
 #   ./dev.sh validate       everything CI runs: ruff, mypy, pytest, UI lint, typecheck,
-#                           UI tests and the UI build
+#                           UI tests, the UI build and the community service's tests
 #   ./dev.sh check          same as validate
 #   ./dev.sh test-web       UI lint and UI tests (Vitest)
 #   ./dev.sh cli <args...>  pass through to the fanscut CLI
@@ -73,6 +73,7 @@ case "$cmd" in
         step "ui typecheck" ui npm run typecheck
         step "ui test" ui npm test
         step "ui build" ui npm run build
+        step "community test" node --test community/worker.test.mjs
         printf '\nall good\n'
         ;;
     test-web)
