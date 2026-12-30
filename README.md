@@ -20,6 +20,7 @@
 <p align="center">
   <strong><a href="https://github.com/jhd3197/FansCut/releases/latest">Download FansCut</a></strong> ·
   <a href="#start-with-one-thats-ready">Try a ready cut</a> ·
+  <a href="https://fanscut.com/community/">Community</a> ·
   <a href="#make-your-own-with-ai">Make one with AI</a> ·
   <a href="#put-it-on-a-server">Docker</a> ·
   <a href="https://fanscut.com">Website</a>
@@ -32,10 +33,18 @@ your own movies, and FansCut makes the new one from them on your computer. Your 
 
 ## Start with one that’s ready
 
-<a href="https://github.com/jhd3197/took"><img src="docs/screenshots/readme-took.webp" width="100%" alt="Took: a dragon flies past a mountain at sunset, with a road leading up to it" /></a>
+<p align="center">
+  <a href="https://github.com/jhd3197/took"><img src="https://raw.githubusercontent.com/jhd3197/took/main/assets/poster.jpg" width="31%" alt="Took · A winding road leads to a mountain beneath a dragon" /></a>
+  <a href="https://github.com/jhd3197/leaf"><img src="https://raw.githubusercontent.com/jhd3197/leaf/main/assets/poster.jpg" width="31%" alt="Leaf Cut · Four travelers look out over their village" /></a>
+  <a href="https://github.com/jhd3197/waltz"><img src="https://raw.githubusercontent.com/jhd3197/waltz/main/assets/poster.jpg" width="31%" alt="Waltz · A golden bird flies out of a pop-up book" /></a>
+</p>
 
-[Took](https://github.com/jhd3197/took) turns three long films into one movie of 5 h 12 min. Open it in FansCut, watch the
-scenes from your own copies, and press one button to make it.
+- **[Took](https://github.com/jhd3197/took)** follows a book’s 19 chapters through three extended films, all in one 5 h 12 min cut.
+- **[Leaf Cut](https://github.com/jhd3197/leaf)** turns 80 episodes into two movies. The recaps go and the quiet scenes stay. Volume II is a draft.
+- **[Waltz](https://github.com/jhd3197/waltz)** brings together 25 songs from 17 animated films in five volumes. Fireworks in one film light the way into the next.
+
+Choose a poster to see which files you need. **[Open FansCut Community](https://fanscut.com/community/)** to see
+what you can make from your library, or browse the [community repository](https://github.com/jhd3197/fanscut-community).
 
 ## Make your own with AI
 
