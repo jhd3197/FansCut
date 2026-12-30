@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import responses
 from fastapi.testclient import TestClient
+from marcarr.common.errors import FFmpegError
 
 from fanscut.library.scan import list_folder_series, list_movies_folder
 from fanscut.server import create_app
@@ -164,7 +165,8 @@ def test_a_teaser_goes_under_its_film(client, plex, films):
     assert seen["job"]["message"] == "It is in Plex, under Tide Pool"
     assert seen["under"] == "Tide Pool" and seen["added"] == {"library": "Movies"}
     assert there(films / POOL) == ["Tide Pool (2001) {tmdb-901}.mkv", "Trailers/Teaser.mkv"]
-    assert (films / POOL / "Trailers" / "Teaser.mkv").read_bytes() == out.read_bytes()
+    copy = films / POOL / "Trailers" / "Teaser.mkv"
+    assert tracks(client, copy) == [("subrip", "und", False)] and not tracks(client, out)
     # no library of its own, not in the collection of cuts, and the button opens the film
     assert [s["title"] for s in plex.sections] == ["Movies", "TV Shows"]
     assert not [c for c in plex.calls if "collections" in c[1]]
@@ -240,7 +242,7 @@ def test_it_says_what_is_in_the_way(client, plex, films, monkeypatch):
     assert done["status"] == "failed" and "can't write in" in done["message"]
     build(client, tid)
     with monkeypatch.context() as m:
-        m.setattr(teaser.shutil, "copyfile", no)
+        m.setattr(teaser.subs, "copy_with", no)
         said = add(client, tid)["job"]
     assert said["status"] == "failed" and "Put " in said["message"]
     assert there(films / POOL) == ["Tide Pool (2001) {tmdb-901}.mkv"]
@@ -389,6 +391,56 @@ def test_an_extra_goes_under_its_cut(client, plex, tmp_path):
     assert sorted(m["title"] for m in films) == ["Tide Pool", "Tide Pool Two"]
     client.delete(f"/api/timelines/{trailer}")
     assert not (movie.parent / "Trailers").exists() and movie.is_file()
+
+
+def tracks(client, f: Path) -> list[tuple[str, str, bool]]:
+    return [(t["codec"], t["language"] or "und", t["forced"])
+            for t in client.core.prober(str(f))["subtitle_tracks"]]
+
+
+@needs_ffmpeg
+def test_the_subtitles_of_a_trailer_are_in_the_copy(client, plex, films):
+    """Plex reads none that lie next to it."""
+    for n, said in (("en", "Low tide."), ("en.forced", "(a sign)"), ("de", "Ebbe.")):
+        (films / POOL / f"{POOL}.{n}.srt").write_text(
+            f"1\n00:00:01,200 --> 00:00:01,900\n{said}\n", encoding="utf-8")
+    tid = cut(client)
+    out = Path(build(client, tid, to_plex=True)["outputs"][0])
+    assert len(list(out.parent.glob("*.srt"))) == 4  # the film has one inside, too
+    copy = films / POOL / "Trailers" / "Teaser.mkv"
+    want = sorted([("subrip", "eng", False), ("subrip", "eng", True), ("subrip", "deu", False),
+                   ("subrip", "und", False)])
+    assert sorted(tracks(client, copy)) == want and not tracks(client, out)
+    assert not list(copy.parent.glob("*.srt"))
+    item = client.core.plex_items("cut")[0]
+    assert item["detail"]["subtitles"] == 4
+
+    # one that went there with 0.1.17 has none: FansCut makes that copy again, once
+    copy.write_bytes(out.read_bytes())
+    now = copy.stat()
+    old = {**item["detail"], "size": now.st_size, "mtime": now.st_mtime_ns}
+    del old["subtitles"]
+    client.core._remember_plex("cut", tid, item["rating_key"], item["title"], old)
+    trailers = client.core.built_in_plex.trailers
+    trailers.mend()
+    client.core.worker.run_pending()
+    assert sorted(tracks(client, copy)) == want
+    jobs = len(client.core.jobs.list(limit=200))
+    trailers.mend()
+    assert len(client.core.jobs.list(limit=200)) == jobs
+
+
+@needs_ffmpeg
+def test_a_copy_without_subtitles_is_better_than_none(client, plex, films, monkeypatch):
+    (films / POOL / f"{POOL}.en.srt").write_text(
+        "1\n00:00:01,200 --> 00:00:01,900\nLow tide.\n", encoding="utf-8")
+
+    def no(*_a, **_k):
+        raise FFmpegError("no space for that")
+
+    monkeypatch.setattr(teaser.subs, "run_capture", no)
+    out = Path(build(client, cut(client), to_plex=True)["outputs"][0])
+    assert (films / POOL / "Trailers" / "Teaser.mkv").read_bytes() == out.read_bytes()
 
 
 @needs_ffmpeg

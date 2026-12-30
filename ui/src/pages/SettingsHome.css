@@ -1,3 +1,4 @@
+.page.set-home { max-width: 1120px; } /* as wide as All, so the tabs stay where they are */
 .set-part { display: flex; flex-direction: column; gap: 14px; }
 .set-part section { margin-top: 30px; }
 .set-part section .conn { margin-top: 16px; }

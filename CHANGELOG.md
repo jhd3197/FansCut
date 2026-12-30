@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+**A cut shows what you get before you make it.** Its page plays the movie from your own films, scene
+after scene, and says which film is on. Once the movie is made, the page plays that. Captions,
+changed sound and effects are only in the finished movie, and the page says so.
+
+**Trailers, songs and shorts have a poster of their own.** They all wore the poster of the movie they
+came with. Now each one shows a scene from itself, unless its maker gave it a poster. **Another
+scene** under the poster changes it with one click, and **Choose** takes a picture of yours. What is in
+Plex already keeps the poster it has there.
+
+**Trailers, songs and shorts keep their subtitles in Plex.** Plex reads no subtitle files next to
+them, so FansCut puts the subtitles in the video there. It does that by itself for the ones it already
+added, as long as the video it made is still where it was.
+
+**Pages stand in the middle of a large screen.** On a 4K screen everything stood on the left.
+
+**Pick an AI model from a list.** **Settings**, then **AI**, lists the models your keys, your Ollama and your
+Claude Code or Codex login can use, with a search and a **Try it** button. There is one key per
+provider, so the model that reads and the one that looks at pictures can come from different ones.
+What you set up before keeps working. The address of a server of your own is under **A server of
+your own**.
+
+**The popcorn crowd is drawn live.** People move and throw popcorn when a movie is ready, and leave
+sooner. A click anywhere or Escape sends them away. A movie that got ready while FansCut was closed
+shows one line, and no crowd.
+
+One film that can't be read, such as a broken download, no longer empties the **Ideas** page.
+
 A cut made from the episodes of a show finds them in a plain folder, without Plex or Sonarr. Before,
 its page said that all of them were missing. The page also says which show it needs, speaks of
 episodes and not of films, and opens faster for a long show.

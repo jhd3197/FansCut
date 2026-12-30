@@ -16,9 +16,10 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from marcarr.client import APIError, MarcarrClient
 from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
 from marcarr.common.errors import AppError, ClientError
+from marcarr.common.redact import add_secrets, scrub
 from pydantic import BaseModel
 
-from .. import __version__, config, doctor, logs
+from .. import __version__, ai, config, doctor, logs
 from ..jellyfin import JellyfinClient
 from ..security import rate_limit
 from . import CoreDep
@@ -230,6 +231,46 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
         log.warning("connection test for %s failed: %s", service, exc)
         return {"ok": False, "message": "could not connect"}
     raise AppError(f"unknown service {service!r}")
+
+
+class AIBody(BaseModel):
+    """The AI settings as they are on the page, saved or not."""
+
+    ai: dict[str, Any] = {}
+
+
+def _ai_settings(core: Any, body: AIBody) -> config.AICfg:
+    cfg: config.AICfg = config.merge_update(core.cfg, {"ai": body.ai}).ai
+    now = core.cfg.ai
+    # as in _secret_for: the saved key only goes to the saved address
+    if cfg.base_url and cfg.api_key == now.api_key and cfg.api_key:
+        _secret_for(cfg.base_url, now.base_url, None, now.api_key)
+    return cfg
+
+
+@router.post("/api/ai/models", tags=["settings"],
+             dependencies=[Depends(rate_limit("ai-models", 30, 60))])
+def ai_models(core: CoreDep, body: AIBody, refresh: bool = False) -> dict[str, Any]:
+    """The models these settings can use, by provider, and the providers that take a key.
+    Takes the page's settings, so a key counts before it is saved."""
+    try:
+        return ai.models(_ai_settings(core, body), refresh)
+    except ValueError as exc:
+        raise AppError(str(exc)) from exc
+
+
+@router.post("/api/ai/try", tags=["settings"],
+             dependencies=[Depends(rate_limit("ai-try", 10, 60))])
+def ai_try(core: CoreDep, body: AIBody) -> dict[str, Any]:
+    """Ask the chosen model one short question; never raises for what the model did."""
+    t0 = time.monotonic()
+    try:
+        cfg = _ai_settings(core, body)
+        add_secrets([cfg.api_key, *cfg.keys.values()])  # one that isn't saved yet, too
+        name = ai.try_model(cfg)
+    except (ai.AIError, ValueError) as exc:
+        return {"ok": False, "message": scrub(str(exc))[:300]}
+    return {"ok": True, "message": f"{name} answered in {time.monotonic() - t0:.1f} s"}
 
 
 def _arr_extras(client: Any) -> dict[str, Any]:

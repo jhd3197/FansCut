@@ -211,7 +211,9 @@ follow the cut as Plex sidecars (forced tracks stay forced). They go with what y
 a line borrowed from another scene (`audio.src`) brings its subtitle, and a J-cut or L-cut
 moves it with the sound. A film without a text track in a language gets it from a file next to
 it, named `Film.en.srt`, `Film.en.forced.srt` or `Film.en.sdh.srt`; picture subtitles (PGS,
-VobSub) can't follow a cut. With `render.effectcraft_cli` set, segment grades go through
+VobSub) can't follow a cut. A trailer, a song or a short
+that goes under its film in Plex has them in the video instead, because Plex reads no files next
+to those. With `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.
 
 ## Scenes over a sound

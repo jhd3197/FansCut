@@ -73,10 +73,11 @@ function Making({ cfg, reload }) {
 }
 
 function Ai() {
+  const { model } = useApi('/settings', { quiet: true }).data?.ai || {};
   return (
     <ul className="set-rows">
       <Row name="Claude Code or Codex"><Go to={askTo()} label="Get the text for your agent">Get the text</Go></Row>
-      <Row name="AI inside FansCut" info="Needs a key, or a model on your computer"><Go to="/settings?section=ai" label="Set up the AI inside FansCut">Set it up</Go></Row>
+      <Row name="AI inside FansCut" info={model || 'Your Claude or ChatGPT login, a key, or a model on your computer'}><Go to="/settings?section=ai" label={`${model ? 'Change' : 'Set up'} the AI inside FansCut`}>{model ? 'Change' : 'Set it up'}</Go></Row>
     </ul>
   );
 }
@@ -108,7 +109,7 @@ function SettingsHome() {
   const q = useApi('/settings');
   const part = TABS.some(([id]) => id === params.get('part')) ? params.get('part') : 'films';
   return (
-    <div className="page page-narrow">
+    <div className="page set-home">
       <Top name="Settings" tabs={tabsOf(part)} />
       {!q.data ? (q.error ? <ErrorBox error={q.error} onRetry={q.reload} /> : <Loading />) : (
         <div className="set-part">

@@ -53,9 +53,6 @@ from .virtual.check import language_code
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
 TimelineCtx = tuple[dict[str, Any], str, dict[str, Any]]  # a cut, its series, its sync report
-# PQ / HLG to SDR for stills (zimg): linear light, BT.709 primaries, Hable curve
-HDR_TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
-              "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 CROP_RE = re.compile(r"^\d{1,5}:\d{1,5}:\d{1,5}:\d{1,5}$")  # cropdetect's w:h:x:y
 
 
@@ -199,6 +196,7 @@ class Core:
         self.built_in_plex.trailers.mend()
         movies, series = self.library.list_movies()[0], self.library.list_series()[0]
         return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
+                "scenes": self.posters.warm(stop),
                 "covers": self.categories.draw(stop)}
 
     def prune(self) -> dict[str, Any]:
@@ -976,6 +974,14 @@ class Core:
                 "No fingerprints in this cut: its times are used as they are"}
 
     # -- timeline rendering -------------------------------------------------------
+    def kept_scenes(self, doc: dict[str, Any], key: str
+                    ) -> tuple[dict[str, tuple[str | None, float | None]], list[dict[str, Any]]]:
+        """(the file of each source, the scenes that are in the movie)."""
+        files = self._source_files(key, doc)
+        off = self._toggle_state(doc, files, None, None)[0]
+        return files, [g for pi, p in enumerate(doc["parts"], 1)
+                       for si, g in enumerate(p["segments"], 1) if (pi, si) not in off]
+
     def _source_files(self, key: str, doc: dict[str, Any]
                       ) -> dict[str, tuple[str | None, float | None]]:
         """Every source in the recipe -> (file, duration) of the user's copy, or None."""
@@ -1346,7 +1352,6 @@ class Core:
         poster = None
         if self.cfg.render.poster:
             poster = (self.posters.write_for_build(tid, show_dir)
-                      or self._installed_poster(tid, show_dir)
                       or (self._write_poster(show_dir, outputs[0]) if outputs else None))
         ctx.phase(5, 5, "Add to Plex", "rescan and collection" if self.cfg.library.plex.url
                   else "no Plex set up: the files are in the output folder")
@@ -1371,17 +1376,6 @@ class Core:
             return "re-encoded"
         return (f"{_minutes(rp.total_seconds - rp.copied_seconds)} re-encoded, the rest is"
                 " taken from the film before")
-
-    def _installed_poster(self, tid: str, show_dir: Path) -> str | None:
-        """The cut's own poster (downloaded at install) beats a frame grab."""
-        import shutil
-
-        src = self.posters.own(tid)
-        if not src:
-            return None
-        dst = show_dir / f"poster{src.suffix}"
-        shutil.copyfile(src, dst)
-        return str(dst)
 
     def _write_poster(self, show_dir: Path, first_output: str) -> str | None:
         """poster.jpg from the middle of the first part — the user's own footage."""
@@ -1889,7 +1883,7 @@ class Core:
 
             if hdr:  # an HDR frame shown as is looks grey and flat: tone-map it to SDR
                 try:
-                    grab(f"{HDR_TO_SDR},{vf}")
+                    grab(f"{ffmpeg.HDR_TO_SDR},{vf}")
                 except FFmpegError:  # an ffmpeg without zscale: the plain frame
                     grab(vf)
             else:
@@ -2204,9 +2198,10 @@ class Core:
         else:
             tid = self.create_timeline(self._timeline_key(clean), clean)["id"]
             changed = True
-        poster = self._fetch_poster(repo.slug, clean.get("poster") or next(
-            (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()),
-            ""), tid)
+        # the community's list has the poster of the main cut, which says nothing about a trailer
+        listed = "" if path != community.MAIN else next(
+            (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()), "")
+        poster = self._fetch_poster(repo.slug, clean.get("poster") or listed, tid)
         self.db.execute(
             "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
             " installed_at, updated_at) VALUES (?,?,?,?,?,?,COALESCE((SELECT installed_at FROM"
@@ -2463,6 +2458,8 @@ class Core:
             tracks = self.prober(path).get("audio_tracks") or []
         except OSError:
             return None  # file not reachable; the missing-file check reports it instead
+        except FFmpegError:
+            return "a file that can't be read"  # broken, or still being copied
         if tracks and not any(language_code(t.get("language") or "") == lang for t in tracks):
             return f"no '{lang}' audio track"
         return None

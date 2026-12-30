@@ -3,7 +3,6 @@
 // the jobs that make it.
 import { GOING } from './jobs.js';
 
-export const FILM_COLOURS = ['#EBA73A', '#46BDA2', '#E98563', '#8FB8F0', '#D9C36A', '#C79BE0', '#7FCF7A', '#F0A0B8'];
 
 // The page of a cut on GitHub before it is added, or of an extra in its repo.
 export const offerPage = (repo, extra) => `/discover/${encodeURIComponent(`repo:${repo.replace('https://github.com/', '')}`)}${extra ? `?extra=${encodeURIComponent(extra)}` : ''}`;

@@ -68,9 +68,11 @@ h3 { font-size: 16px; margin: 0; }
 .shell { display: flex; flex-wrap: wrap; min-height: 100vh; }
 .side { flex: 1 1 200px; max-width: 240px; padding: 20px 12px 18px; background: var(--side); border-right: 1px solid var(--deep-line); color: var(--dim); display: flex; flex-direction: column; gap: 20px; position: sticky; top: 0; height: 100vh; }
 .main { flex: 999 1 560px; min-width: 0; padding: 22px 32px 48px; }
-/* every page starts at the same corner; one that is read or filled in is narrow */
-.page { max-width: 1560px; display: flex; flex-direction: column; gap: 28px; }
+/* every page is in the middle, and grows on a 4K screen; one that is read or filled in is narrow */
+:root { --wide: max(1560px, min(62vw, 2400px)); --bleed: max(1240px, min(46vw, 1760px)); }
+.page { width: 100%; max-width: var(--wide); margin-inline: auto; display: flex; flex-direction: column; gap: 28px; }
 .page-narrow { max-width: 920px; }
+.main-full > .page { max-width: none; }
 @media (max-width: 760px) {
   .side { position: static; height: auto; max-width: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; }
   .main { padding: 16px 14px 48px; }
@@ -638,6 +640,11 @@ kbd { font: 500 10px/1 var(--mono); padding: 2px 4px; border: 1px solid var(--li
 .cp-stage { cursor: pointer; }
 .cp-stage .cp-v { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; opacity: 0; pointer-events: none; }
 .cp-stage .cp-v[data-on="1"] { opacity: 1; z-index: 1; }
+.cp-stage .cp-cover { position: absolute; inset: 0; z-index: 1; }
+.cp-stage .cp-cover[hidden] { display: none; }
+.cp-full { margin-left: auto; }
+.cp:fullscreen { justify-content: center; padding: 12px 20px; background: #000; }
+.cp:fullscreen .cp-stage { flex: 1; min-height: 0; aspect-ratio: auto; border: 0; }
 .cp-spin { position: absolute; z-index: 2; right: 12px; bottom: 12px; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: cp-spin .8s linear infinite; }
 @keyframes cp-spin { to { transform: rotate(360deg); } }
 .cp-big { position: absolute; z-index: 2; width: 52px; height: 52px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; padding-left: 3px; box-sizing: border-box; pointer-events: none; }

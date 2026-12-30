@@ -1,6 +1,6 @@
 .first { --focus: #04202C; position: relative; min-height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #00AEEF; color: #04202C; font: 400 17px/1.5 var(--font); }
 .first-sky { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.first-in { position: relative; width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 56px 0; }
+.first-in { position: relative; z-index: 1; width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 56px 0; }
 .first-in > img { display: block; }
 .first-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 36px 88px; margin-top: clamp(32px, 4.4vw, 56px); }
 .first-say { flex: 999 1 460px; min-width: 0; max-width: 680px; }
@@ -18,7 +18,9 @@
 .first-for ul { list-style: none; margin: 0; padding: 0; font-size: 16px; line-height: 1.35; }
 .first-for li { padding: 7px 0; }
 .first-for li + li { border-top: 1px solid rgb(4 32 44 / .28); }
-.first-crowd { position: relative; display: flex; justify-content: center; margin-top: auto; padding-top: 24px; overflow: hidden; }
+/* the air over their heads lies behind the page, so it all fits on one screen */
+.first-crowd { position: relative; margin-top: auto; }
+.first-crowd .crowd-row { height: calc(var(--s) * 12); margin-top: calc(var(--s) * -4.5); }
 
 @media (max-width: 760px) {
   .first-in { padding: 20px 20px 0; }
@@ -26,5 +28,4 @@
   .first-say, .first-for { flex: 1 1 100%; max-width: none; }
   .first-for { flex-direction: row; align-items: center; }
   .first-for img { width: 92px; height: 138px; flex: none; }
-  .first .crowd-row { width: 900px; }
 }
