@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import logoInk from '../brand/logo-ink.svg';
 import sky from '../brand/sky.webp';
 import { ConnectFilms } from '../components/ConnectFilms.jsx';
-import { Crowd } from '../components/Crowd.jsx';
+import { Crowd } from '../components/CrowdRow.jsx';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/store.js';
 import { haveAll } from '../lib/words.js';

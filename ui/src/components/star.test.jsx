@@ -17,15 +17,29 @@ const ask = () => screen.queryByRole('heading', { name: 'Do you like FansCut?' }
 it('asks for a star when the crowd has gone down, and only once', () => {
   show();
   getOne();
-  wait(4000);
-  expect(ask()).toBeNull();
   wait(2000);
+  expect(ask()).toBeNull();
+  wait(1200);
   expect(ask()).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Give it a star' }).getAttribute('href')).toBe(REPO);
   fireEvent.click(screen.getByRole('button', { name: 'No thanks' }));
   expect(ask()).toBeNull();
   getOne();
   wait(6000);
+  expect(ask()).toBeNull();
+});
+
+it('sends the crowd away with a click anywhere, and asks nothing', () => {
+  show();
+  act(() => rise({ mood: 'cheer', line: 'Tide is ready', to: '/cuts/t1' }));
+  wait(100);
+  expect(screen.getByText('Tide is ready')).toBeTruthy();
+  fireEvent.pointerDown(screen.getByText('Tide is ready')); // reading it isn't leaving
+  wait(400);
+  expect(screen.getByText('Tide is ready')).toBeTruthy();
+  fireEvent.pointerDown(document.body);
+  wait(400);
+  expect(screen.queryByText('Tide is ready')).toBeNull();
   expect(ask()).toBeNull();
 });
 

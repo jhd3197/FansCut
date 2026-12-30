@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { api, AUTH_EVENT } from './lib/api.js';
 import { cheerFor } from './lib/crowd.js';
@@ -63,7 +63,12 @@ function useRunning() {
   const jobs = useApi('/jobs', { quiet: true });
   usePoll(jobs.reload, 5000, true);
   const list = jobs.data?.jobs;
-  useEffect(() => { if (list) cheerFor(list); }, [list]);
+  const opened = useRef(true);
+  useEffect(() => {
+    if (!list) return;
+    cheerFor(list, opened.current);
+    opened.current = false;
+  }, [list]);
   return (list || []).filter((j) => GOING.includes(j.status)).length;
 }
 

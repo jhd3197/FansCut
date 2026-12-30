@@ -29,6 +29,14 @@ it('says nothing on the page of the movie itself', () => {
   expect(seen).toEqual([{ mood: 'cheer' }]);
 });
 
+it('only says it when it was done before FansCut was opened', () => {
+  const stop = watching('t2');
+  cheerFor([made('t1', 'Took')], true);
+  cheerFor([made('t2', 'Stag', 0), made('t1', 'Took')], true);
+  stop();
+  expect(seen).toEqual([{ mood: 'line', line: 'Took is ready', to: '/cuts/t1' }]);
+});
+
 it('goes to My cuts when there are more', () => {
   cheerFor([made('t1', 'Took'), made('t2', 'Stag', 2)]);
   expect(seen).toEqual([{ mood: 'cheer', line: 'Took and Stag are ready', to: '/' }]);
