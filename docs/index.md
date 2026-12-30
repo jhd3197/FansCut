@@ -1,17 +1,11 @@
 # FansCut
 
-FansCut makes "fan cuts" of shows you already own: skip the filler, keep the
-canon, trim recaps, openings and endings, and render what's left as one file
-with a chapter per episode. It's a small self-hosted web app that sits next to
-Sonarr and Plex (or just a folder of files). No accounts, no cloud, one user.
+FansCut makes a separate edit of shows and movies you own. Skip filler, trim
+repeated intros and recaps, or rearrange scenes from several films. Your
+original files stay untouched. Use Plex, Sonarr, Radarr or a media folder.
 
-It's a side project, so expect rough edges.
-
-FansCut is a sibling of [Doblarr](https://github.com/jhd3197/Doblarr): same
-stack, same config style, same port convention. Doblarr dubs, FansCut cuts.
-They don't depend on each other.
-
-To get it running, start with [Install](install.md).
+Start with a [download](install.md#downloads), with [Docker](docker.md) or
+[from source](install.md#from-source).
 
 ## What it does
 
@@ -42,6 +36,8 @@ To get it running, start with [Install](install.md).
   `/api/webhooks/sonarr?apikey=<key>` and new episodes queue detection and a
   render automatically (off by default). Scheduled tasks and job notifications
   live on the same page. See [Automation](automation.md).
+- **Make a cut with your AI agent**: copy a prompt into Claude Code or Codex and
+  tell it what you want, such as a teaser. See [Make a cut with your AI agent](ask-ai.md).
 - **AI cuts from notes**: paste the cut notes people publish (what they cut and why,
   never the video) and a configured LLM turns them into a cut you review
   before applying. See [AI cuts from notes](ai-cuts.md).
@@ -53,41 +49,42 @@ To get it running, start with [Install](install.md).
   them somewhere else. See [Cut files](cut-files.md).
 - **Timeline cuts**: rebuild a show (or films) in any order, synced to your
   own files. See [Timeline cuts](timelines.md).
-- **Discover**: what your library is one click away from, plus community cuts.
-  See [Discover and community cuts](discover.md).
+- **Ideas**: what you can make from the films you have, plus community cuts.
+  See [Ideas and community cuts](discover.md).
 - **Library health**: finds files that would spoil a cut. See
   [Library health](library-health.md).
 - **REST API** under `/api`, docs at `/docs`, health at `/healthz`.
 
 ## Screenshots
 
-All of these use an invented show ("Harbor Lights") and generated test clips.
+These examples use fictional library data, generated artwork and sample timings.
 
-![Episode table with filler labels, per-episode overrides and OP/ED/recap trims](screenshots/02-episodes-filler-labels.png)
+### Choose the episodes
 
-*The episode table: filler labels from the snapshot, your overrides, the keep
-checkbox, and the OP/ED/recap ranges found by audio fingerprinting.*
+The *Harbor Lights* season has two filler episodes. The **Canon + mixed**
+preset skips both. Change any **Keep** checkbox to override the preset.
 
-![Cut plan with a timeline of kept and trimmed parts per episode](screenshots/03-cut-plan-timeline.png)
+![Harbor Lights episode list with two filler episodes unchecked and colored bars marking openings, endings, recaps and previews](screenshots/02-episodes-filler-labels.png)
 
-*The cut plan: what's kept, what's trimmed, and how much time you save.*
+### Check the runtime
 
-![Dry run showing the cut list and the exact ffmpeg command](screenshots/04-dry-run.png)
+Open **Build cut** and expand **Cut list**. In this example the eight
+remaining chapters run for 2 hours and 38 minutes.
 
-*A dry run shows the cut list and the exact ffmpeg command before anything renders.*
+![Build cut review with eight of ten episodes selected and the start and end of each chapter](screenshots/03-cut-plan-timeline.png)
 
-![Library of series from a media folder](screenshots/01-library.png)
+### Arrange scenes
 
-*The library: Sonarr, Plex and plain folders, matched to MAL / AniList.*
+In a timeline cut, drag scenes into order and use **Play this join** to
+check the transition between two clips.
 
-![Jobs page with finished OP/ED detection and render jobs](screenshots/05-jobs.png)
+![Arrange editor showing nine scenes from three films, a preview, and a warning where a cut interrupts dialogue](screenshots/08-arrange.png)
 
-*Detection and renders run as background jobs.*
+### Explore the app
 
-![Settings page](screenshots/06-settings.png)
-
-*Settings: sources, path mapping, ffmpeg and cut defaults. Secrets can come
-from the environment instead; see [Secrets](configuration.md#secrets).*
+- [Library](screenshots/01-library.png) and [Discover](screenshots/09-discover.png)
+- [My cuts](screenshots/10-my-cuts.png) and [Dry run](screenshots/04-dry-run.png)
+- [Jobs](screenshots/05-jobs.png) and [Add to Plex](screenshots/06-settings.png)
 
 ## Contributing and license
 

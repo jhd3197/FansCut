@@ -1,110 +1,110 @@
-# FansCut
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/fanscut-hero.webp" />
+    <img src="docs/screenshots/fanscut-hero.gif" width="100%" alt="Three movies are cut into scenes. The best ones become one new movie, and the people in the cinema throw their popcorn. FansCut: make the cut you’d rather watch." />
+  </picture>
+</p>
 
-[![backend ci](https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/jhd3197/FansCut/actions/workflows/backend-ci.yml)
+<h1 align="center">FansCut</h1>
 
-FansCut makes "fan cuts" of shows you already own: skip the filler, keep the
-canon, trim recaps, openings and endings, and render what's left as one file
-with a chapter per episode. It's a small self-hosted web app that sits next to
-Sonarr and Plex (or just a folder of files). No accounts, no cloud, one user.
+<p align="center"><strong>Make new cuts of the movies and shows you already own.</strong></p>
 
-It's a side project I built for myself, so expect rough edges. It works on my
-library; yours may find things I didn't think of.
+<p align="center">
+  <a href="https://github.com/jhd3197/FansCut/releases/latest"><img src="https://img.shields.io/github/v/release/jhd3197/FansCut?style=flat-square&amp;label=version&amp;color=00aeef&amp;labelColor=04202c" alt="Latest version" /></a>
+  <a href="https://github.com/jhd3197/FansCut/releases"><img src="https://img.shields.io/github/downloads/jhd3197/FansCut/total?style=flat-square&amp;color=00aeef&amp;labelColor=04202c" alt="Downloads" /></a>
+  <a href="docs/docker.md"><img src="https://img.shields.io/badge/docker-amd64_%7C_arm64-00aeef?style=flat-square&amp;labelColor=04202c" alt="Docker image for amd64 and arm64" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-00aeef?style=flat-square&amp;labelColor=04202c" alt="MIT license" /></a>
+  <a href="https://discord.gg/ckxXtbke3s"><img src="https://img.shields.io/badge/Discord-join_us-00aeef?style=flat-square&amp;labelColor=04202c" alt="Join the FansCut Discord" /></a>
+</p>
 
-FansCut is a sibling of [Doblarr](https://github.com/jhd3197/Doblarr): same
-stack, same config style, same port convention. Doblarr dubs, FansCut cuts.
-They don't depend on each other.
+<p align="center">
+  <strong><a href="https://github.com/jhd3197/FansCut/releases/latest">Download FansCut</a></strong> ·
+  <a href="#start-with-one-thats-ready">Try a ready cut</a> ·
+  <a href="https://fanscut.com/community/">Community</a> ·
+  <a href="#make-your-own-with-ai">Make one with AI</a> ·
+  <a href="#put-it-on-a-server">Docker</a> ·
+  <a href="https://fanscut.com">Website</a>
+</p>
 
-## Screenshots
+You know those fan ports of old games, where you bring your own copy of the game? FansCut is that for movies.
 
-All of these use an invented show ("Harbor Lights") and generated test clips.
+A **cut** is a small file that says which scenes to take. It has no video in it, so people can share it. You bring
+your own movies, and FansCut makes the new one from them on your computer. Your files stay as they are.
 
-![Episode table with filler labels, per-episode overrides and OP/ED/recap trims](docs/screenshots/02-episodes-filler-labels.png)
+## Start with one that’s ready
 
-*The episode table: filler labels from the snapshot, your overrides, the keep
-checkbox, and the OP/ED/recap ranges found by audio fingerprinting.*
+<p align="center">
+  <a href="https://github.com/jhd3197/took"><img src="https://raw.githubusercontent.com/jhd3197/took/main/assets/poster.jpg" width="31%" alt="Took · A winding road leads to a mountain beneath a dragon" /></a>
+  <a href="https://github.com/jhd3197/leaf"><img src="https://raw.githubusercontent.com/jhd3197/leaf/main/assets/poster.jpg" width="31%" alt="Leaf Cut · Four travelers look out over their village" /></a>
+  <a href="https://github.com/jhd3197/waltz"><img src="https://raw.githubusercontent.com/jhd3197/waltz/main/assets/poster.jpg" width="31%" alt="Waltz · A golden bird flies out of a pop-up book" /></a>
+</p>
 
-![Cut plan with a timeline of kept and trimmed parts per episode](docs/screenshots/03-cut-plan-timeline.png)
+- **[Took](https://github.com/jhd3197/took)** follows a book’s 19 chapters through three extended films, all in one 5 h 12 min cut.
+- **[Leaf Cut](https://github.com/jhd3197/leaf)** turns 80 episodes into two movies. The recaps go and the quiet scenes stay. Volume II is a draft.
+- **[Waltz](https://github.com/jhd3197/waltz)** brings together 25 songs from 17 animated films in five volumes. Fireworks in one film light the way into the next.
 
-*The cut plan: what's kept, what's trimmed, and how much time you save.*
+Choose a poster to see which files you need. **[Open FansCut Community](https://fanscut.com/community/)** to see
+what you can make from your library, or browse the [community repository](https://github.com/jhd3197/fanscut-community).
 
-![Dry run showing the cut list and the exact ffmpeg command](docs/screenshots/04-dry-run.png)
+## Make your own with AI
 
-*A dry run shows the cut list and the exact ffmpeg command before anything renders.*
+Tell Claude Code, Codex or another agent what you want to watch. FansCut gives you [the prompt to copy](docs/ask-ai.md). The
+agent finds the scenes, makes the cut and shows it to you.
 
-![Library of series from a media folder](docs/screenshots/01-library.png)
+You can also do it by hand. [Move scenes around](docs/timelines.md), and hear every join before you make the movie.
 
-*The library: Sonarr, Plex and plain folders, matched to MAL / AniList.*
+<img src="docs/screenshots/readme-arrange.webp" width="100%" alt="The editor, with a film playing and its scenes in a row below" />
 
-![Jobs page with finished OP/ED detection and render jobs](docs/screenshots/05-jobs.png)
+## What else it does
 
-*Detection and renders run as background jobs.*
+- **Skips the filler.** It knows which anime episodes are [filler](docs/filler-data.md), finds
+  [openings and recaps](docs/trimming.md), and shows how long the season gets.
+- **Plays a whole series as one movie.** It [joins the films](docs/virtual-movies.md) while you watch, so there is no
+  second copy on your disk.
+- **Puts it in Plex** with one button, with its poster and subtitles. Without Plex you get a normal video file.
 
-![Settings page](docs/screenshots/06-settings.png)
+<img src="docs/screenshots/readme-filler.webp" width="100%" alt="A season in FansCut, with the filler episodes unticked and the openings marked" />
 
-*Settings: sources, path mapping, ffmpeg and cut defaults. Secrets can come
-from the environment instead; see [Secrets](docs/configuration.md#secrets).*
+## Get it
 
-## Quickstart
+| System | What to take from the [latest release](https://github.com/jhd3197/FansCut/releases/latest) |
+|---|---|
+| **Windows** | The file that ends in `win-x64-installer.exe`. Choose **Install for me only**. |
+| **macOS** | `osx-arm64-app.zip` for Apple silicon, `osx-x64-app.zip` for Intel |
+| **Linux** | `linux-x64.tar.gz` or `linux-arm64.tar.gz` |
+| **Server or NAS** | [Docker](#put-it-on-a-server) |
 
-### Docker
+Python and FFmpeg are inside. The downloads aren’t signed, so Windows and macOS ask before they open one:
+[what to click](docs/install.md).
+
+## What you need
+
+- **Your own films or shows as files,** such as MKV or MP4. Discs and streaming apps don’t work, and FansCut comes
+  with no films.
+- **Space** for the movie it makes, and twice that while it builds a cut with many scenes. A joined series needs
+  almost none.
+- **Not needed:** Plex, an AI, or an NVIDIA graphics card. The card makes building several times faster.
+
+## Put it on a server
 
 ```bash
-mkdir -p config data output && chown 1000:1000 config data output
-cp config.docker.example.yaml config/config.yaml   # edit it
-# edit docker-compose.yml: point the /media volume at your library
-docker compose up -d
+git clone https://github.com/jhd3197/FansCut
+cd FansCut
+mkdir -p config data output
+cp -n config.docker.example.yaml config/config.yaml
+sudo chown 1000:1000 config data output
 ```
 
-Open <http://localhost:6464>. Compose pulls `ghcr.io/jhd3197/fanscut:latest`
-(amd64 and arm64). The container runs as uid 1000, mounts the library
-read-only and writes cuts to the output folder only. [docs/docker.md](docs/docker.md)
-covers tags, PUID/PGID, GPU encoding, Unraid and Synology, path mapping,
-reverse proxies, upgrades and backups.
+In `docker-compose.yml`, write your films’ folder in place of `/path/to/your/media`. Then run
+`docker compose up -d` and open `localhost:6464`.
 
-### From source
+The [Docker guide](docs/docker.md) has Unraid, Synology and graphics cards. FansCut is for one person on a
+home network. Read [how to protect it](docs/security.md) before you open it to the internet.
 
-You need Python 3.11+, Node 20+ and ffmpeg on your `PATH`.
+## Help
 
-```bash
-./dev.sh setup      # pip install -e .[dev] and npm ci in ui/
-./dev.sh serve      # the API (and ui/dist if you've built it) on :6464
-```
+Using an AI agent? Give Claude Code, Codex or another one the link to this page, or to a cut you want, and ask it
+to help you. [AGENTS.md](AGENTS.md) tells it how FansCut works.
 
-On Windows use `.\dev.ps1`. More in [docs/install.md](docs/install.md).
-
-## Documentation
-
-The full docs live in [`docs/`](docs/index.md) and build with MkDocs
-(`pip install -e ".[docs]"`, then `mkdocs serve`).
-
-- [Overview](docs/index.md): everything FansCut does
-- [Install](docs/install.md) and [Docker](docs/docker.md)
-- [Configuration](docs/configuration.md): every `config.yaml` section, secrets
-- [Filler data](docs/filler-data.md): where labels come from, licensing caveat
-- [OP/ED and recap trimming](docs/trimming.md)
-- [Cut files](docs/cut-files.md) and [AI cuts from notes](docs/ai-cuts.md)
-- [Scene tagging and X-Ray](docs/scene-tagging.md): tag scenes by hand or with
-  AI (`fanscut mcp` for Claude Code), cast, cuts from tags
-- [Timeline cuts](docs/timelines.md): chronological edits, movies, toggles,
-  edit operations
-- [Discover and community cuts](docs/discover.md)
-- [Library health](docs/library-health.md)
-- [Automation](docs/automation.md): Sonarr webhook, render cache, schedules,
-  notifications
-- [Security](docs/security.md)
-- [Troubleshooting](docs/troubleshooting.md): logs, health and status
-- [Limits](docs/limits.md)
-
-## Security
-
-FansCut has no accounts and binds to `127.0.0.1` by default. Don't expose it to
-the internet. See [docs/security.md](docs/security.md); how to report a problem
-is in [SECURITY.md](SECURITY.md).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-MIT, see `LICENSE`.
+Ask on [Discord](https://discord.gg/ckxXtbke3s) or [Reddit](https://www.reddit.com/r/FansCut/), or look in [the guides](docs/index.md). To change the code, start with
+[CONTRIBUTING](CONTRIBUTING.md). FansCut is free, under the [MIT licence](LICENSE).

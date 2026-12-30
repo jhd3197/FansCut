@@ -78,7 +78,7 @@ def movie_doc(
     )
     category = str(
         template.get("category")
-        or ("Merges" if template.get("kind") == "merge" else "Watch in story order")
+        or ("Joined films" if template.get("kind") == "merge" else "Watch in story order")
     )
     return {
         "schema": 2,
@@ -233,9 +233,9 @@ artwork. You need your own copies of:
 
 ## Use it
 
-In FansCut: Discover → **Add by repo URL** → paste this repo's URL. FansCut
-checks your copies, finds the cut points in them and builds the cut on your
-machine.
+In FansCut, open **Community** and paste this repo's address under **Someone
+sent you a cut?**. FansCut checks your copies, finds the cut points in them and
+builds the cut on your machine.
 
 Runtime as started: {round(runtime / 60)} min · template: {template["label"]}.
 

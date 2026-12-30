@@ -37,8 +37,21 @@ permissions:
   packages: write
 
 jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+    permissions:
+      contents: read
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+    permissions:
+      contents: read
+  browser:
+    uses: ./.github/workflows/e2e.yml
+    permissions:
+      contents: read
   release:
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.6
+    needs: [backend, frontend, browser]
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.11
     permissions:
       contents: write
       packages: write
@@ -73,9 +86,22 @@ jobs:
       default_port: "6464"
       data_dir_env: FANSCUT_DATA_DIR
       smoke_imports: fanscut.server,numpy,PIL,prompture
+      # Builds two small cuts with every download's own Python and FFmpeg.
+      smoke_script: scripts/release_smoke.py
       installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"
       platforms: all
     secrets:
       PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  # The release is created with GITHUB_TOKEN, so a release event would not
+  # start another workflow. Wait for the actual tag publish instead.
+  winget:
+    needs: release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'jhd3197/FansCut'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/winget.yml
+    secrets:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}

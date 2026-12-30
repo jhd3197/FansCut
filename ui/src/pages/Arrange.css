@@ -51,6 +51,11 @@
 .arr-jtext .join { font-size: 13px; font-weight: 400; }
 .arr-jtext.is-check .join b { color: var(--coral); }
 
+.arr-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 10px 16px; padding: 12px 20px 0; }
+.arr-notes label { display: grid; gap: 5px; align-content: start; min-width: 0; font-weight: 600; }
+.arr-notes label .muted { font-weight: 400; overflow-wrap: anywhere; }
+.arr-notes textarea { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; font-weight: 400; line-height: 1.45; }
+
 .arr-lanes { margin-top: auto; padding: 14px 20px 18px; display: flex; gap: 12px; }
 .arr-lane-names { width: 112px; flex: none; display: flex; flex-direction: column; gap: 5px; }
 .arr-lane-names > span:first-child { height: 14px; }

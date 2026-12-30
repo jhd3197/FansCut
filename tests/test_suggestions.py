@@ -1,10 +1,13 @@
 """First-run suggestions: community recipes, Plex collections, canon cuts, install."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 import responses
+from marcarr.common.errors import FFmpegError
 
+from fanscut import suggest
 from tests.conftest import PLEX, SERIES
 from tests.test_api import E, matched  # noqa: F401  (fixture)
 
@@ -65,10 +68,43 @@ def test_took_case_recipe_is_ready(client, took_library):
 def test_collection_templates_appear(client, took_library):
     sugg = client.get("/api/suggestions").json()["suggestions"]
     merge = next(s for s in sugg if s["kind"] == "collection_merge")
-    order = next(s for s in sugg if s["kind"] == "watch_order")
-    assert merge["status"] == "ready" and "merged" in merge["title"]
+    assert merge["status"] == "ready" and merge["title"].endswith(", as one movie")
     assert "2012" in str(merge["detail"]["years"])
-    assert order["status"] == "ready" and order["missing"] == []
+    # the story runs in the order they came out: a playlist would be the same thing again
+    assert not [s for s in sugg if s["kind"] == "watch_order"]
+
+
+def test_a_story_told_in_another_order_gets_a_playlist_too(client, took_library, monkeypatch):
+    first, second, third = (tmdb for _, _, tmdb in HOBBIT)
+    monkeypatch.setattr(suggest, "STORY_ORDERS", ((7, 8), (third, first, second)))
+    sugg = client.get("/api/suggestions").json()["suggestions"]
+    merge, order = (next(s for s in sugg if s["kind"] == kind)
+                    for kind in ("collection_merge", "watch_order"))
+    assert merge["tmdb_ids"] == [first, second, third]
+    assert order["tmdb_ids"] == [third, first, second] and order["tagline"] == "in story order"
+    rsps = took_library
+    rsps.add(responses.POST, f"{PLEX}/playlists",
+             json={"MediaContainer": {"Metadata": [{"ratingKey": "777"}]}})
+    rsps.add(responses.PUT, f"{PLEX}/playlists/777/items", json={})
+    assert client.post(f"/api/suggestions/{order['id']}/install").json()["action"] == "playlist"
+    from urllib.parse import unquote
+    sent = [unquote(c.request.url) for c in rsps.calls if c.request.method in ("POST", "PUT")]
+    assert ["library/metadata/10" + n in url for n, url in zip("201", sent, strict=True)] == [True] * 3
+
+
+def test_the_story_order_must_be_known_for_every_film(monkeypatch):
+    monkeypatch.setattr(suggest, "STORY_ORDERS", ((3, 1, 2),))
+    one, two, three, other = (SimpleNamespace(tmdb_id=n) for n in (1, 2, 3, None))
+    assert suggest.in_story_order([one, two, three]) == [three, one, two]
+    assert suggest.in_story_order([one, three]) == [three, one]
+    assert suggest.in_story_order([one, two]) is None  # the same order
+    assert suggest.in_story_order([one, two, three, other]) is None
+    assert suggest.in_story_order([]) is None
+
+
+def test_no_film_is_in_two_story_orders():
+    ids = [n for told in suggest.STORY_ORDERS for n in told]
+    assert len(ids) == len(set(ids))
 
 
 def test_suggestions_name_the_library_items_they_use(client, took_library):
@@ -79,6 +115,23 @@ def test_suggestions_name_the_library_items_they_use(client, took_library):
     merge = next(s for s in sugg if s["kind"] == "collection_merge")
     assert len(took["keys"]) == 3 and set(took["keys"]) <= movie_keys
     assert set(merge["keys"]) == set(took["keys"])
+
+
+def test_one_broken_film_does_not_hide_the_rest(client, took_library, monkeypatch):
+    core = client.app.state.core
+    core.cfg.render.language = "eng"
+    broken = next(m for m in core.library.list_movies()[0] if m.file).file
+    real = core.prober
+
+    def prober(path):
+        if str(path) == str(broken):
+            raise FFmpegError("Invalid data found when processing input")
+        return real(path)
+
+    monkeypatch.setattr(core, "prober", prober)
+    r = client.get("/api/suggestions")
+    assert r.status_code == 200 and len(r.json()["suggestions"]) >= 2
+    assert core.virtual.length(broken) is None
 
 
 def test_missing_edition_is_named(client, took_library, tmp_path):

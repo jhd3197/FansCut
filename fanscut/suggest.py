@@ -4,11 +4,12 @@ Three sources of ideas:
   a. community timeline recipes (JSON files in <data_dir>/recipes), matched by
      TMDB/TVDB id and edition;
   b. Plex collection tags: own two or more films of a collection and FansCut
-     offers a merge (one render) and a watch-order playlist (no render);
+     offers a merge (one render), and a playlist in story order (no render) when
+     the story doesn't run in the order the films came out;
   c. shows with known filler episodes get a "canon cut" suggestion.
 
 Everything is a plain dict so the API and UI stay thin. `name` is what the
-tile shows (the collection or show, without "— merged movie"); `art` lists the
+tile shows (the collection or show, without ", as one movie"); `art` lists the
 library keys whose posters the tile uses (/api/art/poster/<key>). Status:
   ready    every source resolves
   partly   some sources resolve, some are missing (named in `missing`)
@@ -25,6 +26,8 @@ from .art import art_ref
 
 # resolve(src, source_entry) -> (file, duration, error_reason | None)
 Resolver = Callable[[str, dict[str, Any]], tuple[str | None, float | None, str | None]]
+
+NO_AUDIO = "no preferred audio language, or unreadable"
 
 
 def _status(n_sources: int, missing: list[dict[str, str]]) -> str:
@@ -59,36 +62,71 @@ def from_recipe(name: str, doc: dict[str, Any], resolve: Resolver,
                        "credits": doc.get("credits", {})}}
 
 
+# Series told in another order than they came out in: the TMDB ids as the story runs.
+# Only ones without doubt; a series whose films jump back and forth has no one order.
+STORY_ORDERS: tuple[tuple[int, ...], ...] = (
+    (1893, 1894, 1895, 348350, 330459, 11, 1891, 1892, 140607, 181808, 181812),
+    (87, 85, 89, 217, 335977),
+    (9799, 584, 13804, 51497, 82992, 9615, 168259, 337339, 384018, 385128, 385687),
+    (695721, 70160, 101299, 131631, 131634),
+    (12437, 277, 834, 52520, 346672),
+    (280092, 406563, 49018, 91586, 614479),
+    (442249, 158015, 238636, 316727, 602223),
+    (396422, 250546, 521029),
+    (348, 945961, 679, 8077, 8078),
+    (762441, 447332, 520763),
+    (476669, 207703, 343668),
+    (62211, 585),
+)
+
+
+def in_story_order(movies: list[Any]) -> list[Any] | None:
+    """These films as their story runs, or None when that is the order they are in already,
+    or when FansCut doesn't know it for every one of them."""
+    for told in STORY_ORDERS:
+        if movies and all(m.tmdb_id in told for m in movies):
+            out = sorted(movies, key=lambda m: told.index(m.tmdb_id))
+            return out if out != movies else None
+    return None
+
+
 def from_collection(name: str, movies: list[Any], lang_missing: list[str],
                     gid: str = "") -> list[dict[str, Any]]:
-    """Merge + watch-order templates for a collection of 2+ owned movies.
+    """A collection of 2+ owned movies as one film. A playlist too, but only in story order:
+    in the order they came out it would be the same thing twice.
 
     `gid` is the collection's id ("tmdb-119" when TMDB's is known, else its name)."""
     gid = gid or name
     years = sorted(m.year or 0 for m in movies)
     out = []
-    missing = [{"src": t, "reason": "no preferred audio language"} for t in lang_missing]
+    missing = [{"src": t, "reason": NO_AUDIO} for t in lang_missing]
     out.append({
-        "id": f"merge:{gid}", "kind": "collection_merge", "category": "Merges",
+        "id": f"merge:{gid}", "kind": "collection_merge", "category": "Joined films",
         "name": name, "art": [art_ref(m) for m in movies],
         "keys": [m.key for m in movies], "tmdb_ids": [m.tmdb_id for m in movies],
         "tagline": f"{name}, as one film",
-        "title": f"{name} — merged movie",
+        "title": joined_title(name),
         "status": "ready" if not missing else "partly", "missing": missing,
         "detail": {"movies": [m.title for m in movies], "years": years,
                    "template": "one film from every entry, in release order"},
     })
-    out.append({
-        "id": f"order:{gid}", "kind": "watch_order", "category": "Watch in story order",
-        "name": name, "art": [art_ref(m) for m in movies],
-        "keys": [m.key for m in movies], "tmdb_ids": [m.tmdb_id for m in movies],
-        "tagline": "in release order",
-        "title": f"{name} — watch order playlist",
-        "status": "ready", "missing": [],
-        "detail": {"movies": [m.title for m in movies],
-                   "template": "Plex playlist in release order; nothing is rendered"},
-    })
+    if story := in_story_order(movies):
+        out.append({
+            "id": f"order:{gid}", "kind": "watch_order", "category": "Watch in story order",
+            "name": name, "art": [art_ref(m) for m in story],
+            "keys": [m.key for m in story], "tmdb_ids": [m.tmdb_id for m in story],
+            "tagline": "in story order",
+            "title": f"{name} — watch order playlist",
+            "status": "ready", "missing": [],
+            "detail": {"movies": [m.title for m in story],
+                       "template": "Plex playlist in story order; nothing is rendered"},
+        })
     return out
+
+
+def joined_title(name: str) -> str:
+    """What the cut made from a joined series is called. The idea's page finds it by this."""
+    return f"{name}, as one movie"
 
 
 def canon_cut(series_title: str, key: str, n_filler: int, n_episodes: int,
@@ -98,7 +136,7 @@ def canon_cut(series_title: str, key: str, n_filler: int, n_episodes: int,
     if n_filler <= 0:
         return None
     missing = [{"src": e, "reason": "no file"} for e in files_missing]
-    missing += [{"src": e, "reason": "no preferred audio language"} for e in lang_missing]
+    missing += [{"src": e, "reason": NO_AUDIO} for e in lang_missing]
     n = max(n_episodes, 1)
     return {"id": f"canon:{key}", "kind": "canon_cut", "category": "Anime",
             "name": series_title, "art": [art or key], "keys": [key],
@@ -140,7 +178,7 @@ def season_of(texts: list[str], explicit: str | None = None) -> str | None:
 
 def season_for(name: str, titles: list[str], explicit: str | None = None) -> str | None:
     """A cut's season: said outright, in its own name, or shared by at least half its
-    films (one Christmas sequel doesn't make Beauty and the Beast a Christmas cut)."""
+    films (one Christmas sequel doesn't make its series a Christmas cut)."""
     own = season_of([name], explicit)
     if own or not titles:
         return own

@@ -1,8 +1,8 @@
 # Scene tagging and X-Ray
 
-Tag the scenes of your films ("christmas", "quidditch", "hagrid") and turn the
-tagged scenes of a collection into a cut, such as every Christmas scene of the
-Harry Potter films in film order. Tagging can be done by hand, by FansCut's
+Tag the scenes of your films ("christmas", "snow", "castle") and turn the
+tagged scenes of a collection into a cut, such as every Christmas scene of a
+film series in film order. Tagging can be done by hand, by FansCut's
 own AI job, or by an AI client such as Claude Code through the MCP server.
 Every AI suggestion arrives as a proposal that you accept or reject.
 
@@ -13,6 +13,11 @@ its own that FansCut calls over HTTP. Marcarr finds the shots, subtitle lines,
 scenes, measured signals, cast, faces and tags. It also keeps the tag list and
 every tag, FansCut's cut tags (`fc:filler`, `fc:recap`) included; FansCut cuts
 the frames and clips its players show.
+
+Without a Marcarr, FansCut still reads one film at a time by itself: **Index** finds the
+camera cuts, the subtitle lines and the scenes, which is what an
+[AI agent](ask-ai.md) and the editor's check for cut-off lines need. Tags, faces and the
+cast come from Marcarr only.
 
 Cut tags made before Marcarr kept them are still in FansCut's database and are
 still shown. Copy them to Marcarr once with `POST /api/scenes/tags/move`
@@ -123,7 +128,7 @@ The side panel has:
   the tags covering it, with photos from the cast, and the full cast list.
 
 Tags are short slugs (`great-hall`); people are matched to the film's cast,
-so "Harry" becomes Harry Potter (Daniel Radcliffe).
+so a first name in the dialogue becomes the character and the actor.
 
 ## The AI job
 
@@ -137,7 +142,7 @@ matches that catalog: snow is not a Christmas cue, and bats or a pumpkin
 patch are not Halloween cues.
 
 **Tag** runs Marcarr's tags step over the whole tag list. **Add → Find with
-AI** asks for one tag and what it means ("Christmas at Hogwarts: snow,
+AI** asks for one tag and what it means ("Christmas at the castle: snow,
 presents, the feast"): a tag from the list is searched closely, and one that
 is not becomes a Marcarr custom tag of this film, with what it means as its
 hint. Either way, Marcarr:
@@ -192,6 +197,9 @@ Films in Plex use the cast Plex already has. Other films use TMDB credits when
 read token both work.
 
 ## MCP server: let Claude Code tag films
+
+To have an agent make a cut you don't need this: [copy a prompt](ask-ai.md) instead. The MCP
+server is for agents that should tag films as well.
 
 ```bash
 pip install "prompture[mcp]"

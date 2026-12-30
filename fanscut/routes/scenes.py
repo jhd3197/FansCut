@@ -1,6 +1,6 @@
 """Scene tagging: film index, frames and contact sheets, tags, cast, X-Ray, AI jobs.
 
-Film keys contain ':' and sometimes spaces ("foldermovie:Inception (2010)"),
+Film keys contain ':' and sometimes spaces ("foldermovie:Tide Pool (2001)"),
 so they travel as a ``key`` query parameter.
 """
 

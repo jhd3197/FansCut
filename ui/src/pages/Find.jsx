@@ -8,6 +8,7 @@ import { useLoad, usePageTitle, usePoll } from '../lib/hooks.js';
 import { useApi } from '../lib/store.js';
 import { toast } from '../lib/toast.js';
 import { fmtTime } from '../lib/time.js';
+import { cutType } from '../lib/virtual.js';
 import {
   addPicks, analysed, cutLength, dedupeRows, filmsForCut, inCut, isSure, matchRows, personId, removePicks, resolvePerson,
   segList, shortTitle, sourceKey, tagCounts, topPeople,
@@ -60,8 +61,9 @@ export function useCutDoc(id) {
   return { ...tl, doc: local || base, change, saving };
 }
 
-// A trailer is a cut whose category says so (made from a film's page).
-export const isTrailer = (doc) => /trailer/i.test(doc?.category || '');
+// The step for a trailer picks shots from a single film, so one of several films finds its
+// scenes like any other cut.
+export const isTrailer = (doc) => cutType(doc) === 'trailer' && Object.keys(doc.sources || {}).length <= 1;
 
 // The bar over both editor steps: home, the cut's name, the steps, what is in it, Arrange.
 export function EditorBar({ id, kind, title, step, what, note }) {
@@ -326,7 +328,7 @@ function FindScenes({ id, cut }) {
                   <span className="mono fnd-dim">{f.year || ''}</span>
                   <span className={`state ${busyKeys.has(f.key) ? 'state-ready' : 'state-missing'}`}>
                     {busyKeys.has(f.key) ? 'Analysing' : !f.on_disk ? 'No file on disk'
-                      : !f.indexed ? 'Not indexed' : aiReady ? 'Not tagged' : 'Not tagged: set an AI model in Settings'}
+                      : !f.indexed ? 'No scenes yet' : aiReady ? 'Not tagged' : 'Not tagged: set an AI model in Settings'}
                   </span>
                 </li>
               ))}

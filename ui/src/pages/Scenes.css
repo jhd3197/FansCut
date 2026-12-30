@@ -1,8 +1,6 @@
 /* Scenes and tags (pages/Scenes.jsx), from the "v2 · Scenes" board. */
 .sx { gap: 14px; font-size: 13px; }
 .sx-grow { flex: 1; }
-.sx-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; }
-.sx-head .crumbs .here { font: 600 16px var(--display); }
 .sx-saved { font-size: 12px; color: var(--dim); }
 .sx-job { gap: 8px; }
 
@@ -22,7 +20,6 @@
 .sx-ov::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: linear-gradient(to right, #07141AB3, #07141A00); }
 .sx-ov > * { position: absolute; z-index: 1; }
 .sx-ov-name { left: 16px; top: 14px; font-size: 14px; font-weight: 600; max-width: 60%; }
-.sx-ov-by { right: 14px; top: 14px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
 .sx-ov-people { left: 16px; right: 16px; top: 76px; bottom: 58px; display: flex; flex-direction: column; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; gap: 8px 18px; overflow: hidden; }
 .sx-ov-people button { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: var(--porcelain); font: 600 14px var(--font); cursor: pointer; text-align: left; }
 .sx-ov-people img, .sx-noface { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px #F5FAFCD9; flex: none; }

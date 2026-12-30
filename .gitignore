@@ -40,3 +40,6 @@ ui/.e2e-run/
 
 # UI files copied into the package during a release build
 /fanscut/ui/
+
+# local runs of community/ with wrangler
+.wrangler/

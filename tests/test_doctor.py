@@ -55,3 +55,19 @@ def test_effectcraft_row_checks_the_configured_path(tmp_path):
     found = _row(doctor.run(_cfg(tmp_path, render={"effectcraft_cli": sys.executable})),
                  "effectcraft")
     assert found["ok"] and not found.get("off") and found["detail"].startswith("found")
+
+
+def test_nvenc_is_tried_not_looked_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(doctor.ffmpeg, "version", lambda _cfg: "ffmpeg 7")
+
+    def names(on, works):
+        monkeypatch.setattr(doctor.ffmpeg, "card_works", lambda _cfg: works)
+        rep = doctor.run(_cfg(tmp_path, ffmpeg={"nvenc": on}))
+        return next((c for c in rep["checks"] if c["name"] == "nvenc"), None)
+
+    assert names(on=False, works=False) is None  # nothing to say on a PC without a card
+    row = names(on=False, works=True)
+    assert row["ok"] and row["off"] and "Settings > Rendering" in row["detail"]
+    assert names(on=True, works=True)["ok"]
+    row = names(on=True, works=False)
+    assert not row["ok"] and "turn it off" in row["detail"]

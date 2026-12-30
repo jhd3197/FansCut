@@ -28,11 +28,14 @@ Secrets are never logged.
 
 `fanscut doctor` (or `GET /api/doctor`) checks the setup: ffmpeg, the data and
 output folders, and the media folder. The Settings page can test the
-connection to each source.
+connection to each source, and gets FFmpeg, rclone or WinFsp when one is
+[missing](configuration.md#programs).
 
-![Setup check listing ffmpeg, the data and output folders and the media folder](screenshots/07-status.png)
+Open **Settings**, then **All settings**, then **Sources**, and use **Test** next to the relevant service
+or folder. If Plex connects but episodes are missing, check the
+[path mappings](docker.md#sonarr-radarr-and-plex-paths) below the folder settings.
 
-*The setup check (from an older build of the UI).*
+![Sources settings showing a successful Plex connection and folder tests with fictional data](screenshots/07-status.png)
 
 ## Common problems
 
@@ -45,5 +48,6 @@ connection to each source.
   `library.path_mappings` entry. See [Configuration](configuration.md#library).
 - **Wrong filler labels.** Check the catalogue match, then override. See
   [Filler data](filler-data.md).
-- **Cut points a moment off.** Stream copy cuts on keyframes. Use re-encode
-  mode. See [OP/ED and recap trimming](trimming.md).
+- **Cut points a moment off.** Stream copy starts at keyframes. For a show, use re-encode
+  mode, see [OP/ED and recap trimming](trimming.md). For a cut, build it again without
+  **Quick copy**.

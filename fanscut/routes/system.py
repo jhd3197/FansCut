@@ -12,13 +12,15 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from marcarr.client import APIError, MarcarrClient
 from marcarr.common.clients import PlexClient, RadarrClient, SonarrClient
 from marcarr.common.errors import AppError, ClientError
+from marcarr.common.redact import add_secrets, scrub
 from pydantic import BaseModel
 
-from .. import __version__, config, doctor, logs
+from .. import __version__, ai, config, doctor, logs
+from ..jellyfin import JellyfinClient
 from ..security import rate_limit
 from . import CoreDep
 
@@ -26,6 +28,13 @@ TEST_TIMEOUT = 8.0
 
 log = logging.getLogger("fanscut.routes.system")
 router = APIRouter()
+
+
+@router.get("/agent.md", tags=["system"], response_class=PlainTextResponse)
+def agent_guide(request: Request) -> str:
+    """How an AI agent makes a cut with this FansCut, with this FansCut's own address in it."""
+    guide = (Path(__file__).parent.parent / "agent.md").read_text(encoding="utf-8")
+    return guide.replace("http://127.0.0.1:6464", str(request.base_url).rstrip("/"))
 
 
 @router.get("/healthz", tags=["system"])
@@ -81,6 +90,13 @@ def status(core: CoreDep, request: Request) -> dict[str, Any]:
             "auth": core.cfg.server.auth}
 
 
+@router.get("/api/update", tags=["system"])
+def update(core: CoreDep, now: bool = False) -> dict[str, Any]:
+    """The newest release and whether it is newer than this one. GitHub is asked once a day;
+    `now` asks it again."""
+    return core.updates.look(now)
+
+
 @router.get("/api/logs", tags=["system"])
 def get_logs(core: CoreDep, level: str = "INFO", search: str = "",
              skip: int = Query(0, ge=0), take: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
@@ -91,6 +107,19 @@ def get_logs(core: CoreDep, level: str = "INFO", search: str = "",
 @router.get("/api/doctor", tags=["system"])
 def get_doctor(core: CoreDep) -> dict[str, Any]:
     return doctor.run(core.cfg, core.scenes.registry.status())
+
+
+@router.get("/api/programs", tags=["system"])
+def get_programs(core: CoreDep) -> dict[str, Any]:
+    """FFmpeg, and what the drive for Plex takes: which are there, and how far a download is."""
+    return {"programs": core.programs.all()}
+
+
+@router.post("/api/programs/{name}", tags=["system"])
+def get_program(core: CoreDep, name: str) -> dict[str, Any]:
+    """Download a missing one from where its makers keep it. Only the very file FansCut knows is
+    used. Windows asks before it installs WinFsp, on the computer that runs FansCut."""
+    return core.programs.get(name)
 
 
 @router.get("/api/settings", tags=["settings"])
@@ -180,6 +209,10 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
             ident = PlexClient(url(body.url, lib.plex.url), token,
                                timeout=TEST_TIMEOUT).identity()
             return {"ok": True, "message": f"Plex {ident.get('version', '')}".strip()}
+        if service == "jellyfin":
+            key = _secret_for(body.url, lib.jellyfin.url, body.api_key, lib.jellyfin.api_key)
+            st = JellyfinClient(url(body.url, lib.jellyfin.url), key, timeout=TEST_TIMEOUT).info()
+            return {"ok": True, "message": f"Jellyfin {st.get('Version', '')}".strip()}
         if service == "marcarr":
             m = core.cfg.marcarr
             key = _secret_for(body.url, m.url, body.api_key, m.api_key)
@@ -198,6 +231,46 @@ def test_connection(core: CoreDep, service: str, body: TestBody | None = None) -
         log.warning("connection test for %s failed: %s", service, exc)
         return {"ok": False, "message": "could not connect"}
     raise AppError(f"unknown service {service!r}")
+
+
+class AIBody(BaseModel):
+    """The AI settings as they are on the page, saved or not."""
+
+    ai: dict[str, Any] = {}
+
+
+def _ai_settings(core: Any, body: AIBody) -> config.AICfg:
+    cfg: config.AICfg = config.merge_update(core.cfg, {"ai": body.ai}).ai
+    now = core.cfg.ai
+    # as in _secret_for: the saved key only goes to the saved address
+    if cfg.base_url and cfg.api_key == now.api_key and cfg.api_key:
+        _secret_for(cfg.base_url, now.base_url, None, now.api_key)
+    return cfg
+
+
+@router.post("/api/ai/models", tags=["settings"],
+             dependencies=[Depends(rate_limit("ai-models", 30, 60))])
+def ai_models(core: CoreDep, body: AIBody, refresh: bool = False) -> dict[str, Any]:
+    """The models these settings can use, by provider, and the providers that take a key.
+    Takes the page's settings, so a key counts before it is saved."""
+    try:
+        return ai.models(_ai_settings(core, body), refresh)
+    except ValueError as exc:
+        raise AppError(str(exc)) from exc
+
+
+@router.post("/api/ai/try", tags=["settings"],
+             dependencies=[Depends(rate_limit("ai-try", 10, 60))])
+def ai_try(core: CoreDep, body: AIBody) -> dict[str, Any]:
+    """Ask the chosen model one short question; never raises for what the model did."""
+    t0 = time.monotonic()
+    try:
+        cfg = _ai_settings(core, body)
+        add_secrets([cfg.api_key, *cfg.keys.values()])  # one that isn't saved yet, too
+        name = ai.try_model(cfg)
+    except (ai.AIError, ValueError) as exc:
+        return {"ok": False, "message": scrub(str(exc))[:300]}
+    return {"ok": True, "message": f"{name} answered in {time.monotonic() - t0:.1f} s"}
 
 
 def _arr_extras(client: Any) -> dict[str, Any]:

@@ -3,7 +3,7 @@ import requests
 import responses
 from marcarr.common.errors import ClientError
 
-from fanscut.catalogues import anilist, jikan
+from fanscut.catalogues import anilist, jikan, tvmaze
 from fanscut.catalogues import match as cmatch
 from fanscut.catalogues.http import CachedHttp, RateLimiter
 from fanscut.models import Series
@@ -51,6 +51,18 @@ def test_failure_without_cache_raises_client_error(db):
     responses.add(responses.GET, URL, status=500)
     with pytest.raises(ClientError):
         make_http(db).request("GET", URL)
+
+
+@responses.activate
+def test_tvmaze_names_a_show_once_for_its_number(db):
+    responses.add(responses.GET, tvmaze.URL, json={
+        "id": 5, "name": "Harbor Lights", "premiered": "2020-04-01", "summary": "long"})
+    http = make_http(db)
+    for _ in range(2):
+        assert tvmaze.show(http, 111) == {"title": "Harbor Lights", "year": 2020}
+    assert [c.request.params for c in responses.calls] == [{"thetvdb": "111"}]
+    responses.replace(responses.GET, tvmaze.URL, json=[])  # nothing of use in it
+    assert not tvmaze.show(http, 112).get("title")
 
 
 @responses.activate

@@ -29,16 +29,18 @@ from typing import Any
 
 from marcarr.common.db import Database, dumps
 
+from .. import procs
 from ..config import Config
 from ..models import Movie, Series
 from ..render import ffmpeg
+from ..render.subs import beside
+from ..virtual.check import language_code
 from . import known, scan
+from .scan import TEMP_NAME
 
 Finding = dict[str, Any]
 Prober = Callable[[str], dict[str, Any]]
 
-TEMP_NAME = re.compile(r"(^muxing|\.tmp\b|\.part\b|\.partial\b|\.crdownload$|\.!qb$|^~)",
-                       re.IGNORECASE)
 EDITION_TAG = re.compile(r"\{edition-([^}]+)\}", re.IGNORECASE)
 EDITION_WORDS = [("Extended", re.compile(r"extended", re.I)),
                  ("Theatrical", re.compile(r"theatrical", re.I)),
@@ -174,8 +176,8 @@ def check_movie_file(path: str, title: str, year: int | None, info: dict[str, An
     if k and k.get("forced_subs"):
         subs = info.get("subtitle_tracks") or []
         forced = [s for s in subs if s.get("forced")]
-        side = Path(path).with_suffix("")
-        sidecar = any(Path(f"{side}.{sub_lang}.forced.{e}").is_file() for e in ("srt", "ass"))
+        sidecar = any(lang == language_code(sub_lang) and only_forced
+                      for lang, only_forced, _ in beside(path))
         if not sidecar and not any((s.get("language") or "") == sub_lang for s in forced):
             found = ", ".join(sorted({lang_name(s.get("language", "")) for s in forced}))
             out.append(finding("languages", "warn", path, title,
@@ -183,7 +185,7 @@ def check_movie_file(path: str, title: str, year: int | None, info: dict[str, An
                                "foreign-language lines"
                                + (f" (forced tracks found: {found})" if found else ""),
                                f"mux in a forced {lang_name(sub_lang)} track, or put "
-                               f"'{side.name}.{sub_lang}.forced.srt' next to the file"))
+                               f"'{Path(path).stem}.{sub_lang}.forced.srt' next to the file"))
     return out, edition
 
 
@@ -284,8 +286,7 @@ class LibraryChecker:
             cmd = [self.cfg.ffmpeg.binary, "-v", "error", "-sseof", "-30", "-i", path,
                    "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"]
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                                      timeout=600, check=False)
+                proc = procs.run(cmd, timeout=600, text=True, errors="replace")
             except (OSError, subprocess.TimeoutExpired) as exc:
                 return [f"decode failed: {exc.__class__.__name__}"]
             lines = [x.strip() for x in proc.stderr.splitlines() if x.strip()]
@@ -313,7 +314,7 @@ class LibraryChecker:
 
     def movie_files(self, m: Movie) -> list[str]:
         """Every video file behind a movie (folder movies may hold several)."""
-        if m.source == "folder" and m.file:
+        if m.source == "folder" and m.file and m.alone:
             return [str(p) for p in scan._videos(Path(m.file).parent)]
         return [m.file] if m.file else []
 

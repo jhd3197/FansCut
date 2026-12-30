@@ -1,0 +1,24 @@
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; min-height: 44px; }
+.top-tabs { display: flex; gap: 0 24px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.top-tabs::-webkit-scrollbar { display: none; }
+.top-tabs a { flex: none; display: inline-flex; align-items: center; height: 44px; color: var(--dim); font-size: 16px; font-weight: 600; text-decoration: none; box-shadow: inset 0 -3px transparent; }
+.top-tabs a:hover { color: var(--porcelain); }
+.top-tabs a[aria-current=page] { color: var(--porcelain); box-shadow: inset 0 -3px var(--sky); }
+.top-tabs a:focus-visible { outline: 3px solid var(--sky-text); outline-offset: -3px; border-radius: 4px; }
+.top-tools { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.top-tools .btn, .top-tools .btn-sm { height: 44px; padding: 0 14px; font-size: 14px; }
+.top-tools .search { height: 44px; width: 280px; }
+.top-tools .inp { width: auto; height: 44px; font-size: 14px; }
+.top > .sr-only + .top-tools { margin-left: 0; } /* nothing before it: it starts the row */
+.thing { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 28px; }
+.thing-art { flex: 0 0 180px; }
+.thing-body { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.thing h1 { margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
+.thing-meta { margin: -6px 0 0; color: var(--dim); font-size: 16px; }
+.thing-do { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 760px) {
+  .top { gap: 8px 16px; }
+  .top-tools { flex: 1 1 auto; }
+  .thing-art { flex-basis: 112px; }
+  .top-tools .search { flex: 1 1 100px; width: 100px; }
+}

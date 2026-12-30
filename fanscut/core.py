@@ -9,11 +9,13 @@ import contextlib
 import datetime as _dt
 import itertools
 import json
+import math
 import re
 import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
@@ -26,30 +28,36 @@ from marcarr.common.net import apply_proxy
 from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
-from . import art, notify, schema
+from . import art, notify, onelook, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
+from .catalogues import tvmaze
 from .catalogues.http import CachedHttp
 from .config import Config
 from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
 from .fingerprint import detect
 from .fingerprint.cache import FingerprintCache
-from .library.service import Library
-from .models import LABELS, TRIM_KINDS, Episode
+from .library.service import Library, same_show, tmdb_of
+from .models import LABELS, TRIM_KINDS, Episode, Movie, Segment, Series
 from .planner import PRESETS, CutOptions, CutPlan, PlanEpisode, plan_cut
-from .render import ffmpeg, plan, run
+from .render import copying, ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
+from .timeline import room
+from .updates import Updates
+from .virtual.check import language_code
 
 UNSET: Any = object()  # "leave this field alone", distinct from None (= clear it)
 WHOLE = -1  # matches.season value for "the whole series"
-# PQ / HLG to SDR for stills (zimg): linear light, BT.709 primaries, Hable curve
-HDR_TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
-              "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+TimelineCtx = tuple[dict[str, Any], str, dict[str, Any]]  # a cut, its series, its sync report
 CROP_RE = re.compile(r"^\d{1,5}:\d{1,5}:\d{1,5}:\d{1,5}$")  # cropdetect's w:h:x:y
+
+
+def _minutes(seconds: float) -> str:
+    return f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f} s"
 
 
 def _opts_from(base: dict[str, Any], extra: dict[str, Any] | None) -> CutOptions:
@@ -106,35 +114,90 @@ class Core:
         self._own_session = session is None
         self.session = session or requests.Session()
         self.jobs = schema.job_store(db)
+        self._hdr: dict[str, tuple[tuple[int, int], str]] = {}  # see _hdr_params
         self.renders = RenderStore(db)
+        from .virtual.finder import SetFinder
+        from .virtual.plex import InPlex
+        from .virtual.service import VirtualService
+
+        self.virtual = VirtualService(self)
+        self.virtual_sets = SetFinder(self)
+        self.in_plex = InPlex(self)
+        from .timeline.plex import BuiltInPlex
+
+        self.built_in_plex = BuiltInPlex(self)
+        from .timeline.made import Made
+
+        self.made = Made(self)
+        from .timeline import effectcraft as in_effectcraft
+
+        self.in_effectcraft = in_effectcraft.Projects(self)
+        from .categories.service import Categories
+
+        self.categories = Categories(self)
+        from .shares import Shares
+
+        self.shares = Shares(self)
+        from . import programs
+
+        programs.use(cfg.data_dir)
+        self.programs = programs.Programs(self)
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
-                    "find_similar": self._job_find_similar}
+                    "find_similar": self._job_find_similar,
+                    "virtual_prepare": self._job_virtual_prepare,
+                    "virtual_points": self.virtual.find_points,
+                    "virtual_copies": self.virtual.make_copies,
+                    "virtual_sharpen": self.virtual.sharper.run,
+                    "picture_tool": self.virtual.sharper.fetch,
+                    programs.KIND: self.programs.run,
+                    "virtual_plex": self.in_plex.add,
+                    "cut_plex": self.built_in_plex.add,
+                    in_effectcraft.KIND: self.in_effectcraft.make,
+                    "virtual_find": self.virtual_sets.look,
+                    "categories_sync": self.categories.sync,
+                    "share": self.shares.send}
         from .scenes.service import SceneService
 
         self.scenes = SceneService(self)
+        handlers["scene_index"] = self.scenes.own.run
         from .posters import Posters
 
         self.posters = Posters(self)
         self.worker = schema.worker(self.jobs, {k: self._pin(fn) for k, fn in handlers.items()},
                                     on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
+        self._no_name: dict[int, float] = {}  # a show's number -> when to ask for its name again
         self.apply_config(cfg)
+        self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
+                               and not self.cfg.catalogues.offline)
         self.scheduler = Scheduler({
             "prune": ("Trim the art cache, finished jobs and old catalogue replies",
                       lambda _c: self.prune()),
             "sweep_renders": ("Delete renders not marked keep, past their days",
                               lambda _c: self.sweep_renders()),
             "library_refresh": ("Re-list Sonarr, Radarr, Plex and folders in the background",
-                                lambda _c: self.library.warm()),
+                                self._refresh_library),
             "fillers_refresh": ("Download the latest AniFiller data",
                                 lambda _c: self.refresh_fillers()),
             "cut_updates": ("Look for updates to installed community cuts",
                             lambda _c: self.cut_updates()),
+            "categories": ("Bring the categories kept in Plex and Jellyfin up to date",
+                           lambda _c: self.categories.nightly()),
             "library_check": ("Check the whole library for problems (Health page)",
                               lambda _c: self.library_check()),
         }, lambda: self.cfg.schedule.model_dump())
+
+    def _refresh_library(self, stop: threading.Event) -> dict[str, int]:
+        """List the library again, then get the posters pages will ask for, so none of them
+        has to wait for Plex. The first round starts with FansCut."""
+        listed = self.library.warm()
+        self.built_in_plex.trailers.mend()
+        movies, series = self.library.list_movies()[0], self.library.list_series()[0]
+        return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
+                "scenes": self.posters.warm(stop),
+                "covers": self.categories.draw(stop)}
 
     def prune(self) -> dict[str, Any]:
         """Housekeeping: expired art and the oldest past the size cap, finished jobs
@@ -153,6 +216,12 @@ class Core:
                 _pinned.state = _pinned.core = None
         return run
 
+    def _job_virtual_prepare(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        done = self.virtual.prepare(payload, ctx)
+        if not done.get("problems"):
+            self.in_plex.changed(payload["virtual_id"])
+        return done
+
     def _job_finished(self, job: dict[str, Any]) -> None:
         notify.job_finished(self._live.cfg.notify, job)
 
@@ -162,6 +231,8 @@ class Core:
             set_secrets(cfg.secret_values())  # the job queue scrubs them from failure messages
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
+            library.not_series = self.categories.in_plex
+            library.own_files = lambda: self.in_plex.files() | self.built_in_plex.files()
             art.CACHE_REMOTE = cfg.art.cache_remote
             store = ArtStore(library, cfg.data_dir / "art",
                              max_bytes=max(16, cfg.art.cache_mb) * 1024 * 1024,
@@ -393,8 +464,8 @@ class Core:
                 "override": overrides.get(e.id), "include": keep, "include_reason": why,
                 "trims": trims.get(e.id, {}), "segments": segments.get(e.id),
             })
-        return {"series": asdict(series), "settings": settings, "filler_sources": sources,
-                "matches": self.matches(key), "episodes": rows}
+        return {"series": {**asdict(series), "art": art_ref(series)}, "settings": settings,
+                "filler_sources": sources, "matches": self.matches(key), "episodes": rows}
 
     def _plan_episodes(self, episodes: list[Episode], labels: dict[str, labelling.LabelResult],
                        overrides: dict[str, dict[str, Any]],
@@ -413,10 +484,12 @@ class Core:
 
     def build_cut(self, key: str, seasons: list[int] | None = None,
                   options: dict[str, Any] | None = None) -> tuple[CutPlan, list[Episode]]:
-        episodes = self._in_seasons(self.library.episodes(key), seasons)
+        all_episodes = self.library.episodes(key)
+        episodes = self._in_seasons(all_episodes, seasons)
         if not episodes:
             raise NotFoundError("no episodes in that selection")
-        labels, _ = self.labels_for(key, episodes)
+        # Whole-show matches count earlier seasons even in a single-season cut.
+        labels, _ = self.labels_for(key, all_episodes)
         opts = _opts_from(self.settings(key), options)
         plan_eps = self._plan_episodes(episodes, labels, self.overrides(key), self.trims(key),
                                        self.custom_segments(key))
@@ -424,34 +497,46 @@ class Core:
 
     # -- rendering ------------------------------------------------------------
     def render_plan(self, key: str, seasons: list[int] | None, options: dict[str, Any] | None,
-                    mode: plan.Mode, workdir: Path) -> plan.RenderPlan:
+                    mode: plan.Mode, workdir: Path) -> tuple[plan.RenderPlan, CutPlan]:
         cut, episodes = self.build_cut(key, seasons, options)
         series = self.library.get_series(key)
         suffix = f" - S{'+'.join(f'{s:02d}' for s in seasons)}" if seasons else ""
         stem = plan.safe_name(f"{series.title}{suffix} - fan cut")
         titles = {e.id: f"{e.id} {e.title}".strip() for e in episodes}
         provisional = self.cfg.output_dir / f"{stem}.{self.cfg.ffmpeg.container}"
+        amap, warnings = self.audio_tracks(cut.segments)
         rp = plan.build_plan(cut, self.cfg.ffmpeg, provisional, workdir, self.prober, titles, mode,
-                             hdr_params=self._hdr_params)
+                             audio_map=amap, hdr_params=self._hdr_params)
+        rp.warnings.extend(warnings)
         # The output is named after a hash of everything that shapes its bytes, so
         # re-rendering an unchanged cut finds the file already there (cache hit).
-        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters)
+        h = render_hash(key, cut, rp.mode, self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
         filename = f"{stem}.{h[:10]}.{self.cfg.ffmpeg.container}"
         if self.cfg.render.series_layout == "folder":
             out = self.cfg.output_dir / stem / filename
         else:
             out = self.cfg.output_dir / filename
         tmp = out.with_name(f"{out.stem}.part{out.suffix}")
-        rp.output, rp.output_tmp, rp.cache_key = str(out), str(tmp), h
+        rp.output, rp.output_tmp = str(out), str(tmp)
+        rp.cache_key = self.renders.key_for(h, rp.output)
         rp.command[-1] = str(tmp)
-        return rp
+        return rp, cut
 
     def dry_run(self, key: str, seasons: list[int] | None, options: dict[str, Any] | None,
-                mode: plan.Mode) -> dict[str, Any]:
-        rp = self.render_plan(key, seasons, options, mode, Path("<workdir>"))
-        cut, _ = self.build_cut(key, seasons, options)
-        return {"cut": cut.to_dict(), "render": rp.to_dict(),
-                "cached": self.renders.hit(rp.cache_key) is not None}
+                mode: plan.Mode, refresh: bool = False) -> dict[str, Any]:
+        """What a build would do. `no_room` says why it doesn't fit on the disk, or nothing."""
+        rp, cut = self.render_plan(key, seasons, options, mode, Path("<workdir>"))
+        cached = self.renders.hit(rp.cache_key) is not None
+        return {"cut": cut.to_dict(), "render": rp.to_dict(), "cached": cached,
+                "no_room": "" if cached and not refresh else self._show_no_room(rp, cut)}
+
+    def _show_no_room(self, rp: plan.RenderPlan, cut: CutPlan, its_turn: bool = False) -> str:
+        """Why this build of a show doesn't fit on the disk, or nothing."""
+        part = {"output": rp.output, "mode": rp.mode, "runtime": cut.final_runtime,
+                "copied": 0.0, "in_pieces": bool(rp.pieces), "pieces_dir": rp.pieces_dir,
+                "reused": False,
+                "segments": [{"file": s.file, "duration": s.duration} for s in cut.segments]}
+        return self._no_room(self._sized({"parts": [part]}, False), its_turn)
 
     def submit_render(self, key: str, seasons: list[int] | None, options: dict[str, Any] | None,
                       mode: str, keep: bool | None = None, refresh: bool = False,
@@ -472,15 +557,18 @@ class Core:
         if keep is None:
             keep = self.cfg.render.keep
         with tempfile.TemporaryDirectory(prefix="render-", dir=self.cfg.data_dir) as tmp:
-            rp = self.render_plan(payload["series_key"], payload.get("seasons"),
-                                  payload.get("options"), payload.get("mode", "auto"), Path(tmp))
+            rp, cut = self.render_plan(payload["series_key"], payload.get("seasons"),
+                                       payload.get("options"), payload.get("mode", "auto"),
+                                       Path(tmp))
             if not payload.get("refresh"):
-                hit = self.renders.hit(rp.cache_key)
+                hit = self.renders.hit(rp.cache_key, keep=keep)
                 if hit:
                     extras = self._series_finalize_existing(hit["path"])
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
                             "cache_key": rp.cache_key, "keep": hit["keep"],
                             "message": f"cached: {hit['path']}", **extras}
+            if why := self._show_no_room(rp, cut, its_turn=True):
+                raise AppError(room.FULL + why)
             ctx.progress(0, f"rendering ({rp.mode}): {rp.reason}")
             Path(rp.output).parent.mkdir(parents=True, exist_ok=True)
             out = run.execute(rp, Path(tmp), ctx.progress, ctx.cancel)
@@ -515,11 +603,18 @@ class Core:
         days = self.cfg.render.ephemeral_days
         if days > 0:
             cutoff = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(timespec="seconds")
-            for r in self.renders.due(cutoff):
-                with contextlib.suppress(OSError):
-                    Path(r["path"]).unlink()
-                self.renders.remove(r["hash"])
-                removed.append(r["path"])
+            for candidate in self.renders.due(cutoff):
+                # The file may have been kept or refreshed since the sweep began.
+                with self.db.transaction():
+                    r = self.renders.get(candidate["hash"])
+                    if not r or r["keep"] or r["created_at"] >= cutoff:
+                        continue
+                    try:
+                        Path(r["path"]).unlink(missing_ok=True)
+                    except OSError:
+                        continue  # leave the row for a later sweep
+                    self.renders.remove(r["hash"])
+                    removed.append(r["path"])
         return {"removed": removed}
 
     # -- Sonarr webhook (auto-render on new episodes) ---------------------------
@@ -570,20 +665,24 @@ class Core:
                                   {"series_key": key, "season": season})
 
     def _job_detect(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
-        key, season = payload["series_key"], payload["season"]
+        found = self.detect_season(payload["series_key"], payload["season"], ctx.progress)
+        hits = sum(1 for v in found.values() if v)
+        return {"episodes": len(found),
+                "message": f"Opening or ending found in {hits} of {len(found)} episodes",
+                "found": {k: {t: list(r) for t, r in v.items()} for k, v in found.items()}}
+
+    def detect_season(self, key: str, season: int, progress: Callable[[float], None]
+                      ) -> dict[str, dict[str, tuple[float, float]]]:
+        """Find and keep the openings, credits and recaps of a season: {episode: ranges}."""
         eps = [e for e in self.library.episodes(key)
                if e.season == season and e.file and e.duration]
         if len(eps) < 2:
             raise AppError("need at least two episodes with files in the season")
         files = [(e.id, e.file or "", e.duration or 0.0) for e in eps]
-        found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg,
-                                     lambda p: ctx.progress(p),
+        found = detect.analyze_files(files, self.cfg.fingerprint, self.cfg.ffmpeg, progress,
                                      cache=FingerprintCache(self.db))
         self.store_detected(key, found)
-        hits = sum(1 for v in found.values() if v)
-        return {"episodes": len(eps),
-                "message": f"Opening or ending found in {hits} of {len(eps)} episodes",
-                "found": {k: {t: list(r) for t, r in v.items()} for k, v in found.items()}}
+        return {e.id: found.get(e.id, {}) for e in eps}
 
     def store_detected(self, key: str, found: dict[str, dict[str, tuple[float, float]]]) -> None:
         """Replace auto trims; anything the user has touched stays as they left it."""
@@ -658,7 +757,8 @@ class Core:
             self.db.execute("UPDATE timelines SET title = ?, doc = ?, updated_at = ? WHERE id = ?",
                             (clean["title"], dumps(clean),
                              _dt.datetime.now().isoformat(timespec="seconds"), tid))
-            self.db.execute("DELETE FROM timeline_syncs WHERE timeline_id = ?", (tid,))
+            if not tl_recipe.same_places(json.loads(row["doc"]), clean):  # a new note is no reason
+                self.db.execute("DELETE FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         return self.get_timeline(tid)
 
     def delete_timeline(self, tid: str) -> None:
@@ -666,10 +766,13 @@ class Core:
             raise NotFoundError(f"timeline {tid} not found")
         # its sync report and install record go with it (ON DELETE CASCADE)
         self.db.execute("DELETE FROM timelines WHERE id = ?", (tid,))
+        self.built_in_plex.forget(tid)
 
     # -- timeline anchors: export (author) and sync (user) ------------------------
-    def export_timeline(self, tid: str, kinds: tuple[str, ...] = ("a", "v")) -> dict[str, Any]:
-        """The recipe with anchors computed from the author's own files."""
+    def export_timeline(self, tid: str, kinds: tuple[str, ...] = ("a", "v"),
+                        tick: Callable[[float], None] | None = None) -> dict[str, Any]:
+        """The recipe with anchors computed from the author's own files. `tick`: told how far
+        it is, from 0 to 1."""
         from .timeline import anchors as anchors_mod
 
         row = self.db.one("SELECT * FROM timelines WHERE id = ?", (tid,))
@@ -679,8 +782,13 @@ class Core:
         files = self._source_files(row["series_key"], doc)
         cache = anchors_mod.AnchorCache(self.db)
         missing: list[str] = []
+        total = max(1, sum(len(part["segments"]) for part in doc["parts"]))
+        done = 0
         for part in doc["parts"]:
             for seg in part["segments"]:
+                if tick:
+                    tick(done / total)
+                done += 1
                 path, _dur = files.get(seg["src"], (None, None))
                 if not path or not Path(path).is_file():
                     if seg["src"] not in missing:
@@ -692,6 +800,32 @@ class Core:
                     seg.setdefault("anchors", {})[side] = a
         out = {**doc, "_missing": sorted(missing)}
         return out
+
+    def timeline_scenes(self, tid: str) -> tuple[str, list[tuple[str, list[Segment]]]]:
+        """The cut's title and its parts, with the times lined up to the user's films."""
+        from .timeline import render as tl_render
+
+        doc, key, report = self._timeline_ctx(tid)
+        files = self._source_files(key, doc)
+        off, _view, _label = self._toggle_state(doc, files, None, None)
+        corr, skip = tl_render.corrected_map(report), self._skip_set(report)
+        parts = []
+        for pi, part in enumerate(doc["parts"]):
+            segments, _warnings = tl_render.part_segments(doc, pi, files, corr, skip, off)
+            if segments:
+                parts.append((part["title"], segments))
+        if not parts:
+            raise ValueError("This cut has no scenes yet")
+        return doc["title"], parts
+
+    def timeline_for_editor(self, tid: str) -> dict[str, Any]:
+        """The cut as a file for a video editor."""
+        from .timeline import fcpxml
+
+        title, parts = self.timeline_scenes(tid)
+        return {"name": f"{plan.safe_name(title)}.fcpxml",
+                "text": fcpxml.write(title, parts, self.prober),
+                "left_out": fcpxml.left_out([s for _t, ss in parts for s in ss])}
 
     def timeline_sync_report(self, tid: str) -> dict[str, Any] | None:
         row = self.db.one("SELECT report, updated_at FROM timeline_syncs WHERE timeline_id = ?",
@@ -768,6 +902,7 @@ class Core:
         total = sum(len(v) for v in bounds.values())
         done = 0
         sources: dict[str, Any] = {}
+        moved: dict[str, Callable[[float], float]] = {}
         for src, blist in sorted(bounds.items()):
             path, _dur = files.get(src, (None, None))
             entry = doc["sources"].get(src, {})
@@ -790,7 +925,9 @@ class Core:
                                | {"anchored": bool(b["anchors"])} | r)
                 done += 1
                 ctx.progress(done / total, f"{src} {b['side']} of part {b['part']}")
-            rec = anchors_mod.reconcile(results)
+            rec, moved[src] = anchors_mod.settle(self.cfg.ffmpeg, self.cfg.fingerprint, path,
+                                                 anchors_mod.reconcile(results),
+                                                 [b["anchors"] for b in blist])
             matched = sum(1 for r in results if r["method"] != "none")
             # per-segment: anchors present but nothing matched = not in this edition
             segs: dict[str, str] = {}
@@ -810,7 +947,12 @@ class Core:
             sources[src] = {"matched": matched > 0, "matched_boundaries": matched,
                             "total_boundaries": len(results), "segments": segs, **meta, **rec}
         report = {"timeline_id": tid, "sources": sources,
-                  "unmatched_sources": [s for s, v in sources.items() if not v["matched"]]}
+                  "unmatched_sources": [s for s, v in sources.items() if not v["matched"]],
+                  # sound borrowed from another scene moves with that scene's file
+                  "sounds": {f"{pi}:{si}": round(a["start"] + moved[a["src"]](a["start"]), 3)
+                             for pi, part in enumerate(doc["parts"], start=1)
+                             for si, seg in enumerate(part["segments"], start=1)
+                             if (a := seg.get("audio") or {}).get("src") in moved}}
         old = self.db.one("SELECT report FROM timeline_syncs WHERE timeline_id = ?", (tid,))
         kept = (json.loads(old["report"]).get("overrides") or {}) if old else {}
         names = {f"{b['part']}:{b['segment']}:{b['side']}" for v in sources.values()
@@ -822,17 +964,29 @@ class Core:
             "INSERT OR REPLACE INTO timeline_syncs (timeline_id, report, updated_at)"
             " VALUES (?,?,?)", (tid, dumps(report), now))
         matched = sum(v.get("matched_boundaries", 0) for v in sources.values())
-        check = f" · {total - matched} to check" if matched < total else ""
+        # a cut point without a fingerprint has nothing to match, and nothing to check
+        bare = sum(not b["anchored"] for v in sources.values() for b in v.get("boundaries", []))
+        want = total - bare
+        check = f" · {want - matched} to check" if matched < want else ""
         return {"sources": len(sources), "boundaries": total,
                 "unmatched": len(report["unmatched_sources"]),
-                "message": f"{matched} of {total} cut points matched{check}"}
+                "message": f"{matched} of {want} cut points matched{check}" if want else
+                "No fingerprints in this cut: its times are used as they are"}
 
     # -- timeline rendering -------------------------------------------------------
+    def kept_scenes(self, doc: dict[str, Any], key: str
+                    ) -> tuple[dict[str, tuple[str | None, float | None]], list[dict[str, Any]]]:
+        """(the file of each source, the scenes that are in the movie)."""
+        files = self._source_files(key, doc)
+        off = self._toggle_state(doc, files, None, None)[0]
+        return files, [g for pi, p in enumerate(doc["parts"], 1)
+                       for si, g in enumerate(p["segments"], 1) if (pi, si) not in off]
+
     def _source_files(self, key: str, doc: dict[str, Any]
                       ) -> dict[str, tuple[str | None, float | None]]:
         """Every source in the recipe -> (file, duration) of the user's copy, or None."""
         try:
-            episodes = {e.id: e for e in self.library.episodes(key)}
+            episodes = {e.id: e for e in self.library.episodes(key, only=doc["sources"])}
         except (NotFoundError, ClientError):
             episodes = {}  # movie-only timeline: no series attached
         out: dict[str, tuple[str | None, float | None]] = {}
@@ -854,24 +1008,25 @@ class Core:
                     p, s = ps.split(":")
                     out.add((int(p), int(s)))
         return out
-    def _timeline_ctx(self, tid: str) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    def _timeline_ctx(self, tid: str) -> TimelineCtx:
         row = self.db.one("SELECT * FROM timelines WHERE id = ?", (tid,))
         if row is None:
             raise NotFoundError(f"timeline {tid} not found")
         report = self.timeline_sync_report(tid)
         return json.loads(row["doc"]), row["series_key"], report or {}
 
-    def _audio_map(self, files: list[str]) -> tuple[dict[str, int], list[str]]:
+    def audio_tracks(self, segments: list[Segment]) -> tuple[dict[str, int], list[str]]:
         """Per-file index of the configured audio language; 0 = first track."""
-        lang = self.cfg.render.language
+        lang = language_code(self.cfg.render.language)
         amap: dict[str, int] = {}
         warnings: list[str] = []
         if not lang:
             return amap, warnings
+        files = dict.fromkeys(s.audio_file or s.file for s in segments)
         for f in files:
             tracks = self.prober(f).get("audio_tracks") or []
             idx = next((i for i, t in enumerate(tracks)
-                        if (t.get("language") or "").lower() == lang.lower()), None)
+                        if language_code(t.get("language") or "") == lang), None)
             if idx is None:
                 warnings.append(f"no '{lang}' audio track in {Path(f).name}; using the first")
             elif idx > 0:
@@ -901,13 +1056,37 @@ class Core:
         return replace(cut, segments=segs)
 
     def _hdr_params(self, path: str) -> str:
-        return ffmpeg.hdr10_params(self.cfg.ffmpeg, path)
+        """Asked each time a cut's page is opened, so what a film said is kept for that file."""
+        try:
+            st = onelook.stat(path)
+        except OSError:
+            return ""
+        now, had = (st.st_mtime_ns, st.st_size), self._hdr.get(path)
+        if had and had[0] == now:
+            return had[1]
+        said = ffmpeg.hdr10_params(self.cfg.ffmpeg, path)
+        if said:  # nothing can also mean that the drive didn't answer
+            self._hdr[path] = now, said
+        return said
 
     def _timeline_series_title(self, key: str, doc: dict[str, Any]) -> str:
         try:
             return self.library.get_series(key).title
         except NotFoundError:
             return doc["series"].get("title", "Timeline")  # movie-only timeline
+
+    def _timeline_name(self, key: str, doc: dict[str, Any]) -> str:
+        """What the finished film or show is called."""
+        from .timeline import teaser
+
+        if teaser.goes_under(doc) is not None:
+            return teaser.name(doc)
+        series = self._timeline_series_title(key, doc)
+        if key.startswith("movie:") and series == doc["title"]:
+            return plan.safe_name(series)  # a cut of films, with a name of its own
+        from .timeline import render as tl_render
+
+        return tl_render.show_name(series, doc["title"])
 
     def _toggle_state(self, doc: dict[str, Any],
                       files: dict[str, tuple[str | None, float | None]],
@@ -931,15 +1110,24 @@ class Core:
 
     def timeline_dry_run(self, tid: str, mode: plan.Mode = "auto", variant: str | None = None,
                          toggles: dict[str, bool] | None = None,
-                         quality: plan.Quality = "best") -> dict[str, Any]:
-        from .timeline import render as tl_render
+                         quality: plan.Quality = "best", reusing: bool = False) -> dict[str, Any]:
+        """What a build would do. `reusing`: also what it can take from the film that is there."""
+        return self._dry_run(tid, self._timeline_ctx(tid), mode, variant, toggles, quality,
+                             reusing)
 
-        doc, key, report = self._timeline_ctx(tid)
+    def _dry_run(self, tid: str, ctx: TimelineCtx, mode: plan.Mode, variant: str | None,
+                 toggles: dict[str, bool] | None, quality: plan.Quality, reusing: bool
+                 ) -> dict[str, Any]:
+        """`tid` is empty for a cut that isn't in My cuts."""
+        from .timeline import render as tl_render
+        from .timeline import teaser
+
+        doc, key, report = ctx
         files = self._source_files(key, doc)
         corr = tl_render.corrected_map(report)
         skip = self._skip_set(report)
         off, tview, vlabel = self._toggle_state(doc, files, variant, toggles)
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         parts = []
         for pi, part in enumerate(doc["parts"]):
@@ -948,13 +1136,20 @@ class Core:
                 parts.append({"part": pi + 1, "title": part["title"], "skipped": True,
                               "warnings": warns})
                 continue
-            amap, awarn = self._audio_map(list({s.file for s in cut.segments}))
+            amap, awarn = self.audio_tracks(cut.segments)
             out = self._timeline_part_path(show, doc, pi, part["title"])
             rp = plan.build_plan(cut, self.cfg.ffmpeg, out, Path("<workdir>"), self.prober,
-                                 mode=mode, audio_map=amap, quality=quality)
+                                 mode=mode, audio_map=amap, quality=quality,
+                                 stereo=teaser.in_stereo(doc), exact=True,
+                                 hdr_params=self._hdr_params if reusing else None,
+                                 old=self._film_there(out) if reusing else None)
             parts.append({"part": pi + 1, "title": part["title"], "mode": rp.mode,
                           "reason": rp.reason, "output": rp.output,
                           "runtime": round(cut.final_runtime, 1),
+                          "copied": round(rp.copied_seconds, 1),
+                          "in_pieces": bool(rp.pieces),
+                          "reused": reusing and self.renders.hit(self._part_hash(
+                              tid, pi, quality, cut, rp, amap)) is not None,
                           "segments": [{**asdict(s), "duration": round(s.duration, 3)}
                                        for s in cut.segments],
                           "command": rp.command, "files": rp.files,
@@ -964,28 +1159,56 @@ class Core:
                 "runtime": round(sum(p.get("runtime", 0) for p in parts), 1),
                 "layout": "movie" if len(doc["parts"]) == 1 else "show", "parts": parts}
 
+    def _part_hash(self, tid: str, pi: int, quality: plan.Quality, cut: CutPlan,
+                   rp: plan.RenderPlan, amap: dict[str, int]) -> str:
+        """What a built part is known by."""
+        h = render_hash(f"timeline:{tid}:{pi + 1}" + (":fast" if quality == "fast" else ""), cut,
+                        rp.mode, self.cfg.ffmpeg, rp.chapters, amap, rp.surround)
+        return self.renders.key_for(h, rp.output)
+
+    def _film_there(self, out: Path) -> reuse.Film | None:
+        """The film from an earlier build of this part, to copy unchanged pieces from."""
+        kept = self.renders.pieces(str(out))
+        return reuse.recall(str(out), kept, self._encoder()) if kept else None
+
+    def _encoder(self) -> str:
+        """The ffmpeg that makes the films. A busy PC can be slow to say: without an answer
+        a long cut would be encoded all over, so this waits longer than Health does."""
+        return ffmpeg.version(self.cfg.ffmpeg, timeout=120) or ""
+
     def _timeline_part_path(self, show: str, doc: dict[str, Any], pi: int,
                             part_title: str) -> Path:
+        from .timeline import recipe as tl_recipe
         from .timeline import render as tl_render
+        from .timeline import teaser
 
         ext = self.cfg.ffmpeg.container
+        if teaser.goes_under(doc) is not None:  # named so, no media server takes it for a film
+            suffix = teaser.KINDS[tl_recipe.cut_type(doc)].suffix
+            return self.cfg.output_dir / show / f"{show}{suffix}.{ext}"
         if len(doc["parts"]) == 1:  # a single-part edit is a movie to Plex
             return self.cfg.output_dir / show / f"{show}.{ext}"
         return (self.cfg.output_dir / show / "Season 01"
                 / tl_render.part_filename(show, pi + 1, part_title, ext))
 
-    def submit_timeline_render(self, tid: str, mode: str = "auto", keep: bool | None = None,
+    def submit_timeline_render(self, tid: str, mode: plan.Mode = "auto", keep: bool | None = None,
                                refresh: bool = False,
                                require_sync: bool = True, variant: str | None = None,
                                toggles: dict[str, bool] | None = None,
-                               collection: bool = True,
-                               quality: plan.Quality = "best") -> dict[str, Any]:
+                               collection: bool = True, quality: plan.Quality = "best",
+                               to_plex: bool = False) -> dict[str, Any]:
         from .timeline import toggles as tg
 
         doc, _key, report = self._timeline_ctx(tid)
         if require_sync and not report:
             raise AppError("run sync first: POST /api/timelines/{id}/sync")
         tg.resolve(doc, set(), variant, toggles)  # unknown variant/toggle -> 400 now
+        if to_plex:
+            self.built_in_plex.allowed(doc)
+        # one that comes right after a sync is under way already: the job says it
+        if require_sync and (why := self.timeline_no_room(tid, None, mode, variant, toggles,
+                                                          quality, refresh)):
+            raise AppError(room.FULL + why)
         label = tg.variant_label(doc, variant)
         name = f"Render {doc['title']}" + (f" ({label})" if label else "")
         return self.worker.submit("timeline_render", name + (" · fast 1080p" if quality == "fast"
@@ -993,14 +1216,31 @@ class Core:
                                   {"timeline_id": tid, "mode": mode, "keep": keep,
                                    "refresh": refresh, "variant": variant,
                                    "toggles": toggles, "collection": collection,
-                                   "quality": quality})
+                                   "quality": quality, "to_plex": to_plex})
+
+    def _wait_for_sync(self, tid: str, ctx: JobContext) -> None:
+        """A cut is lined up and built by two jobs, and they run in lanes of their own: this one
+        waits until the other is done, and stops when that one failed."""
+        while True:
+            row = next((r for r in self.db.query(
+                "SELECT status, message, payload FROM jobs WHERE kind = 'timeline_sync'"
+                " ORDER BY created_at DESC, rowid DESC")
+                if json.loads(r["payload"]).get("timeline_id") == tid), None)
+            if row is None or row["status"] not in ("queued", "running"):
+                break
+            ctx.phase(1, 5, "Line up the films first")
+            time.sleep(0.5)
+        if row and row["status"] in ("failed", "cancelled") and not self.timeline_sync_report(tid):
+            raise AppError(row["message"] if row["status"] == "failed" and row["message"]
+                           else "its films were not lined up")
 
     def _job_timeline_render(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .render import subs
-        from .render.cache import render_hash
+        from .timeline import made, teaser
         from .timeline import render as tl_render
 
         tid = payload["timeline_id"]
+        self._wait_for_sync(tid, ctx)
         doc, key, report = self._timeline_ctx(tid)
         if not report:
             raise AppError("run sync first: POST /api/timelines/{id}/sync")
@@ -1018,43 +1258,60 @@ class Core:
         skip = self._skip_set(report)
         off, _tview, vlabel = self._toggle_state(doc, episodes_files, payload.get("variant"),
                                                  payload.get("toggles"))
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        cuts = [tl_render.part_cut(doc, pi, episodes_files, corr, skip, off)
+                for pi in range(len(doc["parts"]))]
+        if not any(cut.segments for cut, _ in cuts):
+            raise AppError("Nothing to render. Check the selected variant and skipped scenes.")
+        asked: plan.Mode = payload.get("mode") or "auto"
+        if why := self.timeline_no_room(tid, (doc, key, report), asked, payload.get("variant"),
+                                        payload.get("toggles"), payload.get("quality") or "best",
+                                        bool(payload.get("refresh")), its_turn=True):
+            raise AppError(room.FULL + why)
+        show = self._timeline_name(key, doc)
         show = tl_render.with_variant(show, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
+        # a film that lacks scenes is not the whole cut, so it doesn't say it is
+        sign = made.mark(doc, off) if movie_mode and not skip else ""
         show_dir = self.cfg.output_dir / show
         show_dir.mkdir(parents=True, exist_ok=True)
-        if movie_mode:
+        trailer = teaser.goes_under(doc) is not None
+        if trailer:
+            pass  # an .nfo would make it a film
+        elif movie_mode:
             (show_dir / f"{show}.nfo").write_text(tl_render.nfo_movie(show), encoding="utf-8")
         else:
             (show_dir / "tvshow.nfo").write_text(tl_render.nfo_show(show), encoding="utf-8")
+        if payload.get("to_plex"):  # the .nfo is there for Plex to see
+            self.built_in_plex.ready(doc, key, show_dir)
 
-        outputs, cached, sidecars = [], 0, 0
+        outputs, cached, sidecars, copied = [], 0, 0, 0.0
         stats: list[dict[str, Any]] = []  # wall time per built part, for estimates
         warnings = [f"{Path(h['file']).name}: {h['message']}" for h in health]
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="tl-render-", dir=self.cfg.data_dir) as tmp:
             for pi, part in enumerate(doc["parts"]):
-                cut, warns = tl_render.part_cut(doc, pi, episodes_files, corr, skip, off)
+                cut, warns = cuts[pi]
                 warnings += warns
                 if not cut.segments:
                     warnings.append(f"part {pi + 1} ({part['title']}): nothing to render")
                     continue
-                amap, awarn = self._audio_map(list({s.file for s in cut.segments}))
+                amap, awarn = self.audio_tracks(cut.segments)
                 warnings += awarn
                 out = self._timeline_part_path(show, doc, pi, part["title"])
                 workdir = Path(tmp) / f"part{pi + 1}"
                 workdir.mkdir()
                 mode: plan.Mode = payload.get("mode", "auto") or "auto"
                 quality: plan.Quality = "fast" if payload.get("quality") == "fast" else "best"
+                old = None if payload.get("refresh") else self._film_there(out)
                 rp = plan.build_plan(cut, self.cfg.ffmpeg, out, workdir, self.prober,
                                      mode=mode, audio_map=amap, hdr_params=self._hdr_params,
-                                     quality=quality)
+                                     quality=quality, old=old, stereo=teaser.in_stereo(doc),
+                                     comment=sign, exact=True)
                 # a fast build never stands in for a best one, nor the other way round
-                h = render_hash(f"timeline:{tid}:{pi + 1}"
-                                + (":fast" if quality == "fast" else ""), cut, rp.mode,
-                                self.cfg.ffmpeg, rp.chapters)
+                h = self._part_hash(tid, pi, quality, cut, rp, amap)
+                copying.settle(rp)  # the subtitles go by where copied scenes start
                 n_parts = len(doc["parts"])
-                if not payload.get("refresh") and (hit := self.renders.hit(h)):
+                if not payload.get("refresh") and (hit := self.renders.hit(h, keep=keep)):
                     ctx.phase(3, 5, "Cut and join",
                               f"part {pi + 1} of {n_parts} · {part['title']} · reused, unchanged")
                     cached += 1
@@ -1066,20 +1323,27 @@ class Core:
                     if graded is not cut:  # the hash stays the recipe's, not the temp files'
                         rp = plan.build_plan(graded, self.cfg.ffmpeg, out, workdir,
                                              self.prober, mode=mode, audio_map=amap,
-                                             hdr_params=self._hdr_params, quality=quality)
+                                             hdr_params=self._hdr_params, quality=quality,
+                                             old=old, stereo=teaser.in_stereo(doc),
+                                             comment=sign, exact=True)
                     ctx.phase(3, 5, "Cut and join", f"part {pi + 1} of {n_parts} · {part['title']}"
-                              f" · {'copied' if rp.mode == 'copy' else 're-encoded'}")
+                              f" · {self._how(rp)}")
                     run.execute(rp, workdir, ctx.part(pi, n_parts), ctx.cancel)
+                    copied += rp.copied_seconds
                     stats.append({"runtime": round(cut.final_runtime, 1), "mode": rp.mode,
+                                  "quality": quality, "copied": round(rp.copied_seconds, 1),
+                                  "gpu": self.cfg.ffmpeg.nvenc,
                                   "seconds": round(time.monotonic() - t0, 1),
                                   "height": self._out_height(cut)})
                     self.renders.drop_path(str(out), except_hash=h)
                     self.renders.add(h, key, f"{doc['title']} · part {pi + 1}", str(out),
-                                     rp.mode, bool(keep), job_id=ctx.job_id)
+                                     rp.mode, bool(keep), job_id=ctx.job_id,
+                                     pieces=reuse.remember(str(out), rp.fps, rp.made,
+                                                           self._encoder()))
                     outputs.append(str(out))
                 ctx.phase(4, 5, "Subtitles and poster", f"part {pi + 1} of {n_parts}")
                 subs_written, subs_warn = subs.write_sidecars(
-                    self.cfg.ffmpeg, cut.segments, Path(outputs[-1]), self.prober)
+                    self.cfg.ffmpeg, rp.scenes or cut.segments, Path(outputs[-1]), self.prober)
                 warnings += subs_warn
                 sidecars += len(subs_written)
                 if not movie_mode:
@@ -1088,28 +1352,30 @@ class Core:
         poster = None
         if self.cfg.render.poster:
             poster = (self.posters.write_for_build(tid, show_dir)
-                      or self._installed_poster(tid, show_dir)
                       or (self._write_poster(show_dir, outputs[0]) if outputs else None))
         ctx.phase(5, 5, "Add to Plex", "rescan and collection" if self.cfg.library.plex.url
                   else "no Plex set up: the files are in the output folder")
-        plex_note = self._plex_finalize(show, outputs,
-                                        collection=payload.get("collection", True), tid=tid)
+        plex = self._plex_finalize(show, outputs, tid=tid, collection=not trailer
+                                   and payload.get("collection", True))
+        to_plex = payload.get("to_plex") or (trailer and self.built_in_plex.follows(tid))
+        if to_plex and outputs and not plex["plex_added"]:
+            self.built_in_plex.after(tid, doc, ctx.job_id)
+            plex["plex"] = f"“{show}” goes into Plex now"
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
                 "poster": poster, "subtitles": sidecars, "stats": stats,
-                "warnings": warnings, "plex": plex_note,
-                "message": f"wrote {len(outputs)} part(s) to {show_dir} ({cached} cached)"}
+                "warnings": warnings, **plex,
+                "message": f"wrote {len(outputs)} part(s) to {show_dir} ({cached} cached"
+                           + (f", {_minutes(copied)} taken from the film before" if copied else "")
+                           + ")"}
 
-    def _installed_poster(self, tid: str, show_dir: Path) -> str | None:
-        """The cut's own poster (downloaded at install) beats a frame grab."""
-        import shutil
-
-        row = self.db.one("SELECT poster FROM installs WHERE timeline_id = ?", (tid,))
-        src = Path(row["poster"]) if row and row["poster"] else None
-        if not src or not src.is_file():
-            return None
-        dst = show_dir / f"poster{src.suffix}"
-        shutil.copyfile(src, dst)
-        return str(dst)
+    @staticmethod
+    def _how(rp: plan.RenderPlan) -> str:
+        if rp.mode == "copy":
+            return "copied"
+        if not rp.copied_seconds:
+            return "re-encoded"
+        return (f"{_minutes(rp.total_seconds - rp.copied_seconds)} re-encoded, the rest is"
+                " taken from the film before")
 
     def _write_poster(self, show_dir: Path, first_output: str) -> str | None:
         """poster.jpg from the middle of the first part — the user's own footage."""
@@ -1145,6 +1411,7 @@ class Core:
             "poster": str(poster) if poster.is_file() else None,
             "nfo": str(nfo) if nfo.is_file() else None,
             "plex": "cached",
+            "plex_added": False,
         }
 
     def _finalize_series_render(self, output: str) -> dict[str, Any]:
@@ -1163,10 +1430,10 @@ class Core:
         if self.cfg.render.poster:
             poster = self._write_poster(folder, output)
         plex = self._plex_finalize(show, [output], collection=True)
-        return {"poster": poster, "nfo": nfo, "plex": plex}
+        return {"poster": poster, "nfo": nfo, **plex}
 
     def _plex_finalize(self, show: str, outputs: list[str], collection: bool = True,
-                       tid: str | None = None) -> str:
+                       tid: str | None = None) -> dict[str, Any]:
         """Settings → Add to Plex: rescan, then add the result to the FansCut collection.
 
         Plex scans in the background, so the new item is often not there yet; the
@@ -1174,13 +1441,18 @@ class Core:
         rcfg = self.cfg.render
         note = self._plex_refresh() if rcfg.plex_refresh else "Plex refresh is off"
         name = rcfg.plex_collection.strip()
+        try:
+            if tid and (into := self.built_in_plex.again(tid, outputs)):
+                return {"plex": f"“{show}” is in Plex, in {into}", "plex_added": True}
+        except ClientError as exc:  # Plex is off: it finds the new file when it scans
+            return {"plex": f"Plex did not answer: {exc}", "plex_added": False}
         if not (collection and name and self.cfg.library.plex.url
                 and self.cfg.library.plex.token and outputs):
-            return note
+            return {"plex": note, "plex_added": False}
         try:
             item, section = self._plex_find(show)
             if not item:
-                return f"{note}; “{show}” not found in Plex yet (rescan picks it up)"
+                return {"plex": f"{note}. “{show}” not found in Plex yet", "plex_added": False}
             rk = str(item["ratingKey"])
             plex = self.library.plex()
             assert plex is not None
@@ -1188,9 +1460,10 @@ class Core:
             plex.add_to_collection(cid, rk)  # Plex dedups
             if tid:
                 self._remember_plex("cut", tid, rk, show)
-            return f"{note}; added “{show}” to the {name} collection"
+            return {"plex": f"{note}. Added “{show}” to the {name} collection",
+                    "plex_added": True}
         except Exception as exc:  # noqa: BLE001 - collection add is a courtesy
-            return f"{note}; collection step failed: {exc}"
+            return {"plex": f"{note}. Collection step failed: {exc}", "plex_added": False}
 
     def _plex_sections(self) -> list[dict[str, Any]]:
         """The show and movie sections FansCut works with (all of them when none are set)."""
@@ -1281,7 +1554,7 @@ class Core:
         from .timeline import render as tl_render
 
         doc, key, _report = self._timeline_ctx(tid)
-        show = tl_render.show_name(self._timeline_series_title(key, doc), doc["title"])
+        show = self._timeline_name(key, doc)
         names = [show]
         for v in doc.get("variants", []):  # a variant build is "<show> (<label>)"
             names.append(tl_render.with_variant(show, v["label"]))
@@ -1292,7 +1565,7 @@ class Core:
             if item:
                 self._remember_plex("cut", tid, str(item["ratingKey"]), name)
                 return self._plex_web(str(item["ratingKey"]))
-        raise NotFoundError(f"“{show}” is not in Plex yet: build it, then let Plex scan")
+        raise NotFoundError(f"“{show}” is not in Plex yet: choose Add to Plex on its page")
 
     def playlist_plex_url(self, pid: str) -> str:
         from urllib.parse import quote
@@ -1306,9 +1579,11 @@ class Core:
 
     # -- build estimates --------------------------------------------------------------
     # Output seconds made per wall second when nothing was measured on this machine yet.
+    # A fast build of 4K films still reads and converts 4K, so it is nowhere near as quick
+    # as one of HD films: 12 min of 31 HDR scenes took just under 3 min with NVENC.
     TYPICAL_SPEED = {"copy": 40.0, ("encode", "4k"): 0.4, ("encode", "hd"): 1.6,
-                     ("encode", "sd"): 4.0}
-    GPU_FACTOR = 5.0  # NVENC against libx264
+                     ("encode", "sd"): 4.0, ("fast", "4k"): 0.45}
+    GPU_FACTOR = {"encode": 5.0, "fast": 9.0}  # NVENC against libx264
     HEVC_FACTOR = 0.5  # x265 on the CPU against x264
 
     @staticmethod
@@ -1324,26 +1599,121 @@ class Core:
                 continue
         return max(heights, default=0)
 
-    def _measured_speed(self, mode: str, res: str) -> float | None:
-        """Speed of the last builds on this machine with this mode and size: output
-        seconds over wall seconds, summed, so long builds count more than tiny ones."""
+    def _measured_speed(self, mode: str, res: str, fast: bool = False,
+                        gpu: bool = False) -> float | None:
+        """Speed of the last builds on this machine with this mode, quality, source size and
+        encoder: output seconds over wall seconds, summed, so long builds count more than tiny
+        ones. Builds from before FansCut noted the encoder are left out."""
         made = took = 0.0
         for r in self.db.query("SELECT result FROM jobs WHERE kind = 'timeline_render' AND"
                                " status = 'done' ORDER BY updated_at DESC LIMIT 30"):
             for st in (json.loads(r["result"]).get("stats") or []):
                 if (st.get("mode") == mode and st.get("seconds", 0) > 0
+                        and not st.get("copied")  # says little about how fast it encodes
+                        and (mode == "copy" or st.get("gpu") == gpu)
+                        and (st.get("quality") == "fast") == fast
                         and self._res_class(int(st.get("height") or 0)) == res):
                     made += float(st["runtime"])
                     took += float(st["seconds"])
         return made / took if took else None
 
-    FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
+    def encode_speed(self, res: str, heavy: bool, gpu: bool, fast: bool = False
+                     ) -> tuple[float, bool]:
+        """(output seconds a second of encoding makes, whether that was measured here).
+        `heavy`: x265 on the processor, as for HDR."""
+        if speed := self._measured_speed("encode", res, fast, gpu):
+            return speed, True
+        kind = "fast" if fast and res == "4k" else "encode"
+        speed = self.TYPICAL_SPEED[(kind, res)]
+        if gpu:
+            speed *= self.GPU_FACTOR[kind]
+        elif not fast and heavy:
+            speed *= self.HEVC_FACTOR
+        return speed, False
 
-    def timeline_estimate(self, tid: str, variant: str | None = None) -> dict[str, Any]:
+    LONG = 600  # seconds: a build that takes this long comes with the choice to copy instead
+    FAST_BITRATE = 8_000_000  # bits/s: 1080p H.264 at the default CRF, about
+    # What a new movie in 1080p is drawn to, in bits/s, when a graphics card makes it. Measured
+    # on parts of 28 films and episodes at the default CRF: small files grow, most of them two to
+    # four times, and large ones shrink.
+    SETTLES = {"h264": 12_000_000, "hevc": 7_000_000}
+    BY_PROCESSOR = 1 / 3  # x264 and x265 need less for the same picture
+
+    def _encoded(self, video: dict[str, Any], rate: float, codec: str) -> float:
+        """Bytes a second of a film that has `rate` now, once it is encoded again."""
+        size = int(video.get("width") or 0) * int(video.get("height") or 0) or 1920 * 1080
+        to = self.SETTLES[codec] / 8 * math.sqrt(size / (1920 * 1080))
+        return math.sqrt(rate * to * (1 if self.cfg.ffmpeg.nvenc else self.BY_PROCESSOR))
+
+    def _sized(self, dry: dict[str, Any], fast: bool) -> list[dict[str, Any]]:
+        """The parts of a dry run that are built, each with about how many `bytes` it will be."""
+        parts = [p for p in dry["parts"] if not p.get("skipped")]
+        rate: dict[str, float] = {}  # the films' own bytes a second
+
+        def video(file: str) -> dict[str, Any]:
+            try:
+                return self.prober(file).get("video") or {}
+            except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
+                return {}
+
+        def of(file: str) -> float:
+            if file not in rate:
+                try:
+                    rate[file] = onelook.stat(file).st_size / max(
+                        float(self.prober(file).get("duration") or 0), 1)
+                except Exception:  # noqa: BLE001 - an unreadable file shows up elsewhere
+                    rate[file] = self.FAST_BITRATE / 8
+            return rate[file]
+
+        for p in parts:
+            looks = {s["file"]: video(s["file"]) for s in p["segments"]}
+            hdr = any(plan.is_hdr({"video": v}) for v in looks.values())
+            codec = self.cfg.ffmpeg.video_codec
+            codec = codec if codec != "auto" else "hevc" if hdr else "h264"
+            each = {f: self.FAST_BITRATE / 8 if fast else of(f) if p["mode"] == "copy"
+                    else self._encoded(v, of(f), codec) for f, v in looks.items()}
+            size = sum(s["duration"] * each[s["file"]] for s in p["segments"])
+            if p["copied"]:  # the film it is copied from says how big that is
+                size += p["copied"] * (of(p["output"]) - size / p["runtime"])
+            p["bytes"] = round(size)
+        return parts
+
+    def _no_room(self, parts: list[dict[str, Any]], its_turn: bool = False) -> str:
+        """Why these parts can't be built now, or nothing. While something else is built nobody
+        can tell, because its pieces go when it ends: a build looks again when it's its turn."""
+        if not its_turn and self.db.one("SELECT 1 FROM jobs WHERE status = 'running' AND kind IN"
+                                        " ('render', 'timeline_render')"):
+            return ""
+        return room.missing(parts, self.cfg.output_dir)
+
+    @onelook.once()
+    def timeline_no_room(self, tid: str, ctx: TimelineCtx | None = None,
+                         mode: plan.Mode = "auto", variant: str | None = None,
+                         toggles: dict[str, bool] | None = None, quality: plan.Quality = "best",
+                         refresh: bool = False, its_turn: bool = False) -> str:
+        """Why this build doesn't fit on the disk, or nothing. For a cut that isn't in My cuts,
+        `tid` is empty and `ctx` has it."""
+        try:
+            dry = self._dry_run(tid, ctx or self._timeline_ctx(tid), mode, variant, toggles,
+                                quality, reusing=not refresh)
+        except (AppError, ValueError, OSError):
+            return ""  # something else is wrong with it, and the build says what
+        return self._no_room(self._sized(dry, quality == "fast"), its_turn)
+
+    @onelook.once()
+    def timeline_estimate(self, tid: str, variant: str | None = None,
+                          ctx: TimelineCtx | None = None) -> dict[str, Any]:
         """CutDetail's "Build on this PC" and Build's Best / Fast choice: how long, how big,
-        and why. `fast` is None when it would make the same thing as `best`."""
-        dry = self.timeline_dry_run(tid, "auto", variant)
-        live = [p for p in dry["parts"] if not p.get("skipped")]
+        and why. `fast` is None when it would make the same thing as `best`. `copy` is there when
+        `best` takes long and the scenes could be copied, a few seconds off. `no_room` says why
+        one of them doesn't fit on the disk. `card` says how long both would take on this PC's
+        graphics card, when it works and isn't used; `gpu` is True when there is nothing to
+        turn on. `ctx`: as in timeline_no_room."""
+        from .timeline import teaser
+
+        ctx = ctx or self._timeline_ctx(tid)
+        dry = self._dry_run(tid, ctx, "auto", variant, None, "best", reusing=True)
+        live = self._sized(dry, False)
         files = {s["file"] for p in live for s in p["segments"] if s.get("file")}
         infos: dict[str, dict[str, Any]] = {}
         for f in files:
@@ -1360,39 +1730,29 @@ class Core:
         graded = [s for s in fx if (s["fx"].get("video") or {}).get("grade")
                   and not s["fx"].get("speed")]
         ec = bool(self.cfg.render.effectcraft_cli and self.cfg.render.effectcraft_grade)
-        # the sources' own bitrate (bits per output second), weighted by what each part uses
-        rate = {}
-        for f, i in infos.items():
-            try:
-                rate[f] = Path(f).stat().st_size * 8 / max(float(i.get("duration") or 0), 1)
-            except OSError:
-                continue
+        on_card = self.cfg.ffmpeg.nvenc
 
-        def option(fast: bool) -> dict[str, Any]:
-            seconds, basis, size = 0.0, "measured", 0.0
-            cls = "hd" if fast and res == "4k" else res
-            for p in live:
+        def option(fast: bool, parts: list[dict[str, Any]], anew: bool = False,
+                   gpu: bool = on_card) -> dict[str, Any]:
+            seconds, basis = 0.0, "measured"
+            copied = [0.0 if anew else p["copied"] for p in parts]
+            for p, there in zip(parts, copied, strict=True):
                 mode = "encode" if fast or p["mode"] != "copy" else "copy"
-                speed = self._measured_speed(mode, cls)
-                if speed is None:
+                if mode == "copy":
+                    speed = self._measured_speed(mode, res, fast, gpu)
+                    known = speed is not None
+                    speed = speed or self.TYPICAL_SPEED["copy"]
+                else:
+                    speed, known = self.encode_speed(
+                        res, hdr or self.cfg.ffmpeg.video_codec == "hevc", gpu, fast)
+                if not known:
                     basis = "typical"
-                    if mode == "copy":
-                        speed = self.TYPICAL_SPEED["copy"]
-                    else:
-                        speed = self.TYPICAL_SPEED[("encode", cls)]
-                        if self.cfg.ffmpeg.nvenc:
-                            speed *= self.GPU_FACTOR
-                        elif not fast and (hdr or self.cfg.ffmpeg.video_codec == "hevc"):
-                            speed *= self.HEVC_FACTOR
-                seconds += p["runtime"] / speed + 10  # plus opening files and writing the part
-                for sg in p["segments"]:
-                    bps = (self.FAST_BITRATE if fast
-                           else rate.get(sg.get("file"), self.FAST_BITRATE)
-                           * (1.0 if mode == "copy" else 0.8))
-                    size += sg.get("duration", 0) * bps / 8
+                seconds += (p["runtime"] - there) / speed + there / self.TYPICAL_SPEED["copy"]
+                seconds += 10  # opening files and writing the part
             if ec and graded:
                 seconds += sum(s["duration"] for s in graded) / 0.5
-            return {"seconds": round(seconds), "bytes": round(size), "basis": basis,
+            return {"seconds": round(seconds), "bytes": sum(p["bytes"] for p in parts),
+                    "basis": basis, "copied": round(sum(copied)),
                     "label": ("Quick build" if seconds < 120 else "Build" if seconds < 1800
                               else "Long build")}
 
@@ -1408,11 +1768,33 @@ class Core:
         if fx:
             reasons.append(f"{len(fx)} effect segment{'s' if len(fx) != 1 else ''}"
                            + (" through EffectCraft" if ec and graded else ""))
-        best = {**option(False), "name": f"Best · {res_name}{' HDR' if hdr else ''}"}
-        fast = ({**option(True), "name": "Fast · 1080p"}
-                if plan.fast_differs(list(infos.values())) else None)
+        best = {**option(False, live), "no_room": self._no_room(live),
+                "name": f"Best · {res_name}{' HDR' if hdr else ''}"}
+        if best["copied"]:
+            reasons.append(f"{_minutes(best['copied'])} taken from the film before")
+        fast = None
+        if plan.fast_differs(list(infos.values())):
+            quick = self._sized(self._dry_run(tid, ctx, "auto", variant, None, "fast",
+                                              reusing=True), True)
+            fast = {**option(True, quick), "no_room": self._no_room(quick),
+                    "name": "Fast · 1080p"}
+        copy = None
+        if (best["seconds"] >= self.LONG and any(p["mode"] != "copy" for p in live)
+                and not teaser.in_stereo(ctx[0])):
+            with contextlib.suppress(ValueError):  # these films don't go together as they are
+                loose = self._sized(self._dry_run(tid, ctx, "copy", variant, None, "best",
+                                                  reusing=False), False)
+                copy = {**option(False, loose), "no_room": self._no_room(loose),
+                        "name": "Quick copy"}
+        card = None
+        if not on_card and (fast or any(p["mode"] != "copy" for p in live)) and ffmpeg.card_works(
+                self.cfg.ffmpeg, hdr or self.cfg.ffmpeg.video_codec == "hevc"):
+            # what the processor made is not copied into it
+            card = {"best": option(False, live, True, True)["seconds"],
+                    "fast": option(True, live, True, True)["seconds"] if fast else None}
         return {**{k: best[k] for k in ("seconds", "label", "basis")}, "reasons": reasons,
-                "best": best, "fast": fast, "parts": len(live), "gpu": self.cfg.ffmpeg.nvenc,
+                "best": best, "fast": fast, "copy": copy, "parts": len(live),
+                "gpu": card is None, "card": card,
                 "runtime": dry["runtime"]}
 
     def set_timeline_options(self, tid: str, auto_rebuild: bool) -> dict[str, Any]:
@@ -1452,18 +1834,28 @@ class Core:
         digest = hashlib.sha256(raw.encode()).hexdigest()[:16]
         return self.cfg.data_dir / "previews" / f"{digest}.{ext}"
 
+    @staticmethod
+    def _keep(tmp: Path, out: Path) -> None:
+        """Two pages can ask for the same still at once: each makes its own, and either will do."""
+        try:
+            tmp.replace(out)
+        except PermissionError:  # Windows, while the other one is being sent
+            tmp.unlink(missing_ok=True)
+            if not out.is_file():
+                raise
+
     def _clip(self, file: str, t: float) -> Path:
         """10 s around t (5 s each side) as a tiny mp4, cached in data_dir/previews."""
         out = self._preview_path(file, f"{t:.2f}", "mp4")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.mp4")
+            tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.mp4")
             ffmpeg.run_capture(
                 [self.cfg.ffmpeg.binary, "-v", "error", "-ss", f"{max(t - 5, 0):.3f}", "-t", "10",
                  "-i", file, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
                  "-vf", "scale=640:-2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                  "-movflags", "+faststart", str(tmp)])
-            tmp.replace(out)
+            self._keep(tmp, out)
         return out
 
     def _frame(self, file: str, t: float, crop: str | None = None) -> Path:
@@ -1478,7 +1870,7 @@ class Core:
         out = self._preview_path(file, f"frame|{t:.3f}|{crop or ''}|tm{int(hdr)}", "jpg")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".tmp.jpg")
+            tmp = out.with_suffix(f".{uuid.uuid4().hex}.tmp.jpg")
             vf = "scale=640:-2"
             if crop:
                 w, h, x, y = crop.split(":")
@@ -1491,14 +1883,14 @@ class Core:
 
             if hdr:  # an HDR frame shown as is looks grey and flat: tone-map it to SDR
                 try:
-                    grab(f"{HDR_TO_SDR},{vf}")
+                    grab(f"{ffmpeg.HDR_TO_SDR},{vf}")
                 except FFmpegError:  # an ffmpeg without zscale: the plain frame
                     grab(vf)
             else:
                 grab(vf)
             if not tmp.is_file():  # past the end: ffmpeg exits 0 and writes nothing
                 raise NotFoundError("no frame at that time")
-            tmp.replace(out)
+            self._keep(tmp, out)
         return out
 
     def preview_clip(self, key: str, episode_id: str, t: float) -> Path:
@@ -1681,28 +2073,59 @@ class Core:
         self._index_cache = (now, entries)
         return list(entries)
 
+    def _stars(self) -> dict[str, int]:
+        """GitHub stars of the listed cuts, which are their votes. Empty when nobody can say."""
+        from . import community
+
+        url = community.stars_url(self.cfg.community.index_url)
+        if self.cfg.community.offline or not url:
+            return {}
+        cached = getattr(self, "_stars_cache", None)
+        now = _dt.datetime.now().timestamp()
+        if cached and now - cached[0] < 600:
+            return dict(cached[1])
+        try:
+            r = (self.session or requests).get(url, timeout=10, headers={"User-Agent": "FansCut"})
+            r.raise_for_status()
+            if len(r.content) > community.MAX_INDEX:
+                raise community.CommunityError("stars.json too large")
+            stars = community.validate_stars(r.json())
+        except (requests.RequestException, ValueError, community.CommunityError):
+            stars = cached[1] if cached else {}
+        self._stars_cache = (now, stars)
+        return dict(stars)
+
     def catalogue(self) -> dict[str, Any]:
         """Every cut in the community index, rated against this library."""
         from . import community, suggest
 
         movies, _ = self.library.list_movies()
         series, _ = self.library.list_series()
-        tmdb = {m.tmdb_id for m in movies if m.tmdb_id and m.file}
+        films: dict[int, list[Movie]] = {}
+        for m in movies:
+            if m.file and (n := tmdb_of(m)):
+                films.setdefault(n, []).append(m)
         genres_of = {m.tmdb_id: m.genres for m in movies if m.tmdb_id and m.genres}
         genres_of_tv = {s.tvdb_id: s.genres for s in series if s.tvdb_id and s.genres}
-        tvdb = {s.tvdb_id for s in series if s.tvdb_id}
-        installed = {r["repo"]: r["timeline_id"] for r in self.db.query(
-            "SELECT repo, timeline_id FROM installs")}
+        shows = {s.tvdb_id: s for s in series if s.tvdb_id}
+        installed = {r["repo"].lower(): r["timeline_id"] for r in self.db.query(
+            "SELECT repo, timeline_id FROM installs WHERE path = ?", (community.MAIN,))}
         out = []
+        stars = self._stars()
         for e in self._index():
-            status, missing = community.availability(e, tmdb, tvdb)
+            sources, art = self._sources_here(e["sources"], films, shows)
+            status, missing = community.availability(e, set(films), set(shows))
+            needs = community.lacking(sources)
+            if needs and status == "ready":  # only some of a show's episodes
+                status = "partly"
             out.append({"id": f"repo:{e['slug']}", "kind": "community", "poster_kind": e["kind"],
                         "name": e["name"], "title": e["name"], "category": e["category"],
                         "tagline": e["tagline"],
-                        "status": status, "missing": missing, "repo": e["repo"],
-                        "source": e["slug"], "poster": e["poster"],
-                        "installed": installed.get(e["slug"]),
-                        "sources": e["sources"],
+                        "status": status, "missing": missing, "needs": needs, "repo": e["repo"],
+                        "source": e["slug"], "poster": e["poster"], "art": art,
+                        "installed": installed.get(e["slug"].lower()),
+                        "stars": stars.get(e["slug"].lower(), 0),
+                        "sources": sources,
                         "tag_rules": e.get("tag_rules") or None,
                         "tmdb_ids": [x["tmdb"] for x in e["sources"] if x.get("tmdb")],
                         "genres": suggest.rank_genres(
@@ -1713,23 +2136,55 @@ class Core:
                         "tvdb_ids": [x["tvdb"] for x in e["sources"] if x.get("tvdb")],
                         "detail": {"sources": len(e["sources"]), "variants": e["variants"],
                                    "repo": e["repo"], "slug": e["slug"], "kind": e["kind"]}})
+        out.sort(key=lambda c: -c["stars"])  # the most voted first, else as listed
         return {"index": self.cfg.community.index_url, "cuts": out}
 
-    def install_cut(self, url: str, ref: str | None = None) -> dict[str, Any]:
-        """Fetch fanscut.json from a cut repo at its branch head and install or update it."""
+    def _sources_here(self, sources: list[dict[str, Any]], films: dict[int, list[Movie]],
+                      shows: dict[int, Series]) -> tuple[list[dict[str, Any]], list[str]]:
+        """The films and shows a listed cut needs, each with what this library has for it, and
+        the artwork of those. `unsure`: no copy here says it is the edition the cut is made for."""
+        out, art = [], []
+        for s in sources:
+            copies = films.get(s.get("tmdb", 0), [])
+            edition = str(s.get("edition") or "").lower()
+            right = [m for m in copies
+                     if edition in f"{m.title} {Path(m.file or '').stem}".lower()]
+            show = shows.get(s.get("tvdb", 0))
+            film = next(iter(right or copies), None)
+            hit = film or show
+            have = int(hit is not None)  # films; or how many of the episodes
+            if show and s.get("episodes"):
+                have = min(show.episode_count, s["episodes"])
+            out.append({**s, "title": hit.title if hit else s["title"], "have": have,
+                        "key": hit.key if hit else None, "unsure": bool(copies and not right)})
+            if hit:
+                art.append(art_ref(hit))
+        return out, art
+
+    def install_cut(self, url: str, ref: str | None = None, extra: str = "") -> dict[str, Any]:
+        """Install or update the main cut of a repo at its branch head, or one of its extras
+        (extra = "cuts/first-song.cut.json"). The extras that are here follow the main cut."""
         from . import community
-        from .timeline import recipe as tl_recipe
 
         repo = community.parse_repo(url)
-        gh = self._github()
-        branch, sha = gh.head(repo, ref)
-        try:
-            doc = json.loads(gh.raw(repo, sha, "fanscut.json"))
-        except ValueError as exc:
-            raise community.CommunityError("fanscut.json is not valid JSON") from exc
-        doc = self._fill_movie_durations(doc)
-        clean = tl_recipe.validate(doc)
-        row = self.db.one("SELECT * FROM installs WHERE repo = ?", (repo.slug,))
+        branch, sha = self._github().head(repo, ref)
+        done = self._install(repo, branch, sha, extra or community.MAIN)
+        if not extra:
+            for row in self.db.query("SELECT path FROM installs WHERE repo = ? COLLATE NOCASE"
+                                     " AND path != ? AND sha != ?",
+                                     (repo.slug, community.MAIN, sha)):
+                with contextlib.suppress(AppError):  # gone from the repo: what is here stays
+                    self._install(repo, branch, sha, row["path"])
+        return done
+
+    def _install(self, repo: Any, branch: str, sha: str, path: str) -> dict[str, Any]:
+        from . import community
+
+        clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
+                                   self._fill_movie_durations)
+        # "Took" and "took" are the same repo to GitHub
+        row = self.db.one("SELECT * FROM installs WHERE repo = ? COLLATE NOCASE AND path = ?",
+                          (repo.slug, path))
         now = _dt.datetime.now().isoformat(timespec="seconds")
         summary = ""
         old = self.db.one("SELECT doc FROM timelines WHERE id = ?",
@@ -1743,13 +2198,16 @@ class Core:
         else:
             tid = self.create_timeline(self._timeline_key(clean), clean)["id"]
             changed = True
-        poster = self._fetch_poster(repo.slug, clean.get("poster") or next(
-            (e["poster"] for e in self._index() if e["slug"] == repo.slug), ""), tid)
+        # the community's list has the poster of the main cut, which says nothing about a trailer
+        listed = "" if path != community.MAIN else next(
+            (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()), "")
+        poster = self._fetch_poster(repo.slug, clean.get("poster") or listed, tid)
         self.db.execute(
-            "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, installed_at,"
-            " updated_at) VALUES (?,?,?,?,?,COALESCE((SELECT installed_at FROM installs WHERE"
-            " timeline_id = ?), ?),?)",
-            (tid, repo.slug, branch, sha, poster or (row["poster"] if row else ""), tid, now, now))
+            "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
+            " installed_at, updated_at) VALUES (?,?,?,?,?,?,COALESCE((SELECT installed_at FROM"
+            " installs WHERE timeline_id = ?), ?),?)",
+            (tid, repo.slug, branch, sha, poster or (row["poster"] if row else ""), path, tid,
+             now, now))
         rebuild: list[str] = []
         opt = self.db.one("SELECT auto_rebuild FROM timelines WHERE id = ?", (tid,))
         if summary and opt and opt["auto_rebuild"]:  # an update to a cut set to rebuild itself
@@ -1772,16 +2230,34 @@ class Core:
         return doc
 
     def _timeline_key(self, doc: dict[str, Any]) -> str:
-        series_list, _ = self.library.list_series()
-        tvdb = doc["series"].get("tvdb_id")
-        match = next((s for s in series_list if tvdb and s.tvdb_id == tvdb), None) or next(
-            (s for s in series_list if s.title.lower() == doc["series"]["title"].lower()), None)
+        about = doc["series"]
+        shows = self.library.list_series()[0]
+        match = same_show(shows, about)
+        if match is None and (named := self.show_called(doc)):
+            match = same_show(shows, {**about, **named})  # a plain folder only has names
         if match:
             return match.key
         movie = next((s for s in doc["sources"].values() if s.get("kind") == "movie"), None)
         if movie:
             return f"movie:{movie['tmdb']}"
         raise AppError("no series or movie from this cut is in the library")
+
+    def show_called(self, doc: dict[str, Any]) -> dict[str, Any] | None:
+        """{title, year?} of the show a cut's episodes are from, by its number. Its file may only
+        have that, to keep real names out of public files."""
+        tvdb = doc["series"].get("tvdb_id")
+        if not tvdb or all(s.get("kind") == "movie" for s in doc["sources"].values()):
+            return None
+        if time.time() < self._no_name.get(tvdb, 0):
+            return None
+        try:
+            named = tvmaze.show(self.http_jikan, tvdb)
+        except ClientError:
+            named = {}
+        if named.get("title"):
+            return {k: v for k, v in named.items() if v}
+        self._no_name[tvdb] = time.time() + 600  # a page asks often: not each time in vain
+        return None
 
     def _fetch_poster(self, slug: str, url: str, tid: str) -> str:
         from . import community
@@ -1794,13 +2270,38 @@ class Core:
             return ""  # a poster is a nicety; the install still counts
         return community.save_poster(data, ext, self.cfg.data_dir / "posters", tid)
 
+    def main_cut(self, repo: str) -> tuple[str | None, str]:
+        """(id, title) of the main cut of a repo: the one added from there, or the one its maker
+        has here under that id. No id: it isn't in My cuts."""
+        from . import community
+
+        row = self.db.one(
+            "SELECT t.id, t.title FROM installs i JOIN timelines t ON t.id = i.timeline_id"
+            " WHERE i.repo = ? COLLATE NOCASE AND i.path = ?", (repo, community.MAIN)
+        ) or self.db.one("SELECT id, title FROM timelines WHERE json_extract(doc, '$.id') = ?"
+                         " COLLATE NOCASE AND json_extract(doc, '$.extra_of') IS NULL"
+                         " ORDER BY updated_at DESC", (repo,))
+        return (row["id"], row["title"]) if row else (None, repo.split("/")[-1])
+
+    def extras_of(self, tid: str) -> list[tuple[str, dict[str, Any]]]:
+        """(id, cut) of the trailer, songs and other cuts here that belong to this one."""
+        rows = self.db.query("SELECT id, doc FROM timelines WHERE"
+                             " json_extract(doc, '$.extra_of') IS NOT NULL")
+        docs = [(r["id"], json.loads(r["doc"])) for r in rows]
+        return [(i, d) for i, d in docs if self.main_cut(d["extra_of"])[0] == tid]
+
     def cut_updates(self) -> dict[str, Any]:
-        """Installed cuts whose repo moved on since install."""
+        """Installed cuts whose repo moved on since install. An extra is updated with its main
+        cut, so it is only named when that one isn't here."""
         from . import community
 
         out = []
         gh = self._github()
-        for r in self.db.query("SELECT * FROM installs"):
+        rows = self.db.query("SELECT * FROM installs")
+        main = {r["repo"] for r in rows if r["path"] == community.MAIN}
+        for r in rows:
+            if r["path"] != community.MAIN and r["repo"] in main:
+                continue
             try:
                 _branch, sha = gh.head(community.Repo(*r["repo"].split("/", 1)), r["ref"])
                 err = ""
@@ -1808,28 +2309,31 @@ class Core:
                 sha, err = r["sha"], str(exc)
             summary = ""
             if sha != r["sha"] and not err:
-                summary = self._update_summary(gh, r["repo"], sha, r["timeline_id"])
+                summary = self._update_summary(gh, r["repo"], sha, r["timeline_id"], r["path"])
             out.append({"id": r["timeline_id"], "repo": f"https://github.com/{r['repo']}",
                         "ref": r["ref"], "installed": r["sha"], "latest": sha,
                         "update": sha != r["sha"], "error": err, "summary": summary})
         return {"installs": out}
 
-    def _update_summary(self, gh: Any, slug: str, sha: str, tid: str) -> str:
+    def _update_summary(self, gh: Any, slug: str, sha: str, tid: str, path: str) -> str:
         """"2 episodes re-timed": the new recipe against the installed one. "" if unknown."""
         from . import community
 
         try:
-            new = json.loads(gh.raw(community.Repo(*slug.split("/", 1)), sha, "fanscut.json"))
+            new = json.loads(gh.raw(community.Repo(*slug.split("/", 1)), sha, path))
             row = self.db.one("SELECT doc FROM timelines WHERE id = ?", (tid,))
             return community.change_summary(json.loads(row["doc"]), new) if row else ""
         except (community.CommunityError, ValueError, TypeError, KeyError):
             return ""
 
     def update_cut(self, tid: str) -> dict[str, Any]:
+        from . import community
+
         row = self.db.one("SELECT * FROM installs WHERE timeline_id = ?", (tid,))
         if row is None:
             raise NotFoundError(f"{tid} was not installed from a repo")
-        return self.install_cut(f"https://github.com/{row['repo']}", row["ref"])
+        return self.install_cut(f"https://github.com/{row['repo']}", row["ref"],
+                                "" if row["path"] == community.MAIN else row["path"])
 
     # -- templates ----------------------------------------------------------------
     def template_doc(self, tid: str, params: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -1947,15 +2451,16 @@ class Core:
     # -- first-run suggestions ----------------------------------------------------
     def _lang_ok(self, path: str | None) -> str | None:
         """None if fine, else the reason this file fails the preferred-language check."""
-        lang = self.cfg.render.language
+        lang = language_code(self.cfg.render.language)
         if not lang or not path:
             return None
         try:
             tracks = self.prober(path).get("audio_tracks") or []
         except OSError:
             return None  # file not reachable; the missing-file check reports it instead
-        if tracks and not any((t.get("language") or "").lower() == lang.lower()
-                              for t in tracks):
+        except FFmpegError:
+            return "a file that can't be read"  # broken, or still being copied
+        if tracks and not any(language_code(t.get("language") or "") == lang for t in tracks):
             return f"no '{lang}' audio track"
         return None
 
@@ -1966,7 +2471,6 @@ class Core:
         out: list[dict[str, Any]] = []
         series_list, _ = self.library.list_series()
         movies, _ = self.library.list_movies()
-        by_tvdb = {s.tvdb_id: s for s in series_list if s.tvdb_id}
 
         # (a) community recipes dropped into <data_dir>/recipes
         rdir = self.cfg.data_dir / "recipes"
@@ -1999,12 +2503,7 @@ class Core:
                     if bad:
                         return None, None, f"{bad[0]['message']} — {bad[0]['fix']}"
                     return m.file, m.duration, self._lang_ok(m.file)
-                tvdb = (_doc.get("series") or {}).get("tvdb_id")
-                s = by_tvdb.get(tvdb) if tvdb else None
-                if not s:
-                    titles = [x for x in series_list
-                              if x.title.lower() == (_doc["series"].get("title") or "").lower()]
-                    s = titles[0] if titles else None
+                s = same_show(series_list, _doc.get("series") or {})
                 if not s:
                     stitle = (_doc.get("series") or {}).get("title")
                     return None, None, f"series {stitle!r} not in the library"
@@ -2021,7 +2520,7 @@ class Core:
         # (b) Plex collections the user partly or fully owns
         from .browse import collection_groups
 
-        # Plex tags plus known sets (The Hobbit, …); one copy per film
+        # Plex tags plus known sets; one copy per film
         for g in collection_groups(movies):
             ms = g["movies"]
             out += suggest.from_collection(
@@ -2069,12 +2568,7 @@ class Core:
             if not f.is_file() or f.parent.resolve() != (self.cfg.data_dir / "recipes").resolve():
                 raise NotFoundError(f"recipe file {ref} not found")
             doc = tl_recipe.validate(json.loads(f.read_text(encoding="utf-8")))
-            series_list, _ = self.library.list_series()
-            tvdb = (doc.get("series") or {}).get("tvdb_id")
-            match = next((s for s in series_list if tvdb and s.tvdb_id == tvdb), None)
-            if not match:
-                title = (doc.get("series") or {}).get("title", "").lower()
-                match = next((s for s in series_list if s.title.lower() == title), None)
+            match = same_show(self.library.list_series()[0], doc["series"])
             first_movie = next((s for s in doc["sources"].values()
                                 if s.get("kind") == "movie"), None)
             if not match and not first_movie:
@@ -2096,7 +2590,10 @@ class Core:
             return {"action": "render", "timeline": tid,
                     "jobs": [sync["id"], render["id"]]}
         if kind == "order":
+            from .suggest import in_story_order
+
             name, movies = self._collection_movies(ref)
+            movies = in_story_order(movies) or movies
             keys = [m.plex_key for m in movies if m.plex_key]
             if not keys:
                 raise AppError("watch-order playlists need the movies in Plex")
@@ -2125,6 +2622,8 @@ class Core:
         return g["name"], g["movies"]
 
     def _merge_doc(self, name: str, movies: list[Any]) -> dict[str, Any]:
+        from .suggest import joined_title
+
         sources, segments = {}, []
         for m in movies:
             if not m.file:
@@ -2134,7 +2633,7 @@ class Core:
             sources[src] = {"kind": "movie", "tmdb": m.tmdb_id, "duration": dur,
                             "note": m.title}
             segments.append({"src": src, "start": 0.0, "end": round(float(dur), 3)})
-        return {"schema": 2, "kind": "timeline", "title": f"{name} — merged",
+        return {"schema": 2, "kind": "timeline", "title": joined_title(name),
                 "series": {"title": name}, "sources": sources,
                 "parts": [{"title": name, "segments": segments}],
                 "credits": {"author": "FansCut template", "based_on": "Plex collection"}}

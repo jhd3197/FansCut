@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "id": "trilogy-merge",
-  "label": "Trilogy merge",
+  "label": "Join films",
   "kind": "merge",
   "needs": "movies",
   "version": "1.0.0",
   "order": 10,
-  "description": "Two or more films cut into one. Starts with every film whole, in order.",
+  "description": "Two or more films as one.",
   "min_items": 2,
-  "category": "Merges",
+  "category": "Joined films",
   "tagline": "{n} films, as one"
 }

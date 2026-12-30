@@ -26,6 +26,19 @@ def test_folder_movies_parse_tmdb_and_year(tmp_path):
                                          "Tide Pool Film (2021) Extended"}
 
 
+def test_a_sample_is_not_the_film(tmp_path):
+    for name in ("Harbor Lights (2016)/Harbor.Lights.2016.1080p.sample.mkv",
+                 "Tide Pool (2001)/a/Sample/tide.mkv", "Tide Pool (2001)/tide.mkv",
+                 "The Sample (2014)/The Sample.mkv", "Free Samples (2012)/x.mkv"):
+        f = tmp_path / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    assert {m.title: (m.file or "")[len(str(tmp_path)) + 1:].replace("\\", "/")
+            for m in list_movies_folder(tmp_path)} == {
+        "Tide Pool": "Tide Pool (2001)/tide.mkv", "The Sample": "The Sample (2014)/The Sample.mkv",
+        "Free Samples": "Free Samples (2012)/x.mkv"}
+
+
 def test_find_movie_prefers_the_asked_edition(cfg, tmp_path):
     root = tmp_path / "movies"
     for ed in ("Theatrical", "Extended"):
@@ -39,6 +52,20 @@ def test_find_movie_prefers_the_asked_edition(cfg, tmp_path):
     ex = lib.find_movie(555, edition="extended")
     assert ex is not None and "Extended" in ex.key
     assert lib.find_movie(999) is None
+
+
+def test_a_plain_folder_of_films_is_known_by_title_and_year(cfg, tmp_path, monkeypatch):
+    from fanscut.virtual import finder
+
+    monkeypatch.setattr(finder, "_titles", lambda: {"tide pool the deep end": [(2003, 902)]})
+    root = tmp_path / "movies"
+    for name in ("Tide Pool - The Deep End (2003)", "Tide Pool - The Deep End (1961)"):
+        (root / name).mkdir(parents=True)
+        (root / name / f"{name} {{edition-Extended}}.mkv").write_bytes(b"x")
+    cfg.library.movies.path = str(root)
+    found = Library(cfg).find_movie(902, edition="Extended")
+    assert found is not None and found.year == 2003
+    assert Library(cfg).find_movie(903) is None
 
 
 def test_radarr_client_lists_movies():
@@ -106,3 +133,16 @@ def test_bad_xfade_rejected(xfade):
         {"src": "S01E01", "start": 0, "end": 5, "xfade_ms": xfade}]}]
     with pytest.raises(tl.TimelineError):
         tl.validate(doc)
+
+
+def test_a_film_known_by_its_name_has_its_id_on_the_cut_page(client, cfg, tmp_path, monkeypatch):
+    """The cut page looks up "Owned" by TMDB id, and a plain folder has none in its name."""
+    from fanscut.library import service
+
+    (tmp_path / "films" / "Low Water (2012)").mkdir(parents=True)
+    (tmp_path / "films" / "Low Water (2012)" / "Low Water (2012) {edition-Extended}.mkv").write_bytes(b"x")
+    monkeypatch.setattr(service, "_tmdb_by_title",
+                        lambda title, year: 901 if (title, year) == ("Low Water", 2012) else None)
+    client.app_ref.state.core.cfg.library.movies.path = str(tmp_path / "films")
+    films = client.get("/api/scenes/films").json()["films"]
+    assert [f["tmdb_id"] for f in films if f["title"] == "Low Water"] == [901]

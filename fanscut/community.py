@@ -4,20 +4,26 @@ The index (index.json in the fanscut-community repo) only links to repos:
 
     {"schema": 1, "cuts": [{
         "name": "Took", "repo": "https://github.com/jhd3197/took",
-        "kind": "merge", "category": "Fantasy", "tagline": "The Hobbit, as one film",
-        "sources": [{"tmdb": 49051, "title": "An Unexpected Journey", "edition": "Extended"},
-                    {"tmdb": 120, "title": "The Fellowship of the Ring", "optional": true}],
-        "variants": ["Book cut", "Middle-earth cut"],
+        "kind": "merge", "category": "Fantasy", "tagline": "Three films as one",
+        "sources": [{"tmdb": 901, "title": "Tide Pool", "edition": "Extended"},
+                    {"tmdb": 902, "title": "Tide Pool Two", "optional": true}],
+        "variants": ["Book cut", "Long cut"],
         "poster": "https://…/poster.jpg"}]}
 
 It stores no media. A cut repo holds fanscut.json (a schema-2 timeline) at
 its root; installing fetches it at a pinned commit and records the SHA so a
 later update can tell whether anything changed.
+
+A repo can hold more cuts that go with it, such as a trailer, a song or a short. Each is a cut
+file of its own, cuts/<name>.cut.json, whose `type` says what it is; fanscut.json lists
+them under `extras`. They are offered on the page of the main cut and never added unasked.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,10 +31,13 @@ from urllib.parse import urlparse, urlsplit
 
 import requests
 from marcarr.common.clients import read_capped as _read_capped
-from marcarr.common.errors import AppError
+from marcarr.common.errors import AppError, ClientError, NotFoundError
+
+from .library import known
 
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
                      r"(?:\.git)?/?$")
+MAIN = "fanscut.json"  # the main cut of a repo
 MAX_INDEX = 2_000_000
 MAX_RECIPE = 2_000_000
 MAX_POSTER = 10_000_000
@@ -63,6 +72,24 @@ def parse_repo(url: str) -> Repo:
     return Repo(m.group(1), m.group(2))
 
 
+def read_cut(raw: bytes, repo: Repo, path: str, fill: Callable[[Any], Any]) -> dict[str, Any]:
+    """A cut file of a repo, checked. An extra says whose it is, whatever the file says."""
+    from .timeline import recipe
+
+    try:
+        doc = json.loads(raw)
+    except ValueError as exc:
+        raise CommunityError(f"{path} is not valid JSON") from exc
+    clean = recipe.validate(fill(doc))
+    clean.pop("extra_of", None)
+    if path != MAIN:
+        if not recipe.EXTRA_RE.match(path):
+            raise CommunityError("want a file like cuts/first-song.cut.json")
+        clean.pop("extras", None)
+        clean["extra_of"] = repo.slug
+    return clean
+
+
 def _text(v: Any, limit: int) -> str:
     if not isinstance(v, str) or any(ord(c) < 32 for c in v) or len(v) > limit:
         raise CommunityError("index: bad text field")
@@ -87,6 +114,21 @@ def local_index_path(url: str) -> Path | None:
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", url):
         return None
     return Path(url).expanduser()
+
+
+def stars_url(index_url: str) -> str | None:
+    """Where the stars of the listed cuts are counted: on the `stars` branch of the list's own
+    GitHub repository. None for a list that is somewhere else."""
+    m = re.fullmatch(r"https://raw\.githubusercontent\.com/([\w.-]+/[\w.-]+)/[^/]+/index\.json",
+                     index_url)
+    return f"https://raw.githubusercontent.com/{m[1]}/stars/stars.json" if m else None
+
+
+def validate_stars(doc: Any) -> dict[str, int]:
+    """{"owner/repo" in lower case: stars}; anything else in the file is left out."""
+    counts = doc.get("stars") if isinstance(doc, dict) else None
+    return {slug.lower(): n for slug, n in (counts if isinstance(counts, dict) else {}).items()
+            if isinstance(n, int) and not isinstance(n, bool) and n > 0}
 
 
 def validate_index(doc: Any) -> list[dict[str, Any]]:
@@ -114,7 +156,7 @@ def _entry(raw: Any) -> dict[str, Any]:
                and not isinstance(s.get(k), bool) and s[k] > 0}
         if len(ids) != 1:
             raise CommunityError("source needs exactly one of tmdb / tvdb")
-        clean = {**ids, "title": _text(s.get("title", ""), 200),
+        clean = {**ids, "title": known.called(ids, _text(s.get("title", ""), 200)),
                  "optional": bool(s.get("optional", False))}
         if s.get("edition"):
             clean["edition"] = _text(s["edition"], 50)
@@ -160,6 +202,14 @@ def _optional_tag_rules(raw: Any) -> dict[str, Any] | None:
     return out
 
 
+class NotOnGitHub(CommunityError, NotFoundError):
+    """GitHub answered 404."""
+
+
+class GitHubBusy(CommunityError, ClientError):
+    """GitHub can't be reached or refuses for now. Worth asking again later."""
+
+
 class GitHub:
     """Just enough of GitHub: default branch, branch head SHA, raw file at a SHA."""
 
@@ -179,13 +229,16 @@ class GitHub:
         try:
             r = self.s.get(url, headers=headers, timeout=self.timeout, stream=True)
         except requests.RequestException as exc:
-            raise CommunityError(f"GitHub unreachable: {exc.__class__.__name__}") from exc
+            raise GitHubBusy(f"GitHub unreachable: {exc.__class__.__name__}") from exc
         with r:
             if r.status_code == 404:
-                raise CommunityError("not found on GitHub (private repo? set a GitHub token "
-                                     "in Settings)")
+                raise NotOnGitHub("not found on GitHub (private repo? set a GitHub token "
+                                  "in Settings)")
+            if r.status_code in (403, 429):
+                raise GitHubBusy("GitHub is not answering right now. It limits how often it "
+                                 "can be asked: wait a few minutes and try again")
             if r.status_code >= 400:
-                raise CommunityError(f"GitHub returned HTTP {r.status_code}")
+                raise GitHubBusy(f"GitHub returned HTTP {r.status_code}")
             body = _read_capped(r, limit)  # stop reading at the cap, not after it
             if body is None:
                 raise CommunityError("file too large")
@@ -196,10 +249,21 @@ class GitHub:
         """(branch, commit sha) of `ref`, or of the default branch."""
         api = f"https://api.github.com/repos/{repo.slug}"
         branch = ref or self._get(api).json().get("default_branch") or "main"
-        sha = self._get(f"{api}/commits/{branch}").json().get("sha", "")
+        # GitHub refuses /commits/ to anyone without a token (HTTP 429) far sooner than
+        # /branches/. Only a tag or a commit still needs it.
+        try:
+            commit = self._get(f"{api}/branches/{branch}").json().get("commit") or {}
+        except NotOnGitHub:
+            commit = self._get(f"{api}/commits/{branch}").json()
+        sha = commit.get("sha", "")
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise CommunityError("GitHub sent no commit SHA")
         return branch, sha
+
+    def newest(self, repo: Repo, path: str) -> bytes:
+        """A file as it is on the default branch. This host is not counted as an API call, so
+        looking at a cut never uses up what adding it needs."""
+        return self._get(f"https://raw.githubusercontent.com/{repo.slug}/HEAD/{path}").content
 
     def raw(self, repo: Repo, sha: str, path: str) -> bytes:
         url = f"https://api.github.com/repos/{repo.slug}/contents/{path}?ref={sha}"
@@ -246,6 +310,23 @@ class GitHub:
         if not ext:
             raise CommunityError(f"poster is not an image ({ctype or 'no type'})")
         return r.content, ext
+
+
+def lacking(sources: list[dict[str, Any]]) -> str:
+    """What the user lacks for a cut, in a sentence. "" = nothing."""
+    need = [s for s in sources if not s.get("optional")]
+    show = next((s for s in need if "episodes" in s), None)
+    if show and show["have"] < show["episodes"]:
+        return (f"You have {show['have']} of its {show['episodes']} episodes" if show["have"]
+                else f"You don't have {show['title']}")
+    films = [s for s in need if "tmdb" in s]
+    gone = [s["title"] for s in films if not s["have"]]
+    if not gone:
+        return ""
+    if len(gone) == 1:
+        return f"You don't have {gone[0]}"
+    return (f"You have {len(films) - len(gone)} of its {len(films)} films" if len(gone) < len(films)
+            else f"You have none of its {len(films)} films")
 
 
 def availability(entry: dict[str, Any], tmdb_owned: set[int], tvdb_owned: set[int]
@@ -313,6 +394,9 @@ def change_summary(old: dict[str, Any], new: dict[str, Any]) -> str:
     dp = len(new.get("parts", [])) - len(old.get("parts", []))
     if dp:
         out.append(f"{_plural(abs(dp), 'part')} {'added' if dp > 0 else 'removed'}")
+    more = set(new.get("extras", [])) - set(old.get("extras", []))
+    if more:
+        out.append(_plural(len(more), "extra") + " added")
     had = {v.get("id") for v in old.get("variants", [])}
     nv = {v.get("id") for v in new.get("variants", [])} - had
     if nv:

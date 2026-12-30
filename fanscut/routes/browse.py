@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .. import browse
+from ..oneclick import OneClick
 from ..security import rate_limit
+from ..timeline.recipe import EXTRA_RE
 from . import CoreDep, paginate
 
 router = APIRouter(prefix="/api", tags=["browse"])
+
+
+def get_one_click(request: Request) -> OneClick:
+    one: OneClick = request.app.state.one_click
+    return one
+
+
+OneClickDep = Annotated[OneClick, Depends(get_one_click)]
 
 
 @router.get("/library/movies")
@@ -54,6 +65,7 @@ def episode_info(core: CoreDep, key: str, episode_id: str) -> dict[str, Any]:
 class InstallBody(BaseModel):
     url: str = Field(max_length=300)
     ref: str | None = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9._/-]+$")
+    extra: str = Field(default="", pattern=rf"^$|{EXTRA_RE.pattern}")
 
 
 @router.get("/catalogue")
@@ -65,7 +77,81 @@ def catalogue(core: CoreDep) -> dict[str, Any]:
 @router.post("/cuts/install", dependencies=[Depends(rate_limit("install", 10, 60))])
 def install_cut(core: CoreDep, body: InstallBody) -> dict[str, Any]:
     """Install (or update) a cut from its GitHub repo; records the commit SHA."""
-    return core.install_cut(body.url, body.ref)
+    return core.install_cut(body.url, body.ref, body.extra)
+
+
+class MakeBody(BaseModel):
+    url: str | None = Field(default=None, max_length=300)
+    # one of the repo's extras instead of its main cut
+    extra: str = Field(default="", pattern=rf"^$|{EXTRA_RE.pattern}")
+    id: str | None = Field(default=None, max_length=100)
+    to_plex: bool = False
+    quality: Literal["best", "fast"] = "best"  # fast: 1080p, smaller
+
+
+@router.get("/cuts/look", dependencies=[Depends(rate_limit("look", 30, 60))])
+def look_at_cut(one: OneClickDep, url: Annotated[str, Query(max_length=300)],
+                extra: Annotated[str, Query(pattern=rf"^$|{EXTRA_RE.pattern}")] = ""
+                ) -> dict[str, Any]:
+    """What a cut on GitHub takes from each film, and how long it takes to make."""
+    return one.look(url, extra)
+
+
+@router.get("/cuts/extras", dependencies=[Depends(rate_limit("look", 30, 60))])
+def cut_extras(one: OneClickDep, url: Annotated[str, Query(max_length=300)]) -> dict[str, Any]:
+    """The trailer, songs and other cuts in the repo of a cut. Adds nothing."""
+    return {"extras": one.extras(url)}
+
+
+@router.post("/cuts/make", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
+def make_cut(one: OneClickDep, body: MakeBody) -> dict[str, Any]:
+    """One button: add the cut when it isn't there yet, then make the movie."""
+    return one.make(body.url, body.id, body.to_plex, body.quality, body.extra)
+
+
+CutId = Annotated[str, Query(max_length=100)]
+CutUrl = Annotated[str, Query(max_length=300)]
+CutExtra = Annotated[str, Query(pattern=rf"^$|{EXTRA_RE.pattern}")]
+
+
+@router.get("/cuts/preview", dependencies=[Depends(rate_limit("look", 30, 60))])
+def cut_preview(one: OneClickDep, id: CutId = "", url: CutUrl = "",
+                extra: CutExtra = "") -> dict[str, Any]:
+    """What to play to watch a cut: one in My cuts, or one on GitHub that isn't added yet."""
+    return one.previews.pieces(id, url, extra)
+
+
+@router.get("/cuts/preview/clip", dependencies=[Depends(rate_limit("cut-clip", 120, 60))])
+def cut_preview_clip(one: OneClickDep, id: CutId = "", url: CutUrl = "", extra: CutExtra = "",
+                     src: Annotated[str, Query(max_length=100)] = "",
+                     start: float = Query(ge=0), end: float = Query(gt=0)) -> FileResponse:
+    """One piece of /cuts/preview as an MP4, a minute at most."""
+    return FileResponse(one.previews.clip(id, url, src, start, end, extra), media_type="video/mp4")
+
+
+@router.get("/cuts/preview/still", dependencies=[Depends(rate_limit("look", 30, 60))])
+def cut_preview_still(one: OneClickDep, id: CutId = "", url: CutUrl = "",
+                      extra: CutExtra = "") -> FileResponse:
+    """A good picture of the cut, for the player before it plays."""
+    return FileResponse(one.previews.still(id, url, extra), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-cache"})
+
+
+class MakeExtrasBody(BaseModel):
+    url: str = Field(max_length=300)
+    to_plex: bool = False
+
+
+@router.post("/cuts/extras", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
+def make_extras(one: OneClickDep, body: MakeExtrasBody) -> dict[str, Any]:
+    """Make all the shorts, songs and trailers of a cut that aren't made yet."""
+    return one.make_extras(body.url, body.to_plex)
+
+
+@router.get("/cuts/{tid}/films")
+def cut_films(one: OneClickDep, tid: str) -> dict[str, Any]:
+    """What a cut in My cuts takes from each film."""
+    return one.of(tid)
 
 
 @router.get("/cuts/updates")
@@ -117,6 +203,19 @@ def cut_plex(core: CoreDep, tid: str) -> dict[str, str]:
     return {"url": core.cut_plex_url(tid)}
 
 
+@router.get("/cuts/{tid}/in-plex")
+def cut_in_plex(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Where a built cut stands with Plex: in it, on its way, or what is in the way."""
+    return core.built_in_plex.view(tid)
+
+
+@router.post("/cuts/{tid}/plex", status_code=202)
+def add_cut_to_plex(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Add to Plex, for a built film: into FansCut's library, whatever folder it is in."""
+    core.built_in_plex.submit(tid)
+    return core.built_in_plex.view(tid)
+
+
 @router.get("/playlists/{pid}/plex")
 def playlist_plex(core: CoreDep, pid: str) -> dict[str, str]:
     return {"url": core.playlist_plex_url(pid)}
@@ -126,3 +225,10 @@ def playlist_plex(core: CoreDep, pid: str) -> dict[str, str]:
 def my_cuts(core: CoreDep) -> dict[str, Any]:
     """Every timeline and every rendered file."""
     return browse.all_cuts(core)
+
+
+@router.get("/cuts/made")
+def made_cuts(core: CoreDep) -> dict[str, list[str]]:
+    """The cuts that have a finished film, also one that was built for another cut in My cuts.
+    Asked apart from the list: the first time it opens every film in the output folder."""
+    return {"ids": browse.made(core)}

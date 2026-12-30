@@ -2,7 +2,7 @@
 
 Copy `config.example.yaml` to `config.yaml` (or set `FANSCUT_CONFIG` to the
 file's path). Every key is optional; the example lists the defaults. Most of it
-can also be changed on the Settings page, which writes the same file. Secrets
+can also be changed under Settings, All settings, which writes the same file. Secrets
 (Sonarr key, Plex token) can live in that file or come from the environment,
 see [Secrets](#secrets) below.
 
@@ -18,9 +18,10 @@ The Docker image reads `/config/config.yaml`; start from
 | `art` | whether poster and fan art is fetched through FansCut, and the art cache size |
 | `paths` | `data_dir` (SQLite, filler snapshot, scratch) and `output_dir` |
 | `library` | `sonarr`, `radarr`, `plex`, `folder`, `movies`, and `path_mappings` (remote prefix to local prefix) |
-| `catalogues` | `offline: true` means never call AniList, Jikan or GitHub |
+| `catalogues` | `offline: true` means never call AniList, Jikan, TVmaze or GitHub |
 | `fillers` | where the snapshot lives, where to refresh it from, whether to use Jikan as a fallback |
 | `fingerprint` | sample rate, how many minutes of head/tail to analyse, min/max segment length, match threshold |
+| `sharpen` | where Real-ESRGAN is, for better copies in virtual movies, and the folder for the copies |
 | `ffmpeg` | binaries, `nvenc`, CRF, x264 preset, audio bitrate, `mkv` or `mp4` |
 | `render` | output cache: default keep flag, auto-delete days for non-kept renders, preferred audio language |
 | `automation` | Sonarr webhook: accept it, run detection first, keep flag for its renders |
@@ -62,11 +63,16 @@ network:
   timeout: 10            # seconds to wait for Sonarr/Radarr/Plex
   proxy: ""              # outbound proxy for internet calls, e.g. http://proxy:3128
   proxy_bypass_local: true  # LAN servers skip the proxy
+  check_updates: true    # ask GitHub once a day if there is a newer FansCut
 ```
 
 `proxy` applies to internet calls (catalogues, filler data, art, community
 cuts). With `proxy_bypass_local: true`, servers on your LAN are reached
 directly.
+
+With `check_updates: true`, FansCut asks GitHub once a day which release is the newest, and the
+menu says so when it is newer than yours. It sends nothing about you, and it never updates by
+itself. `catalogues.offline` turns the daily look off too.
 
 ## art
 
@@ -106,10 +112,13 @@ library:
     token: ""
     sections: []         # section keys or titles; empty = every show library
     movie_sections: []   # empty = every movie library
+  jellyfin:              # only to keep categories there; films are not read from it
+    url: ""              # e.g. http://jellyfin:8096
+    api_key: ""
   folder:
-    path: ""             # plain mode: one subfolder per series, no Sonarr needed
+    path: ""             # plain mode: one subfolder per series, no Sonarr needed; "{tvdb-555}" sets the id
   movies:
-    path: ""             # one subfolder per movie; "{tmdb-555}" in the name sets the id
+    path: ""             # films, each in a folder or not; "{tmdb-555}" in the name sets the id
   path_mappings: []
   #  - remote: /tv
   #    local: /media/tv
@@ -118,7 +127,16 @@ library:
 Any of these can be on at once; a source is on when its `url` or `path` is set.
 
 Folder mode expects one subfolder per series, with files named like
-`Harbor Lights - S01E03.mkv` (or `1x03`, or an absolute number).
+`Harbor Lights - S01E03.mkv` (or `1x03`). A number alone is enough too, as in `03 - Low Tide.mkv`
+or `Harbor Lights - 03 [1080p].mkv`: the season is then the one in the folder's name (`Season 2`)
+or the file's (`Harbor Lights S2 - 03.mkv`), and season 1 without either. Numbers that go on from
+one season's folder to the next stay one long season, and a cut finds its episodes there by season
+as well.
+
+A folder for each film works whatever its files are called, and the year goes into the folder's
+name: `Harbor Lights (2010)`. Films that lie loose in the movies folder count when their file names
+have the year, as in `Harbor Lights (2010).mkv` or `Harbor.Lights.2010.1080p.mkv`. So do several
+films in one folder, such as a trilogy.
 
 Sonarr and Plex report paths as they see them. If FansCut sees the same files
 somewhere else, map the prefix in `path_mappings` (the longest match wins).
@@ -128,7 +146,7 @@ somewhere else, map the prefix in `path_mappings` (the longest match wins).
 
 ```yaml
 catalogues:
-  offline: false         # true = never call AniList/Jikan/GitHub, use caches only
+  offline: false         # true = never call AniList/Jikan/TVmaze/GitHub, use caches only
   cache_days: 14
   tmdb_api_key: ""       # cast for films outside Plex; prefer FANSCUT_TMDB_API_KEY
 
@@ -160,10 +178,10 @@ See [OP/ED and recap trimming](trimming.md).
 ffmpeg:
   binary: ffmpeg
   probe_binary: ffprobe
-  nvenc: false           # true = h264_nvenc instead of libx264 when re-encoding
+  nvenc: false           # true = encode on an NVIDIA card, several times faster
   crf: 20
   preset: medium         # x264 preset
-  audio_bitrate: 192k
+  audio_bitrate: 192k    # stereo; surround sound is always 5.1 in AC-3 at 640k
   container: mkv         # mkv | mp4
 
 render:                  # output cache: an unchanged cut replays the existing file
@@ -180,10 +198,26 @@ A series fan cut is still named `Title - fan cut.<hash>.mkv`. With
 is added to the Plex collection when Plex is set up. `flat` keeps the file
 directly in the output folder, which is the older layout.
 
-`ffmpeg.binary` and `render.effectcraft_cli` can only be set in the file, never
+`ffmpeg.binary`, `sharpen.binary` and `render.effectcraft_cli` can only be set in the file, never
 through the settings API (see [Security](security.md)). With
 `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead of ffmpeg.
+
+### Programs
+
+FansCut runs a few programs of others. **Settings, Programs** shows where each one is, and
+has a button for one that is missing.
+
+| Program | What it's for | Windows | macOS and Linux |
+| --- | --- | --- | --- |
+| [FFmpeg](https://ffmpeg.org) | Reads and makes every video | The button gets it | Install it with the command on the page |
+| [rclone](https://rclone.org/downloads/) | The drive that [Plex](virtual-movies.md#watch-it-in-plex) sees | The button gets it | The button gets it |
+| [WinFsp](https://winfsp.dev/rel/) or FUSE | Lets rclone add that drive | The button gets it, and Windows asks for your permission | Install it yourself |
+
+FansCut downloads them into `programs` in its data folder. One you installed yourself comes
+first, and so does a path of your own in `ffmpeg.binary`. Nothing is downloaded before you
+press a button. The FansCut downloads for Windows, macOS and Linux and the Docker image have FFmpeg
+inside, and in Docker the drive is made [on the computer that runs Plex](virtual-movies.md#watch-it-in-plex).
 
 ## automation
 
@@ -203,13 +237,19 @@ ai:                      # cuts from notes and scene tagging, through Prompture
   model: ""              # e.g. claude/claude-opus-5-5, ollama/qwen3:8b, or a bare name with base_url
   vision_model: ""       # looks at frame grids when tagging; empty = model (e.g. ollama/qwen3-vl:8b)
   base_url: ""           # OpenAI-compatible endpoint for a bare model name, e.g. http://localhost:11434/v1
-  api_key: ""            # prefer the FANSCUT_AI_API_KEY env var over this file
+  api_key: ""            # for base_url; prefer the FANSCUT_AI_API_KEY env var over this file
+  keys: {}               # one key per provider, e.g. {claude: sk-..., openai: sk-...}
   timeout: 120
 ```
 
-`model` is a [Prompture](https://github.com/jhd3197/prompture) model string;
-provider keys (`ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, ...) come from the
-environment as Prompture reads them. A bare name such as `qwen2.5:7b` with
+**Settings**, then **AI**, has a list to pick from: the models of Ollama and LM Studio on this
+computer, of a Claude Code or Codex login, and of every provider you add a key for.
+**Try it** asks the model one short question.
+
+`model` is a [Prompture](https://github.com/jhd3197/prompture) model string. A provider uses its
+own key in `keys`, then `api_key`, then the variable that Prompture reads
+(`ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, ...). A login needs no key, but it can't look at
+pictures, so scene tagging needs a `vision_model`. A bare name such as `qwen2.5:7b` with
 `base_url` set keeps the old OpenAI-compatible setup working. See
 [AI cuts from notes](ai-cuts.md) and [Scene tagging](scene-tagging.md).
 
@@ -236,6 +276,7 @@ schedule:                # cron (minute hour day month weekday, local time); "" 
   fillers_refresh: "0 6 * * 1"
   cut_updates: "0 7 * * *"
   library_check: "0 3 * * 0"
+  categories: "30 5 * * *"          # collections in Plex and Jellyfin
 ```
 
 Standard 5-field cron in local time. An empty string turns a task off. The
@@ -256,21 +297,29 @@ See [Automation](automation.md#notifications).
 
 ## community
 
-`community.index_url` is the community index Discover reads, and
+`community.index_url` is the community index FansCut reads, and
 `community.github_token` (or `FANSCUT_GITHUB_TOKEN`) lets "New cut from
 template" push to a private GitHub repo. See
-[Discover and community cuts](discover.md).
+[Ideas and community cuts](discover.md).
+
+```yaml
+community:
+  share_url: https://community.fanscut.com  # where cuts are shared; "" turns it off
+  ask: true                                 # ask to share a cut when it is done
+```
+
+See [Sharing with the community](community.md).
 
 ## Secrets
 
-Only five values are secret or environment-specific: the Sonarr URL and API
-key, the Plex URL and token, and the AI endpoint key. You have three ways to
-provide them:
+The addresses and keys of Sonarr, Radarr, Plex and Jellyfin, and the AI and TMDB
+keys, are secret or differ per computer. You have three ways to provide them:
 
 1. **`config.yaml`**: simplest. Keep it private; FansCut saves it with mode 0600.
 2. **Environment variables**: `FANSCUT_SONARR_URL`, `FANSCUT_SONARR_API_KEY`,
    `FANSCUT_RADARR_URL`, `FANSCUT_RADARR_API_KEY`,
-   `FANSCUT_PLEX_URL`, `FANSCUT_PLEX_TOKEN`, `FANSCUT_AI_API_KEY`,
+   `FANSCUT_PLEX_URL`, `FANSCUT_PLEX_TOKEN`,
+   `FANSCUT_JELLYFIN_URL`, `FANSCUT_JELLYFIN_API_KEY`, `FANSCUT_AI_API_KEY`,
    `FANSCUT_TMDB_API_KEY`. A non-empty
    variable beats `config.yaml`, and is never written back to it, even when you
    save on the Settings page (those fields show "set by environment"). See
@@ -279,6 +328,10 @@ provide them:
    (`FANSCUT_PLEX_TOKEN_FILE=/run/secrets/plex_token`) point at a file whose
    trimmed contents are the value. This is the Docker/Compose secrets style. If
    both `NAME` and `NAME_FILE` are set, `NAME` wins.
+
+A FansCut that has no source yet looks for Plex, Radarr and Sonarr on its own computer when
+it starts, and saves the addresses and keys it finds there in `config.yaml`. Set
+`FANSCUT_AUTODETECT=0` to turn that off.
 
 The settings API masks secrets (`••••`), and FansCut never logs them or puts
 them in error messages.

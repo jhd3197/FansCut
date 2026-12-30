@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fanscut.config import FFmpegCfg, FingerprintCfg
+from fanscut.render import plan
 from fanscut.server import create_app
 from fanscut.timeline import anchors
 from tests.conftest import needs_ffmpeg
@@ -95,7 +96,7 @@ def _doc(author_anchors):
     }
 
 
-def test_movie_source_sync_and_render(movie_client, movie_library, cfg):
+def test_movie_source_sync_and_render(movie_client, movie_library, cfg, monkeypatch):
     # the author owns the extended edition; anchors come from it
     ff, fp = FFmpegCfg(), FingerprintCfg()
     author = {t: anchors.make_anchors(ff, str(movie_library["extended"]), t, fp)
@@ -124,7 +125,7 @@ def test_movie_source_sync_and_render(movie_client, movie_library, cfg):
         "Tide Pool (Film Cut)/Tide Pool (Film Cut).mkv")
     assert any("not in your edition" in w for w in part["warnings"])
     assert len(part["segments"]) == 3  # the missing scene is skipped
-    assert "acrossfade=d=0.400" in part["files"]["filter.txt"]
+    assert "afade=t=in:ss=0:ns=19200" in part["files"]["filter.txt"]
 
     # the estimate before any build on this machine uses typical speeds
     est = movie_client.get(f"/api/timelines/{tid}/estimate").json()
@@ -142,6 +143,17 @@ def test_movie_source_sync_and_render(movie_client, movie_library, cfg):
     st = done["result"]["stats"][0]
     assert st["mode"] == "encode" and st["runtime"] > 0 and st["height"] == 240
     assert movie_client.get(f"/api/timelines/{tid}/estimate").json()["basis"] == "measured"
+
+    # what a fast build took says nothing about a best one, nor the other way round
+    speed = movie_client.core._measured_speed
+    assert speed("encode", "sd") and speed("encode", "sd", fast=True) is None
+    with monkeypatch.context() as m:
+        m.setattr(plan, "fast_differs", lambda _infos: True)
+        est = movie_client.get(f"/api/timelines/{tid}/estimate").json()
+        assert (est["best"]["basis"], est["fast"]["basis"]) == ("measured", "typical")
+        m.setattr(movie_client.core, "_res_class", lambda _height: "4k")
+        est = movie_client.get(f"/api/timelines/{tid}/estimate").json()
+        assert est["fast"]["seconds"] == pytest.approx(est["runtime"] / 0.45 + 10, abs=1)
 
     # nudge a cut point: the report shows it, a bad nudge is refused, a re-sync keeps it
     put = movie_client.put(f"/api/timelines/{tid}/cut-points",
@@ -245,3 +257,74 @@ def test_hdr_frames_are_tone_mapped_with_a_plain_fallback(movie_client, movie_li
     out = core._frame(film, 5.0)
     assert out.read_bytes().startswith(b"\xff\xd8")
     assert "tonemap=hable" in chains[0] and "tonemap" not in chains[1]
+
+
+def test_the_estimate_says_what_the_graphics_card_would_save(movie_client, monkeypatch):
+    doc = _doc({})
+    doc["parts"][0]["segments"] = doc["parts"][0]["segments"][:2]  # a crossfade: re-encoded
+    tid = movie_client.post(f"/api/series/{KEY}/timelines", json=doc).json()["id"]
+    asked = []
+
+    def works(answer):
+        monkeypatch.setattr("fanscut.render.ffmpeg.card_works",
+                            lambda _cfg, hevc=False: asked.append(hevc) or answer)
+        return movie_client.get(f"/api/timelines/{tid}/estimate").json()
+
+    est = works(True)
+    assert est["gpu"] is False and asked == [False]  # H.264, so that is what was tried
+    assert 0 < est["card"]["best"] < est["best"]["seconds"] and est["card"]["fast"] is None
+    # without a card that works there is nothing to turn on
+    est = works(False)
+    assert est["gpu"] is True and est["card"] is None
+    # turned on, the time is the one it promised, and it isn't asked again
+    promised = works(True)["card"]["best"]
+    asked.clear()
+    assert movie_client.put("/api/settings", json={"ffmpeg": {"nvenc": True}}).status_code == 200
+    est = works(True)
+    assert est["gpu"] is True and est["card"] is None and asked == []
+    assert est["best"]["seconds"] == promised
+
+
+def test_a_build_on_the_processor_says_nothing_about_the_card(movie_client):
+    core = movie_client.core
+    result = {"stats": [{"mode": "encode", "quality": "best", "height": 240, "seconds": 10,
+                         "runtime": 100, "gpu": False},
+                        {"mode": "encode", "quality": "best", "height": 240, "seconds": 1,
+                         "runtime": 100}]}  # from before the encoder was noted
+    core.db.execute("INSERT INTO jobs (id, kind, status, payload, result, created_at, updated_at)"
+                    " VALUES ('b1', 'timeline_render', 'done', '{}', ?, '2026-01-01',"
+                    " '2026-01-01')", (json.dumps(result),))
+    assert core._measured_speed("encode", "sd") == 10  # noqa: SLF001
+    assert core._measured_speed("encode", "sd", gpu=True) is None  # noqa: SLF001
+
+
+def test_two_pages_can_ask_for_the_same_still_at_once(movie_client, movie_library, monkeypatch):
+    """Each makes its own file. They used to share one, and the second had nothing to keep."""
+    import threading
+
+    from fanscut.render import ffmpeg as ff
+
+    core = movie_client.core
+    film = str(movie_library["extended"])
+    both = threading.Barrier(2, timeout=10)
+
+    def fake(cmd, timeout=300):
+        Path(cmd[-1]).write_bytes(b"\xff\xd8jpeg")
+        both.wait()
+        return b""
+
+    monkeypatch.setattr(ff, "run_capture", fake)
+    monkeypatch.setattr(core, "prober", lambda p: {"duration": 30.0, "video": {}})
+    got, failed = [], []
+
+    def ask():
+        try:
+            got.append(core._frame(film, 5.0))
+        except Exception as e:  # noqa: BLE001 - any error is the bug
+            failed.append(e)
+
+    pages = [threading.Thread(target=ask) for _ in range(2)]
+    [p.start() for p in pages]
+    [p.join() for p in pages]
+    assert not failed and got[0] == got[1] and got[0].is_file()
+    assert not list(got[0].parent.glob("*.tmp.jpg"))
