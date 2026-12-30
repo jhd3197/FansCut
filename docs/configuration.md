@@ -228,13 +228,19 @@ ai:                      # cuts from notes and scene tagging, through Prompture
   model: ""              # e.g. claude/claude-opus-5-5, ollama/qwen3:8b, or a bare name with base_url
   vision_model: ""       # looks at frame grids when tagging; empty = model (e.g. ollama/qwen3-vl:8b)
   base_url: ""           # OpenAI-compatible endpoint for a bare model name, e.g. http://localhost:11434/v1
-  api_key: ""            # prefer the FANSCUT_AI_API_KEY env var over this file
+  api_key: ""            # for base_url; prefer the FANSCUT_AI_API_KEY env var over this file
+  keys: {}               # one key per provider, e.g. {claude: sk-..., openai: sk-...}
   timeout: 120
 ```
 
-`model` is a [Prompture](https://github.com/jhd3197/prompture) model string;
-provider keys (`ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, ...) come from the
-environment as Prompture reads them. A bare name such as `qwen2.5:7b` with
+**Settings**, then **AI**, has a list to pick from: the models of Ollama and LM Studio on this
+computer, of a Claude Code or Codex login, and of every provider you add a key for.
+**Try it** asks the model one short question.
+
+`model` is a [Prompture](https://github.com/jhd3197/prompture) model string. A provider uses its
+own key in `keys`, then `api_key`, then the variable that Prompture reads
+(`ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, ...). A login needs no key, but it can't look at
+pictures, so scene tagging needs a `vision_model`. A bare name such as `qwen2.5:7b` with
 `base_url` set keeps the old OpenAI-compatible setup working. See
 [AI cuts from notes](ai-cuts.md) and [Scene tagging](scene-tagging.md).
 

@@ -97,6 +97,7 @@ ai:                      # cuts from notes and scene tagging, through Prompture
   vision_model: ""       # looks at frame grids when tagging; empty = model (e.g. ollama/qwen3-vl:8b)
   base_url: ""           # OpenAI-compatible endpoint for a bare model name, e.g. http://localhost:11434/v1
   api_key: ""            # prefer the FANSCUT_AI_API_KEY env var over this file
+  keys: {}               # one key per provider, e.g. {claude: sk-..., openai: sk-...}
   timeout: 120
 
 marcarr:                 # the Marcarr server that analyses films (shots, scenes, faces, tags)
