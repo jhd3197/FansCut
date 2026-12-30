@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bandPath, jobsOf, stageOf, stepOf } from './making.js';
+import { bandPath, jobsOf, offerPage, stageOf, stepOf } from './making.js';
 
 const view = { updated: '2026-12-28T10:00:00', films: [{ src: 'A', have: true }, { src: 'B', have: true }] };
 const job = (kind, status, at = '11:00:00', id = 't1') => ({ kind, status, payload: { timeline_id: id }, updated_at: `2026-12-28T${at}` });
@@ -31,7 +31,13 @@ it('asks for the films that are missing, but not for the optional ones', () => {
 it('says what it is doing', () => {
   expect(stageOf({ status: 'queued' }, true)).toMatch(/before it/);
   expect(stageOf({ status: 'running', kind: 'timeline_sync' })).toBe('Lining up your films.');
+  expect(stageOf({ status: 'running', kind: 'timeline_sync' }, false, 'episode')).toBe('Lining up your episodes.');
   expect(stageOf({ status: 'running', kind: 'timeline_render', phase: { i: 3 } })).toBe('Making the movie.');
+});
+
+it('knows the page of a cut that is not added yet', () => {
+  expect(offerPage('https://github.com/me/tide')).toBe('/discover/repo%3Ame%2Ftide');
+  expect(offerPage('https://github.com/me/tide', 'cuts/two.cut.json')).toBe('/discover/repo%3Ame%2Ftide?extra=cuts%2Ftwo.cut.json');
 });
 
 it('draws what a film gives, up to where the movie is', () => {

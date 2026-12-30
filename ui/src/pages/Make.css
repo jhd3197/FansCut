@@ -54,6 +54,15 @@
 .make-film-takes svg { flex: 1 1 220px; min-width: 0; height: 18px; border-radius: 4px; background: #072B2B; }
 .make-film-takes b { color: var(--c); font-weight: 600; }
 .make-film-takes > span { flex: none; }
+.is-episodes .make-film { flex-wrap: nowrap; padding: 7px 0; }
+.is-episodes .make-film-name { flex: 0 0 66px; }
+.is-episodes .make-film-takes { flex: 1 1 0; flex-wrap: nowrap; }
+.is-episodes .make-film-takes svg { flex-basis: 40px; }
+.is-episodes .make-film-takes > span { min-width: 12em; text-align: right; }
+@media (min-width: 1080px) {
+  .is-episodes { columns: 2; column-gap: 48px; }
+  .is-episodes .make-film { break-inside: avoid; }
+}
 .make-by { margin: 14px 0 0; }
 .make-all { flex: 1 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 4px 18px; }
 .make-kind + .make-kind { margin-top: 26px; }

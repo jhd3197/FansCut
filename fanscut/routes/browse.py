@@ -89,9 +89,11 @@ class MakeBody(BaseModel):
 
 
 @router.get("/cuts/look", dependencies=[Depends(rate_limit("look", 30, 60))])
-def look_at_cut(one: OneClickDep, url: Annotated[str, Query(max_length=300)]) -> dict[str, Any]:
+def look_at_cut(one: OneClickDep, url: Annotated[str, Query(max_length=300)],
+                extra: Annotated[str, Query(pattern=rf"^$|{EXTRA_RE.pattern}")] = ""
+                ) -> dict[str, Any]:
     """What a cut on GitHub takes from each film, and how long it takes to make."""
-    return one.look(url)
+    return one.look(url, extra)
 
 
 @router.get("/cuts/extras", dependencies=[Depends(rate_limit("look", 30, 60))])

@@ -32,17 +32,20 @@ class OneClick:
 
     # -- before it is made ----------------------------------------------------------------
     @onelook.once()
-    def look(self, url: str) -> dict[str, Any]:
-        """What the cut in a GitHub repo takes from each film, without adding it."""
-        repo = community.parse_repo(url)
-        doc, key = self._newest(repo, community.MAIN)
-        row = self._added(repo, community.MAIN)
+    def look(self, url: str, extra: str = "") -> dict[str, Any]:
+        """What the cut in a GitHub repo takes from each film, without adding it. `extra`: one
+        of the repo's extras instead of its main cut."""
+        repo, path = community.parse_repo(url), extra or community.MAIN
+        doc, key = self._newest(repo, path)
+        row = self._added(repo, path)
         seen = self._view(doc, key)
         poster = str(doc.get("poster") or "")
         return {**seen, **self._how_long(doc, key, seen["runtime"]),
                 "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
                 "sound": self._sound(doc, key),
                 "repo": repo.url, "installed": row, "updated": "",
+                "extra_of": self._came_with(repo) if extra else None,
+                "waits": self.core.built_in_plex.trailers.waits(doc),
                 "poster": poster if poster.startswith("https://") else ""}
 
     def _newest(self, repo: community.Repo, path: str) -> tuple[dict[str, Any], str]:
@@ -58,6 +61,14 @@ class OneClick:
             return doc, self.core._timeline_key(doc)  # episodes are found by their show's key
         except AppError:
             return doc, ""  # nothing of it is here
+
+    def _came_with(self, repo: community.Repo) -> dict[str, Any]:
+        """The main cut of a repo, for the page of one of its extras. No id: it isn't added."""
+        tid, title = self.core.main_cut(repo.slug)
+        if not tid:
+            with contextlib.suppress(AppError):
+                title = self._newest(repo, community.MAIN)[0]["title"]
+        return {"id": tid, "title": title}
 
     def _added(self, repo: community.Repo, path: str) -> str | None:
         row = self.core.db.one("SELECT timeline_id FROM installs WHERE repo = ? COLLATE NOCASE"
@@ -83,11 +94,12 @@ class OneClick:
                 continue  # it isn't there, or it is no cut: the others still are
             seen = self._view(doc, key)
             when = tid and self.core.db.one("SELECT updated_at FROM timelines WHERE id = ?", (tid,))
-            out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime")},
+            out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime",
+                                            "show")},
                         "file": path, "installed": tid,
                         "updated": when["updated_at"] if when else "",
                         "seconds": self._how_long(doc, key, seen["runtime"])["seconds"],
-                        "films": [{k: f[k] for k in ("title", "have", "optional")}
+                        "films": [{k: f[k] for k in ("src", "title", "have", "optional")}
                                   for f in seen["films"]]})
         return out
 
@@ -258,15 +270,16 @@ class OneClick:
         return {"id": tid, "title": row["title"], "jobs": jobs, "made": False}
 
     def make_extras(self, url: str, to_plex: bool) -> dict[str, Any]:
-        """The same for all the extras in the repo of a cut that aren't made yet, the shortest
-        first. One that can't be made doesn't hold up the others."""
+        """The same for all the shorts, songs and trailers in the repo of a cut that aren't made
+        yet, the shortest first. One that can't be made doesn't hold up the others. Another movie
+        takes hours, so that one is only made from its own page."""
         core, repo = self.core, community.parse_repo(url)
         started: list[str] = []
         failed: list[dict[str, str]] = []
         branch = sha = ""
         for e in sorted(self.extras(url), key=lambda e: e["runtime"]):
             tid = e["installed"]
-            if ((tid and (e["made"] or self.going(tid)))
+            if (e["type"] == "movie" or (tid and (e["made"] or self.going(tid)))
                     or any(not f["have"] and not f["optional"] for f in e["films"])):
                 continue
             try:

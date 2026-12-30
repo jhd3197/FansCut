@@ -17,21 +17,47 @@ _ABS = [
     re.compile(r"\s-\s(\d{1,4})(?!\d)"),
     re.compile(r"(?:^|[\s._-])(\d{1,4})$"),
 ]
+# The same, for names with tags or a title around the number: "036 - Low Tide", "Episode 36 Low
+# Tide", "Harbor Lights 036 [1080p]". The tags are gone by then, and a year is no episode.
+_TAGS = re.compile(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}")
+_LOOSE = [
+    re.compile(r"(?i)(?:^|[\s.-])(?:episode|ep)[\s.-]*(\d{1,4})(?!\d)"),
+    re.compile(r"\s-\s(\d{1,4})(?!\d)"),
+    re.compile(r"^(?!(?:19|20)\d\d\b)(\d{1,4})(?=\s-\s|\.\s)"),
+    re.compile(r"(?:^|[\s.-])(?!(?:19|20)\d\d$)(\d{1,4})(?:v\d)?$"),
+]
+_SEASON = re.compile(
+    r"(?i)(?:^|[\s.\[(-])(?:(?:season|series|staffel|saison|temporada|stagione)[\s.-]*|s)(\d{1,2})"
+    r"(?=[\s.\])-]|$)|(?:^|[\s.\[(-])(\d{1,2})(?:st|nd|rd|th)[\s.-]+season\b")
+_EXTRAS = {"behind the scenes", "deleted scenes", "extras", "featurettes", "interviews", "sample",
+           "samples", "scenes", "shorts"}
 _YEAR = re.compile(r"\s*\((\d{4})\)\s*$")
 READERS = 8  # folders read at once: over a network almost all of the time is waiting
 
 
-def parse_episode(name: str) -> tuple[int, int, bool] | None:
-    """(season, number, is_absolute) from a filename, or None."""
+def season_in(name: str) -> int | None:
+    """The season a file or folder name says: "Season 2", "Harbor Lights S2", "2nd Season"."""
+    if name.lower() == "specials":
+        return 0
+    m = _SEASON.search(name.replace("_", " "))
+    return int(m.group(1) or m.group(2)) if m else None
+
+
+def parse_episode(name: str, folder: int | None = None) -> tuple[int, int, bool] | None:
+    """(season, number, counted) from a filename, or None. Counted: the name has a number but not
+    which season it is from. That comes from its words, else from its `folder`, else it is 1."""
     stem = Path(name).stem
     m = _SXXEXX.search(stem) or _NXNN.search(stem)
     if m:
         return int(m.group(1)), int(m.group(2)), False
-    for rx in _ABS:
-        m = rx.search(stem)
-        if m:
-            return 1, int(m.group(1)), True
-    return None
+    plain = " ".join(_TAGS.sub(" ", stem.replace("_", " ")).split())
+    m = next((m for rx in _ABS if (m := rx.search(stem))), None) or next(
+        (m for rx in _LOOSE if (m := rx.search(plain))), None)
+    if m is None:
+        return None
+    said = season_in(stem)
+    season = said if said is not None else folder if folder is not None else 1
+    return season, int(m.group(1)), True
 
 
 def clean_title(folder: str) -> tuple[str, int | None]:
@@ -95,18 +121,46 @@ def list_folder_series(root: Path) -> list[Series]:
     return out
 
 
+def _counted_on(seasons: dict[int, set[int]]) -> dict[int, int | None]:
+    """The seasons whose numbers go on from the one before, as in 35 and then 36, and how many
+    episodes came before each; None when files are missing there, so nobody can tell."""
+    out: dict[int, int | None] = {}
+    before: set[int] = set()
+    sure = True
+    for season, numbers in sorted((s, n) for s, n in seasons.items() if s > 0):
+        first, last = min(numbers), max(before, default=0)
+        if season > 1 and first > 1 and not numbers & before:
+            sure = sure and season - 1 in seasons and first == last + 1
+            out[season] = last if sure else None
+        elif season > 1:
+            sure = False  # it starts again at 1
+        before |= numbers
+    return out
+
+
 def scan_series_dir(d: Path) -> list[Episode]:
-    eps: dict[tuple[int, int], Episode] = {}
+    found = []
+    seasons: dict[int, set[int]] = {}
     for f in _videos(d):
-        parsed = parse_episode(f.name)
-        if not parsed:
+        folders = [p.name for p in f.relative_to(d).parents if p.name]  # the closest one first
+        said = next((s for name in folders if (s := season_in(name)) is not None), None)
+        parsed = parse_episode(f.name, said)
+        if not parsed or parsed[2] and any(name.lower() in _EXTRAS for name in folders):
             continue
-        season, number, is_abs = parsed
-        eps.setdefault(
-            (season, number),
-            Episode(season=season, number=number, absolute=number if is_abs else None,
-                    file=str(f)),
-        )
+        found.append((*parsed, f))
+        if parsed[2]:
+            seasons.setdefault(parsed[0], set()).add(parsed[1])
+    on = _counted_on(seasons)
+    eps: dict[tuple[int, int], Episode] = {}
+    for season, number, counted, f in sorted(found, key=lambda x: x[2]):  # S01E01 beats "01"
+        e = Episode(season=season, number=number, file=str(f))
+        if counted and season in on:  # all of the show is one long season then
+            before = on[season]
+            e.also = f"S{season:02d}E{number - before:02d}" if before is not None else ""
+            e.season = 1
+        if counted and e.season == 1:
+            e.absolute = number
+        eps.setdefault((e.season, number), e)
     return [eps[k] for k in sorted(eps)]
 
 

@@ -1,14 +1,15 @@
 // What else a cut's repo has: its trailer, its songs. On the cut's page (Make.jsx), each with a
-// button of its own, and one for all of them. None is added or made before it is pressed.
+// button of its own, and one for all of them. None is added or made before it is pressed. Another
+// movie takes as long as the main one and asks the same things, so it has a page of its own.
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct } from '../lib/hooks.js';
 import { longTime } from '../lib/jobs.js';
-import { jobsOf, stepOf } from '../lib/making.js';
+import { jobsOf, offerPage, stepOf } from '../lib/making.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
-import { listed, sentence } from '../lib/words.js';
+import { listed, needed, sentence } from '../lib/words.js';
 import { enc } from '../components/kit.jsx';
 
 const KIND = { short: 'Short', song: 'Song', trailer: 'Trailer', movie: 'Movie' };
@@ -18,25 +19,26 @@ function Extra({ extra, kind, url, jobs, reload }) {
   const { act, busy } = useAct();
   const mine = jobsOf(jobs, extra.installed);
   const step = stepOf(extra, mine);
-  const gone = extra.films.filter((f) => !f.have && !f.optional).map((f) => f.title);
+  const movie = extra.type === 'movie';
+  const page = extra.installed ? `/cuts/${enc(extra.installed)}` : movie ? offerPage(url, extra.file) : '';
   const make = () => act(async () => {
     await api('/cuts/make', { method: 'POST', body: { url, extra: extra.file, to_plex: true } });
     await reload();
   });
   const said = {
     making: mine.now?.status === 'queued' && jobs.some((j) => j.status === 'running' && j.payload?.timeline_id !== extra.installed) ? 'Waiting for its turn' : 'Making it now',
-    missing: `Needs ${listed(gone)}`,
+    missing: step === 'missing' && `Needs ${needed(extra)}`,
     failed: `It stopped: ${sentence([mine.render, mine.sync].find((j) => j?.status === 'failed')?.message || 'something went wrong')}`,
   }[step];
   return (
     <li className="make-extra">
       <div>
-        <b>{extra.installed ? <Link to={`/cuts/${enc(extra.installed)}`}>{extra.title}</Link> : extra.title}</b>
-        <span>{kind && `${KIND[extra.type]}, `}{fmtTime(extra.runtime)}{extra.tagline && `. ${sentence(extra.tagline)}`}</span>
+        <b>{page ? <Link to={page}>{extra.title}</Link> : extra.title}</b>
+        <span>{kind && `${KIND[extra.type]}, `}{movie ? longTime(extra.runtime) : fmtTime(extra.runtime)}{extra.tagline && `. ${sentence(extra.tagline)}`}</span>
         {said && <span role="status" className={step === 'making' ? '' : 'is-look'}>{said}</span>}
       </div>
-      {step === 'done' && extra.installed && <Link className="cta s line" to={`/cuts/${enc(extra.installed)}`} aria-label={`Open ${extra.title}`}>Open</Link>}
-      {(['ready', 'failed'].includes(step) || (step === 'done' && !extra.installed)) && (
+      {(movie || (step === 'done' && extra.installed)) && <Link className="cta s line" to={page} aria-label={`Open ${extra.title}`}>Open</Link>}
+      {!movie && (['ready', 'failed'].includes(step) || (step === 'done' && !extra.installed)) && (
         <button type="button" className="cta s line" disabled={busy} onClick={make} aria-label={`${step === 'done' ? 'Add' : 'Make'} ${extra.title}`}>
           {busy ? 'Starting' : step === 'done' ? 'Add' : step === 'failed' ? 'Try again' : 'Make it'}
         </button>
@@ -46,8 +48,9 @@ function Extra({ extra, kind, url, jobs, reload }) {
 }
 
 // All that are still to be made, with one press.
-function All({ extras, url, jobs, reload }) {
+function All({ extras: all, url, jobs, reload }) {
   const { act, busy } = useAct();
+  const extras = all.filter((e) => e.type !== 'movie');
   const steps = extras.map((e) => [e, stepOf(e, jobsOf(jobs, e.installed))]);
   const todo = steps.filter(([, s]) => ['ready', 'failed'].includes(s)).map(([e]) => e);
   if (todo.length < 2) return null;

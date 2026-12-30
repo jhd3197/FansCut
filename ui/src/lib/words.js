@@ -31,5 +31,13 @@ export function episodesInWords(codes) {
   return `episode${all.length === 1 ? '' : 's'} ${said}`;
 }
 
+// What a cut (GET /cuts/look) can't be made without and isn't here: "Tide Pool and Low Tide", or
+// "episodes 1 to 3 of Harbor Lights".
+export function needed(view) {
+  const gone = view.films.filter((f) => !f.have && !f.optional);
+  if (!view.show) return listed(gone.map((f) => f.title));
+  return `${episodesInWords(gone.map((f) => f.src))}${view.show.title && ` of ${view.show.title}`}`;
+}
+
 // A short description as a sentence, whether its writer closed it or not.
 export const sentence = (text) => (text ? (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`) : '');

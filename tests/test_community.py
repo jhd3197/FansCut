@@ -574,6 +574,33 @@ def test_all_extras_are_made_with_one_press(client, sonarr_mock, monkeypatch, tm
     assert "It needs 9 GB." in failed[0]["why"]
 
 
+def test_another_movie_in_the_repo_has_a_page_of_its_own(client, sonarr_mock, monkeypatch,
+                                                        tmp_path):
+    core = _core(client)
+    core.worker.stop()
+    _mock_extras(sonarr_mock, trailer=_short("Took II", "movie"))
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
+    url = "https://github.com/jhd3197/took"
+    seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
+    assert (seen["title"], seen["type"], seen["runtime"]) == ("Took II", "movie", 2)
+    assert seen["extra_of"] == {"id": None, "title": "Took"}  # as its cut file says
+    assert seen["installed"] is None and not seen["waits"]  # a movie doesn't wait for another
+    assert client.get("/api/cuts/look", params={"url": url}).json()["extra_of"] is None
+    bad = client.get("/api/cuts/look", params={"url": url, "extra": "../../else/where.json"})
+    assert bad.status_code == 422
+
+    # hours of work are not what "make all" is pressed for
+    r = client.post("/api/cuts/extras", json={"url": url}).json()
+    assert [c["title"] for c in client.get("/api/cuts").json()["cuts"]] == ["Took song"]
+    assert len(r["started"]) == 1 and r["failed"] == []
+    main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
+    two = client.post("/api/cuts/make", json={"url": url, "extra": TRAILER}).json()["id"]
+    seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
+    assert seen["installed"] == two and seen["extra_of"] == {"id": main, "title": "Took"}
+
+
 def test_an_address_is_the_same_with_and_without_capitals(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()
