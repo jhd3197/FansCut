@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.18
 
 **A cut shows what you get before you make it.** Its page plays the movie from your own films, scene
 after scene, and says which film is on. Once the movie is made, the page plays that. Captions,
