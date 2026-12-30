@@ -53,6 +53,7 @@ KINDS = {TRAILER: Kind("Trailers", "-trailer", "Teaser",
          "short": Kind("Shorts", "-short", "Short", re.compile(""), stereo=False)}
 FOLDERS = {k.folder for k in KINDS.values()}
 IGNORE = ".plexignore"  # in a folder of a library: what Plex leaves out when it lists the films
+GONE_IN = 30.0  # seconds Plex gets to drop the old copy before the new one takes its name
 SEASON = re.compile(r"(season|series|staffel|saison|temporada|stagione|specials|s)[\s._-]*\d*",
                     re.I)
 
@@ -118,7 +119,7 @@ class Place:
 class Trailers:
     def __init__(self, core: Core):
         self.core = core
-        self._asked: set[str] = set()  # copies without subtitles that were made again
+        self._asked: set[str] = set()  # copies that were made again for Plex
 
     def under(self, doc: dict[str, Any], key: str) -> str:
         """What the teaser goes under. "" = it is a film of its own."""
@@ -260,7 +261,7 @@ class Trailers:
         if before.get("folder"):  # up to 0.1.10 a trailer was a film of its own there
             self.core.in_plex.leave(before["section"], before["folder"])
         ctx.phase(3, 3, "Plex is looking at it")
-        if not self._shown(at, copy["copy"], ctx):
+        if not self._shown(at, copy, ctx):
             raise AppError(f"It is in {Path(copy['copy']).parent} now, but Plex does not show it "
                            "yet. Choose Add to Plex again in a minute, or Refresh Metadata "
                            f"for {at.title} in Plex")
@@ -287,15 +288,35 @@ class Trailers:
         half = to.with_name(f"{to.name}.part")  # Plex never sees half a file
         try:
             told = self._with_subtitles(film, half)
+            if mine:
+                mine.unlink(missing_ok=True)
+            self._let_go(at, to)
             os.replace(half, to)
         finally:
             with contextlib.suppress(OSError):
                 half.unlink(missing_ok=True)
-        if mine and mine != to:
-            mine.unlink(missing_ok=True)
         now = to.stat()
         return {"copy": str(to), "size": now.st_size, "mtime": now.st_mtime_ns,
                 "subtitles": told, "made_folder": new or bool(before.get("made_folder"))}
+
+    def _let_go(self, at: Place, copy: Path) -> None:
+        """Waits until Plex has dropped the file of that name, which is gone by now. Plex knows
+        a trailer by its name alone, and would show another one there as the old one for good."""
+        until, ask = time.monotonic() + GONE_IN, 0.0
+        with contextlib.suppress(ClientError):  # Plex is off: _shown says so
+            while tail(str(copy)) in self._listed(at.item) and (now := time.monotonic()) <= until:
+                if now >= ask:
+                    self.core.in_plex.client.refresh_item(at.item)
+                    ask = now + GONE_IN / 3
+                time.sleep(2)
+
+    def _listed(self, item: str) -> dict[str, int]:
+        """What Plex shows under that film: the files (by their tail()) and how big each was
+        when Plex read it, 0 when it does not say."""
+        found = (self.core.in_plex.client.request("GET", f"/library/metadata/{item}/extras").get(
+            "MediaContainer") or {}).get("Metadata") or []
+        return {tail(str(p.get("file", ""))): int(p.get("size") or 0) for x in found
+                for media in x.get("Media") or [] for p in media.get("Part") or []}
 
     def _with_subtitles(self, film: Path, to: Path) -> int:
         """Plex reads no subtitle files next to a trailer or a short, only what is in the video."""
@@ -323,14 +344,22 @@ class Trailers:
                 folder = Path(at["copy"]).parent.parent
                 if folder.is_dir() and self._is_library(at["remote"]) and set_aside(folder):
                     self.core.in_plex.scan(at["section"], at["remote"])
-        # and it had no subtitles there: the copy is made again, once
+        # and it had no subtitles there. Up to 0.1.18 Plex kept the old one when FansCut made it
+        # again. Either way the copy is made once more
+        listed: dict[str, dict[str, int]] = {}
         for item in self.core.plex_items("cut"):
-            at, tid = item["detail"], item["ref"]
-            if "subtitles" in at or tid in self._asked or self._mine(at) is None:
+            at, tid, film = item["detail"], item["ref"], item["rating_key"]
+            if tid in self._asked or self._mine(at) is None:
                 continue
             with contextlib.suppress(OSError, AppError, ClientError):
-                if any(film == Path(at["file"]) and subs.written_for(film)
-                       for film in self.core.built_in_plex.built(tid)):
+                if "subtitles" in at:
+                    if film not in listed:
+                        listed[film] = self._listed(film)
+                    again = listed[film].get(tail(at["copy"])) not in (None, 0, at["size"])
+                else:
+                    again = any(f == Path(at["file"]) and subs.written_for(f)
+                                for f in self.core.built_in_plex.built(tid))
+                if again:
                     self._asked.add(tid)
                     self.core.built_in_plex.submit(tid)
 
@@ -346,9 +375,10 @@ class Trailers:
             return None
         return at if (now.st_size, now.st_mtime_ns) == (detail["size"], detail["mtime"]) else None
 
-    def _shown(self, at: Place, copy: str, ctx: JobContext) -> bool:
-        """Has Plex look at the folder, and at the film again: a scan alone finds no trailer."""
-        plex = self.core.in_plex
+    def _shown(self, at: Place, copy: dict[str, Any], ctx: JobContext) -> bool:
+        """Has Plex look at the folder, and at the film again: a scan alone finds no trailer.
+        One of another size is the copy from before."""
+        plex, name = self.core.in_plex, tail(copy["copy"])
         until, ask = time.monotonic() + plexes.FOUND_IN, 0.0
         while True:
             now = time.monotonic()
@@ -356,10 +386,7 @@ class Trailers:
                 plex.scan(at.section["key"], at.remote)
                 plex.client.refresh_item(at.item)
                 ask = now + 2 * plexes.ASK_AGAIN
-            found = (plex.client.request("GET", f"/library/metadata/{at.item}/extras").get(
-                "MediaContainer") or {}).get("Metadata") or []
-            if any(tail(str(p.get("file", ""))) == tail(copy) for x in found
-                   for media in x.get("Media") or [] for p in media.get("Part") or []):
+            if self._listed(at.item).get(name) in (0, copy["size"]):
                 return True
             if now > until:
                 return False
