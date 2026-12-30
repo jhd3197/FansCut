@@ -94,6 +94,60 @@ def test_encode_render_is_frame_accurate_and_mixes_sizes(tmp_path):
     assert len(meta["chapters"]) == 2
 
 
+def test_a_loud_surround_film_does_not_distort_in_stereo(tmp_path):
+    loud = tmp_path / "loud.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=4",
+                    "-f", "lavfi", "-i", "aevalsrc='0.9*sin(2*PI*220*t)':d=4:s=48000",
+                    "-af", "pan=5.1(side)|" + "|".join(
+                        f"{c}=c0" for c in ("FL", "FR", "FC", "LFE", "SL", "SR")),
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "pcm_s16le", str(loud)],
+                   check=True)
+    for fx in ({}, {"speed": 1.5}):  # scenes as they are, and edited ones
+        segs = [Segment("a", str(loud), 0, 1, fx=fx), Segment("a", str(loud), 2, 3, fx=fx)]
+        out, work = tmp_path / f"out{len(fx)}.mkv", tmp_path / f"work{len(fx)}"
+        work.mkdir()
+        plan = rp.build_plan(cut_of(segs), FF, out, work, lambda f: ffmpeg.probe(FF, f),
+                             stereo=True)
+        runner.execute(plan, work, lambda _x: None)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "f32le", "-"],
+                             capture_output=True, check=True).stdout
+        heard = np.abs(np.frombuffer(raw, np.float32)).max()
+        assert 0.7 < heard < 1.0, heard  # without the ceiling it goes to 2.1 and is cut off
+
+
+def test_each_speaker_of_a_surround_film_keeps_its_own_sound(tmp_path):
+    """One tone per speaker. A stereo film's sound stays in front, a mono one's in the centre."""
+    def film(name, tones, layout, codec):
+        sound = "|".join(f"0.3*sin(2*PI*{f}*t)" for f in tones)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=duration=6:size=160x120:rate=24", "-f", "lavfi", "-i",
+                        f"aevalsrc={sound}:c={layout}:s=48000:d=6", "-c:v", "libx264", "-pix_fmt",
+                        "yuv420p", "-c:a", codec, "-b:a", "256k", str(tmp_path / name)],
+                       check=True)
+        return str(tmp_path / name)
+
+    speakers = [300, 500, 700, 60, 1100, 1300]  # front left, right, centre, bass, both sides
+    plan, _ = render(tmp_path, [
+        Segment("S01E01", film("a.mkv", speakers, "5.1(side)", "ac3"), 1, 3),
+        Segment("S01E02", film("b.mkv", [400, 600], "stereo", "aac"), 1, 3),
+        Segment("S01E03", film("c.mkv", [800], "mono", "aac"), 1, 3)], mode="encode")
+    audio = ffmpeg.probe(FF, plan.output)["audio"]
+    assert (audio["codec"], audio["channels"]) == ("ac3", 6)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", plan.output, "-map", "0:a", "-f", "f32le",
+                          "-"], capture_output=True, check=True).stdout
+    sound = np.frombuffer(raw, np.float32).reshape(-1, 6)
+    assert len(sound) == pytest.approx(6 * 48000, abs=1600)
+    for k, tones in enumerate([speakers, [400, 600, 0, 0, 0, 0], [0, 0, 800, 0, 0, 0]]):
+        scene = sound[(2 * k * 48000 + 24000):(2 * k * 48000 + 72000)]  # a second in its middle
+        for channel, tone in enumerate(tones):
+            heard = np.abs(np.fft.rfft(scene[:, channel])) / 24000
+            if tone:
+                assert heard.argmax() == pytest.approx(tone, abs=1)
+                assert heard.max() == pytest.approx(0.3, abs=0.03)
+            else:
+                assert heard.max() < 0.002
+
+
 def test_fade_render_runs(tmp_path, videos):
     a, b = videos
     segs = [Segment("S01E01", str(a), 0, 3), Segment("S01E02", str(b), 0, 3)]
@@ -126,6 +180,55 @@ def test_cancelled_render_leaves_no_output(tmp_path, videos):
     assert not (tmp_path / "o" / "cut.part.mkv").exists()
 
 
+def test_cancelled_between_pieces_leaves_nothing(tmp_path, videos, monkeypatch):
+    monkeypatch.setattr(rp, "OPEN_PIXELS", 1)
+    a, b = videos
+    work, out = tmp_path / "work", tmp_path / "o"
+    work.mkdir()
+    plan = rp.build_plan(cut_of([Segment("S01E01", str(a), 0, 5), Segment("S01E02", str(b), 0, 5)]),
+                         FF, out / "cut.mkv", work, lambda f: ffmpeg.probe(FF, f), {}, "encode")
+    Path(plan.pieces_dir).mkdir(parents=True)  # as a run that was killed leaves it
+    (Path(plan.pieces_dir) / "0009.mp4").write_bytes(b"old")
+    cancel, made = threading.Event(), []
+
+    def progress(p):
+        if p >= 0.4:  # the first piece is done
+            made.extend(x.name for x in Path(plan.pieces_dir).iterdir())
+            cancel.set()
+    with pytest.raises(JobCancelled):
+        runner.execute(plan, work, progress, cancel)
+    assert "0001.mp4" in made and "0009.mp4" not in made
+    assert list(out.iterdir()) == []
+
+
+def test_files_the_card_cannot_read_are_read_without_it(tmp_path, videos, monkeypatch):
+    a, _ = videos
+    work = tmp_path / "work"
+    work.mkdir()
+    probe = lambda f: ffmpeg.probe(FF, f)  # noqa: E731
+    cut = cut_of([Segment("S01E01", str(a), 0, 5)])
+    on = rp.build_plan(cut, FF.model_copy(update={"nvenc": True}), tmp_path / "cut.mkv", work,
+                       probe, {}, "encode")
+    i = on.command.index("-hwaccel")
+    assert on.command[i:i + 3] == ["-hwaccel", "cuda", "-i"]
+    assert "-hwaccel" not in rp.build_plan(cut, FF, tmp_path / "cut.mkv", work, probe, {},
+                                           "encode").command
+    ran = []
+
+    def fake(command, _seconds, _progress, _cancel):
+        ran.append(command)
+        if "-hwaccel" in command or len(ran) > 2:
+            raise ffmpeg.FFmpegError("no such decoder on this card")
+        Path(command[-1]).write_bytes(b"film")
+    monkeypatch.setattr(ffmpeg, "run_with_progress", fake)
+    runner.execute(on, work, lambda _p: None)
+    assert ran == [on.command, on.command[:i] + on.command[i + 2:]]
+    on.command = ran[1]
+    with pytest.raises(ffmpeg.FFmpegError):  # it isn't the card: tried once, and reported
+        runner.execute(on, work, lambda _p: None)
+    assert len(ran) == 3
+
+
 def test_failed_ffmpeg_reports_stderr(tmp_path):
     work = tmp_path / "w"
     work.mkdir()
@@ -146,6 +249,25 @@ def test_decode_audio_length(videos):
     pcm = ffmpeg.decode_audio(FF, str(videos[0]), 1.0, 3.0, 8000)
     assert len(pcm) == pytest.approx(24000, abs=800)
     assert np.abs(pcm).max() > 0.05
+
+
+def test_a_hole_in_the_sound_does_not_move_what_comes_after(tmp_path):
+    whole, holed = tmp_path / "whole.mkv", tmp_path / "holed.mkv"
+    beep = "sine=440:r=8000:d=12,volume='between(t,9,9.5)':eval=frame"
+    # Packets left out of a finished file: some ffmpegs fill the holes a filter leaves.
+    holes = "noise=drop='between(pts*tb,1,3)+between(pts*tb,5,6)'"
+    for args in (["-f", "lavfi", "-i", beep, "-c:a", "pcm_s16le", str(whole)],
+                 ["-i", str(whole), "-c", "copy", "-bsf:a", holes, str(holed)]):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
+    packets = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "packet=duration_time", "-of", "csv=p=0",
+         str(holed)], capture_output=True, check=True, text=True).stdout.split()
+    assert sum(float(p.strip(",")) for p in packets) < 10  # it does have holes
+    for path in (whole, holed):
+        for start in (0.0, 4.0):
+            pcm = np.abs(ffmpeg.decode_audio(FF, str(path), start, 12 - start, 8000))
+            assert start + (pcm > 0.02).argmax() / 8000 == pytest.approx(9.0, abs=0.15)
+            assert len(pcm) / 8000 == pytest.approx(12 - start, abs=0.15)
 
 
 def write_wav(path, samples, sr=8000):

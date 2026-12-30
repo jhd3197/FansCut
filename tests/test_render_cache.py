@@ -4,7 +4,8 @@ import datetime as _dt
 from pathlib import Path
 
 from fanscut.config import FFmpegCfg
-from fanscut.planner import CutOptions, PlanEpisode, plan_cut
+from fanscut.models import Segment
+from fanscut.planner import CutOptions, CutPlan, PlanEpisode, plan_cut
 from fanscut.render.cache import RenderStore, render_hash
 from fanscut.render.plan import build_plan
 from tests.conftest import SERIES
@@ -25,9 +26,24 @@ def test_render_hash_is_stable_and_sensitive(tmp_path):
     assert h1 == render_hash("folder:X", cut, "copy", ff, [])
     assert h1 != render_hash("folder:X", cut, "encode", ff, [])
     assert h1 != render_hash("folder:Y", cut, "copy", ff, [])
+    assert h1 != render_hash("folder:X", cut, "copy", ff, [], surround=True)
     assert h1 != render_hash("folder:X", cut, "copy", FFmpegCfg(container="mp4"), [])
     f.write_bytes(b"y" * 200)  # same path, new size -> source changed
     assert h1 != render_hash("folder:X", cut, "copy", ff, [])
+
+
+def test_a_cut_with_a_sound_that_carries_on_is_not_the_file_from_before(tmp_path, monkeypatch):
+    """Up to 0.1.9 that sound dipped at each cut, so those files are built again. All others
+    keep their file."""
+    def key(second: float, mode: str = "encode") -> str:
+        segments = [Segment("A", "a.mkv", 0, 10), Segment("A", "a.mkv", second, second + 10)]
+        cut = CutPlan(segments, ["A"], [], 20.0, 20.0, CutOptions())
+        return render_hash("folder:X", cut, mode, FFmpegCfg(), [])
+
+    now = [key(10), key(50), key(10, "copy")]
+    monkeypatch.setattr("fanscut.render.cache.carries_on", lambda *_: False)
+    before = [key(10), key(50), key(10, "copy")]
+    assert [a != b for a, b in zip(now, before, strict=True)] == [True, False, False]
 
 
 def test_render_store_roundtrip(db, tmp_path):

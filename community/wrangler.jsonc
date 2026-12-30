@@ -1,0 +1,13 @@
+// How Cloudflare runs worker.js. README.md has the steps.
+{
+  "name": "fanscut-community",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "community.fanscut.com", "custom_domain": true }],
+  // "on" = a new cut waits until you let it in (README.md, "Looking first")
+  // SITE: where the website shows the cuts. A link to a cut goes there. "" = to the plain page here
+  "vars": { "REVIEW": "off", "SITE": "https://fanscut.com/community" },
+  // `npx wrangler d1 create fanscut-community` prints the id
+  "d1_databases": [{ "binding": "DB", "database_name": "fanscut-community", "database_id": "e9909216-387a-4213-ad39-fbf8104ff487" }],
+  "observability": { "enabled": true }
+}

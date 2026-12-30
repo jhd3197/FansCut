@@ -13,6 +13,7 @@ from typing import Any
 from marcarr.common.clients import PlexClient
 from marcarr.common.errors import ClientError
 
+from . import programs
 from .config import Config
 from .render import ffmpeg
 
@@ -37,14 +38,18 @@ def _ffprobe(cfg: Config) -> dict[str, Any]:
         return {"name": "ffprobe", "ok": False, "detail": f"{cfg.ffmpeg.probe_binary} not found"}
 
 
-def _nvenc(cfg: Config) -> dict[str, Any]:
-    try:
-        out = ffmpeg.run_capture([cfg.ffmpeg.binary, "-hide_banner", "-encoders"], 15)
-    except Exception:  # noqa: BLE001
-        out = b""
-    found = [e for e in ("h264_nvenc", "hevc_nvenc") if e.encode() in out]
-    detail = ", ".join(found) + " available" if found else "no NVENC encoders in this ffmpeg"
-    return {"name": "nvenc", "ok": bool(found), "detail": detail}
+def _nvenc(cfg: Config) -> dict[str, Any] | None:
+    """None = off, and there is no card that could be used."""
+    works = ffmpeg.card_works(cfg.ffmpeg)
+    if not cfg.ffmpeg.nvenc:
+        return {"name": "nvenc", "ok": True, "off": True, "detail":
+                "this PC has a graphics card that works, but builds don't use it · turn it on"
+                " in Settings > Rendering"} if works else None
+    if not works:
+        return {"name": "nvenc", "ok": False, "detail":
+                "ffmpeg can't encode on an NVIDIA card here · turn it off in Settings >"
+                " Rendering, or builds fail"}
+    return {"name": "nvenc", "ok": True, "detail": "builds use the graphics card"}
 
 
 def _plex(cfg: Config) -> dict[str, Any]:
@@ -91,6 +96,7 @@ def _marcarr(reg: dict[str, Any]) -> dict[str, Any]:
 
 
 def run(cfg: Config, marcarr: dict[str, Any] | None = None) -> dict[str, Any]:
+    programs.use(cfg.data_dir)
     ff = ffmpeg.version(cfg.ffmpeg)
     checks = [
         {"name": "ffmpeg", "ok": ff is not None, "detail": ff or f"{cfg.ffmpeg.binary} not found"},
@@ -99,8 +105,8 @@ def run(cfg: Config, marcarr: dict[str, Any] | None = None) -> dict[str, Any]:
         {"name": "output dir", "ok": _writable(cfg.paths.output_dir),
          "detail": cfg.paths.output_dir},
     ]
-    if cfg.ffmpeg.nvenc and ff:
-        checks.append(_nvenc(cfg))
+    if ff and (card := _nvenc(cfg)):
+        checks.append(card)
     folder = cfg.library.folder.path
     if folder:
         checks.append({"name": "media folder", "ok": os.path.isdir(folder), "detail": folder})

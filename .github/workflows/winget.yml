@@ -1,0 +1,162 @@
+name: WinGet
+
+on:
+  workflow_call:
+    secrets:
+      WINGET_TOKEN:
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/winget.yml
+      - .github/workflows/release.yml
+      - .github/scripts/New-WinGetManifest.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare WinGet on the disposable runner
+        run: |
+          if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest
+          }
+          winget --version
+          winget settings --enable LocalManifestFiles
+      - name: Generate and validate the release manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            gh release view --repo jhd3197/FansCut --json tagName --jq .tagName
+          } else { $env:GITHUB_REF_NAME }
+          ./.github/scripts/New-WinGetManifest.ps1 -Tag $tag -Destination manifest
+          # The Server 2025 image ships 1.11, which warns about the 1.28
+          # schema URL. Suppress warnings only on clients predating 1.28.
+          if ([version](winget --version).TrimStart('v') -lt [version]'1.28.0') {
+            winget validate --manifest manifest --nowarn
+          } else {
+            winget validate --manifest manifest
+          }
+          "VERSION=$($tag.Substring(1))" >> $env:GITHUB_ENV
+          $previous = gh api repos/jhd3197/FansCut/releases --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and [version]$_.Substring(1) -lt [version]$tag.Substring(1) } |
+            Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
+          ./.github/scripts/New-WinGetManifest.ps1 -Tag $previous -Destination previous
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-manifest
+          path: manifest/*.yaml
+          if-no-files-found: error
+      - name: Check silent per-user install, upgrade and uninstall
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          $folder = "$env:LOCALAPPDATA\Programs\FansCut"
+          # On hosted Server 2025, winget install with a local manifest can
+          # stall before launching the installer. Let WinGet verify the files,
+          # then run Inno's silent switches and the manifest's user override.
+          function Invoke-InnoSetup($exe, $log, $extraOptions) {
+            Write-Host "Running $exe"
+            # Launch directly on the non-interactive runner. ShellExecute can
+            # block before returning a process handle to the timeout below.
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            foreach ($option in @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log") + $extraOptions) {
+              $info.ArgumentList.Add($option)
+            }
+            $process = [Diagnostics.Process]::Start($info)
+            if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) {
+              if (Test-Path $log) { Get-Content $log -Tail 25 }
+              throw "Inno Setup failed or timed out for $exe"
+            }
+          }
+          function Install-FansCutRelease($manifest) {
+            $installer = Get-Content "$manifest/jhd3197.FansCut.installer.yaml" -Raw
+            if ($installer -notmatch '(?m)^  Custom: (/CURRENTUSER)\s*$') { throw 'Missing user switch' }
+            $scope = $Matches[1]
+            $target = "$env:RUNNER_TEMP\$manifest"
+            if (!(Test-Path $target)) {
+              winget download --manifest $manifest --download-directory $target --disable-interactivity --accept-source-agreements
+            }
+            $files = @(Get-ChildItem $target -Recurse -Filter '*.exe')
+            if ($files.Count -ne 1) { throw "Expected one installer for $manifest" }
+            $hash = (Get-FileHash $files[0].FullName).Hash
+            if (!$installer.Contains("InstallerSha256: $hash")) { throw 'Installer digest mismatch' }
+            Invoke-InnoSetup $files[0].FullName "$target\setup.log" @('/SP-', $scope)
+          }
+          function Uninstall-FansCutRelease {
+            Invoke-InnoSetup "$folder\unins000.exe" "$env:RUNNER_TEMP\uninstall.log" @()
+            if (Test-Path -LiteralPath $key) { throw 'FansCut is still installed' }
+          }
+          Install-FansCutRelease manifest
+          $entries = @(Get-ChildItem $uninstall | Where-Object { $_.GetValue('DisplayName') -like 'FansCut*' })
+          if ($entries.Count -ne 1) { throw 'Expected one FansCut entry under the current user' }
+          $code = $entries[0].PSChildName
+          Write-Host "Installed product code is $code"
+          $key = Join-Path $uninstall $code
+          $installer = Get-Content 'manifest/jhd3197.FansCut.installer.yaml' -Raw
+          if (!$installer.Contains("ProductCode: '$code'")) { throw 'Incorrect WinGet product code' }
+          $app = Get-ItemProperty -LiteralPath $key
+          if ($app.DisplayVersion -ne $env:VERSION -or $app.Publisher -ne 'FansCut' -or
+              !(Test-Path "$folder\FansCut.bat")) {
+            throw 'Unexpected per-user installation or uninstall metadata'
+          }
+          Uninstall-FansCutRelease
+          Install-FansCutRelease previous
+          New-Item -ItemType Directory -Force "$folder\config" | Out-Null
+          Set-Content "$folder\config\upgrade-test.txt" 'keep'
+          Install-FansCutRelease manifest
+          if ((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne $env:VERSION -or
+              (Get-Content "$folder\config\upgrade-test.txt") -ne 'keep') {
+            throw 'Upgrade failed or removed user data'
+          }
+          Uninstall-FansCutRelease
+
+  # Off unless the repository variable WINGET_SUBMIT is true. See docs/RELEASING.md.
+  submit:
+    needs: test
+    if: vars.WINGET_SUBMIT == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'jhd3197/FansCut'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: winget-manifest
+          path: manifest
+      - name: Check for an existing submission
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $repo = 'microsoft/winget-pkgs'
+          $path = "manifests/j/jhd3197/FansCut/$version"
+          $commits = gh api "repos/$repo/commits?path=$path&per_page=1" --jq length
+          $prs = gh pr list --repo $repo --search "jhd3197.FansCut $version in:title" --json title --jq length
+          if ($commits -eq '0' -and $prs -eq '0') { 'submit=true' >> $env:GITHUB_OUTPUT }
+          else { Write-Host "Already submitted FansCut $version" }
+      - name: Verify Microsoft's WinGetCreate binary
+        if: steps.check.outputs.submit == 'true'
+        run: |
+          Invoke-WebRequest https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe -OutFile wingetcreate.exe
+          if ((Get-FileHash wingetcreate.exe).Hash -ne '63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413') {
+            throw 'Unexpected WinGetCreate digest'
+          }
+      - name: Open the WinGet pull request
+        if: steps.check.outputs.submit == 'true'
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if (!$env:WINGET_CREATE_GITHUB_TOKEN) { throw 'Set WINGET_TOKEN and rerun this job' }
+          ./wingetcreate.exe submit manifest --prtitle "Update: jhd3197.FansCut to $($env:GITHUB_REF_NAME.Substring(1))"

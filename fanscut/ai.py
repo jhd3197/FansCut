@@ -86,6 +86,37 @@ def build_messages(series: Series, episodes: list[Episode], notes: str) -> list[
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
+# Command-line agents Prompture can use as a model: they answer from the person's own
+# login, take no key, and can't be shown a picture.
+LOGINS = ("claude-code", "codex")
+# Providers Prompture has a key for that only make pictures or video, or go by two names.
+NOT_FOR_TEXT = {"bfl", "comfy", "fal", "google_vertex", "ideogram", "muapi", "runway", "xai"}
+
+
+def models(cfg: AICfg, refresh: bool = False) -> dict[str, Any]:
+    """The models this configuration can use right now, by provider, and the providers that
+    take a key: what the picker in Settings shows. Asks every provider, so it takes seconds."""
+    from marcarr import models as found
+    from marcarr.config import AICfg as Theirs
+
+    out = found.available(
+        Theirs(model=cfg.model, vision_model=cfg.vision_model, base_url=cfg.base_url,
+               api_key=cfg.api_key, keys=cfg.keys), refresh)
+    providers = [
+        p | {"models": [m | {"vision": False if p["id"] in LOGINS else m["vision"]}
+                        for m in p["models"]]}
+        for p in out["providers"]]
+    return {"providers": providers,
+            "keys": [k for k in out["keys"] if k["provider"] not in NOT_FOR_TEXT]}
+
+
+def try_model(cfg: AICfg) -> str:
+    """Ask the model one short question; returns its name. Raises AIError."""
+    name, _ = model_spec(cfg)
+    chat(cfg, [{"role": "user", "content": "Answer with the word ready."}])
+    return name
+
+
 def model_spec(cfg: AICfg, *, vision: bool = False) -> tuple[str, dict[str, Any]]:
     """The Prompture model string and driver overrides for this config."""
     model = (cfg.vision_model if vision and cfg.vision_model else cfg.model).strip()
@@ -102,8 +133,9 @@ def model_spec(cfg: AICfg, *, vision: bool = False) -> tuple[str, dict[str, Any]
         raise AIError(f"ai.model {model!r} needs a provider prefix such as ollama/, claude/ or "
                       "google/ (or set ai.base_url for an OpenAI-compatible endpoint)")
     else:
-        if cfg.api_key:
-            overrides["api_key"] = cfg.api_key
+        key = (cfg.keys or {}).get(provider) or cfg.api_key
+        if key and provider not in LOGINS:
+            overrides["api_key"] = key
         if cfg.base_url and provider == "ollama":
             overrides["endpoint"] = cfg.base_url
     return model, overrides

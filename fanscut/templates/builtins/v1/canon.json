@@ -6,7 +6,7 @@
   "needs": "series",
   "version": "1.0.0",
   "order": 40,
-  "description": "A show without filler: canon and mixed episodes, whole.",
+  "description": "A show without its filler.",
   "min_items": 1,
   "category": "Shows",
   "tagline": "no filler"

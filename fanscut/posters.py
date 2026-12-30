@@ -22,18 +22,26 @@ import re
 import threading
 import time
 from collections import Counter
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from marcarr.common.errors import AppError, NotFoundError
+from marcarr.common.errors import AppError, FFmpegError, NotFoundError
+
+from .art import art_ref
+from .community import MAIN
+from .library.service import Library, same_show, tmdb_of
+from .scene_poster import ScenePosters
 
 if TYPE_CHECKING:
     from .core import Core
+    from .models import Movie, Series
 
 log = logging.getLogger("fanscut.posters")
 
 MAX_STILLS = 4  # reference images per take
 MAX_TAKES = 6  # older takes are deleted
+SCENE = "scene.jpg"
 SIZE = "1024x1536"  # 2:3, a film poster
 TAKE_RE = re.compile(r"^take-\d{10,13}\.png$")
 USE_KINDS = ("frame", "title")  # posters drawn in the browser
@@ -90,10 +98,61 @@ def image_bytes(img: Any) -> bytes:
 
 
 def to_jpeg(src: Path, dst: Path) -> None:
+    import shutil
+
     from PIL import Image
 
+    if src.suffix.lower() in (".jpg", ".jpeg"):
+        shutil.copyfile(src, dst)
+        return
     with Image.open(src) as im:
         im.convert("RGB").save(dst, "JPEG", quality=90)
+
+
+class FilmPosters:
+    """The posters in the library of what a cut is made from, for a cut without its own. The
+    library is read once, when the first cut asks."""
+
+    def __init__(self, library: Library):
+        self.library = library
+
+    @cached_property
+    def films(self) -> list[Movie]:
+        return self.library.list_movies()[0]
+
+    @cached_property
+    def by_tmdb(self) -> dict[int, Movie]:
+        out: dict[int, Movie] = {}
+        for m in self.films:
+            if n := tmdb_of(m):
+                out.setdefault(n, m)
+        return out
+
+    @cached_property
+    def shows(self) -> list[Series]:
+        return self.library.list_series()[0]
+
+    def of_cut(self, doc: dict[str, Any], series_key: str) -> list[str]:
+        """In the order the cut first shows them."""
+        shown = (s["src"] for p in doc.get("parts", []) for s in p["segments"])
+        about = doc.get("sources", {})
+        sources = [about[k] for k in dict.fromkeys([*shown, *about]) if k in about]
+        found: list[Any] = [self.by_tmdb.get(s.get("tmdb", 0)) for s in sources
+                            if s.get("kind") == "movie"]
+        if any(s.get("kind", "episode") == "episode" for s in sources):
+            found.insert(0, next((s for s in self.shows if s.key == series_key), None)
+                         or same_show(self.shows, doc.get("series") or {}))
+        return list(dict.fromkeys(art_ref(x) for x in found if x))
+
+    def of_playlist(self, detail: dict[str, Any]) -> list[str]:
+        """Its films by key, or by title when Plex or Radarr gave them another key since."""
+        keys, titles = detail.get("keys") or [], detail.get("films") or []
+        by_key = {m.key: m for m in self.films}
+        by_title = {m.title: m for m in self.films}
+        n = max(len(keys), len(titles))
+        found = [by_key.get(k) or by_title.get(t) for k, t in zip(
+            [*keys, *[""] * (n - len(keys))], [*titles, *[""] * (n - len(titles))], strict=True)]
+        return list(dict.fromkeys(art_ref(m) for m in found if m))
 
 
 class Posters:
@@ -101,6 +160,7 @@ class Posters:
         self.core = core
         self._tasks: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
+        self.scenes = ScenePosters(core)
 
     # -- files ----------------------------------------------------------------------
     def folder(self, tid: str) -> Path:
@@ -127,13 +187,74 @@ class Posters:
         p = self.folder(tid) / "chosen.png"
         return p if p.is_file() else None
 
+    def own(self, tid: str) -> Path | None:
+        """The poster its maker gave a cut that came from a repo."""
+        row = self.core.db.one("SELECT poster, path FROM installs WHERE timeline_id = ?", (tid,))
+        if not row or not row["poster"]:
+            return None
+        if row["path"] != MAIN and not self._doc(tid).get("poster"):
+            return None  # up to 0.1.17 a trailer was given the poster of its movie
+        p = Path(row["poster"])
+        return p if p.is_file() else None
+
+    def _doc(self, tid: str) -> dict[str, Any]:
+        row = self.core.db.one("SELECT doc FROM timelines WHERE id = ?", (tid,))
+        return json.loads(row["doc"]) if row else {}
+
+    def current(self, tid: str) -> Path | None:
+        """The poster it has now: the one picked here, else the cut's own, else a scene."""
+        scene = self.folder(tid) / SCENE
+        return self.chosen(tid) or self.own(tid) or (scene if scene.is_file() else None)
+
+    def shown(self, tid: str) -> Path | None:
+        """The same, and one from a scene is made for a trailer, a song or a short without any."""
+        if p := self.current(tid):
+            return p
+        if not self.scenes.wanted(self._doc(tid)):
+            return None
+        try:
+            return self.scenes.ensure(tid, self.folder(tid) / SCENE)
+        except (AppError, FFmpegError, OSError):
+            log.warning("no poster from a scene of %s", tid, exc_info=True)
+            return None
+
+    def another(self, tid: str) -> dict[str, Any]:
+        """A poster of another scene of the cut, picked by chance."""
+        out = self.folder(tid) / SCENE
+        self.scenes.another(tid, out)
+        if self.scenes.wanted(self._doc(tid)) and not self.own(tid):
+            return self.clear(tid)
+        return self.use_image(tid, out.read_bytes(), "frame")
+
+    def warm(self, stop: threading.Event) -> int:
+        """Makes the ones that are missing, so no page has to wait for them."""
+        made = 0
+        for row in self.core.db.query("SELECT id FROM timelines ORDER BY updated_at DESC"):
+            if stop.is_set():
+                break
+            if self.current(row["id"]) is None and self.shown(row["id"]):
+                made += 1
+        return made
+
     def state(self, tid: str) -> dict[str, Any]:
-        meta = self._meta(tid)
-        with self._lock:
+        with self._lock:  # first: a take is "done" only after its poster is chosen
             task = dict(self._tasks.get(tid) or {})
+        meta = self._meta(tid)
+        own, now = self.own(tid), self.current(tid)
+        scene = not self.chosen(tid) and not own and self.scenes.wanted(self._doc(tid))
+        art: list[str] = []
+        if not now or scene:  # then the page shows its films' posters
+            row = self.core.db.one("SELECT series_key, doc FROM timelines WHERE id = ?", (tid,))
+            if row:
+                art = FilmPosters(self.core.library).of_cut(
+                    json.loads(row["doc"]), row["series_key"])
         return {
             "takes": [{"name": n, **(meta.get(n) or {})} for n in self.takes(tid)],
-            "chosen": meta.get("chosen") if self.chosen(tid) else None,
+            "chosen": meta.get("chosen") if self.chosen(tid)
+            else f"own-{own.stat().st_mtime_ns}" if own
+            else f"scene-{now.stat().st_mtime_ns if now else 0}" if scene else None,
+            "own": bool(own),
+            "art": art,
             "task": task or None,
             "model": self.core.cfg.posters.ai_model,
         }
@@ -203,9 +324,9 @@ class Posters:
         return self.state(tid)
 
     def write_for_build(self, tid: str, show_dir: Path) -> str | None:
-        """poster.jpg next to a build from the chosen AI poster, if there is one."""
+        """poster.jpg next to a build, from the cut's poster if it has one."""
         try:
-            src = self.chosen(tid)
+            src = self.shown(tid)
         except NotFoundError:
             return None
         if src is None:
@@ -309,18 +430,19 @@ class Posters:
             images = [png(self.core.timeline_source_frame(tid, s, t).read_bytes()) for s, t in refs]
             title, franchise, tags = self.describe(tid)
             self._set(tid, message="Drawing (about a minute)")
-            from prompture.drivers.img_gen_registry import get_img_gen_driver_for_model
+            from prompture.drivers.img_gen_registry import get_img_gen_driver_factory
 
-            drv = get_img_gen_driver_for_model(model)
+            provider, _, name = model.partition("/")
+            key = self.core.cfg.ai.keys.get(provider)  # without one, the environment's
+            own = {"api_key": key} if key else {}
+            drv: Any = get_img_gen_driver_factory(provider)(name or None, **own)
             quality = self.core.cfg.posters.ai_quality
             opts = {"size": SIZE, "quality": quality}
             res = None
             if images:
                 try:
-                    # OpenAI's driver takes several images; Prompture's base class
-                    # still types `image` as one. Drop the ignore once it's widened.
                     res = drv.edit_image(
-                        images,  # type: ignore[arg-type, unused-ignore]
+                        images,
                         prompt_for(title, franchise, tags, with_title),
                         opts,
                     )

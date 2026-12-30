@@ -215,3 +215,100 @@ def test_remote_keys_only_fetch_the_image_cdns(tmp_path):
                          300) == JPEG
         assert store.get("remote:http://169.254.169.254/latest", "poster", 300) is None
         assert len(rsps.calls) == 1
+
+
+# -- one picture, many sizes ------------------------------------------------------
+def _picture(width: int = 500) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, width * 3 // 2), "#204080").save(out, "JPEG")
+    return out.getvalue()
+
+
+def _width_of(data: bytes) -> int:
+    import io
+
+    from PIL import Image
+
+    return Image.open(io.BytesIO(data)).width
+
+
+def test_a_web_address_with_a_key_is_looked_up_by_the_key(tmp_path):
+    asked = []
+
+    def fetch(key, kind, width):
+        asked.append(key)
+        return JPEG
+
+    store, _ = _store(tmp_path, fetch)
+    ref = art_ref(Movie("radarr:1", "radarr", "Tide Pool",
+                        poster="https://image.tmdb.org/t/p/original/p.jpg"))
+    assert ref.startswith("https://") and store.get(ref) == JPEG
+    assert store.get("radarr:1") == JPEG and asked == ["radarr:1"]
+
+
+def test_a_smaller_poster_is_made_from_the_one_here(tmp_path):
+    asked = []
+
+    def fetch(key, kind, width):
+        asked.append(width)
+        return _picture(width)
+
+    store, _ = _store(tmp_path, fetch)
+    assert _width_of(store.get("plex:1", "poster", 500)) == 500
+    assert _width_of(store.get("plex:1", "poster", 300)) == 300
+    assert asked == [500]
+    assert _width_of(store.get("plex:1", "poster", 800)) == 800
+    assert asked == [500, 800]
+
+
+def test_posters_are_fetched_ahead_but_never_for_the_web_or_twice(tmp_path):
+    import threading
+
+    asked = []
+
+    def fetch(key, kind, width):
+        asked.append(key)
+        return None if key == "plex:3" else _picture(width)
+
+    store, _ = _store(tmp_path, fetch)
+    refs = ["plex:1", "https://image.tmdb.org/t/p/original/p.jpg#k=radarr%3A2", "plex:3", "plex:1"]
+    assert store.warm(refs, threading.Event()) == 1 and asked == ["plex:1", "plex:3"]
+    assert store.warm(refs, threading.Event()) == 0 and len(asked) == 2
+    stop = threading.Event()
+    stop.set()
+    assert store.warm(["plex:9"], stop) == 0 and len(asked) == 2
+
+
+def test_fetching_ahead_stops_when_plex_is_away_or_the_cache_fills(tmp_path):
+    import threading
+
+    from marcarr.common.errors import ClientError
+
+    asked = []
+
+    def away(key, kind, width):
+        asked.append(key)
+        raise ClientError("Plex unreachable")
+
+    store, art_mod = _store(tmp_path, away)
+    keys = [f"plex:{n}" for n in range(50)]
+    assert store.warm(keys, threading.Event()) == 0 and len(asked) == art_mod.GONE
+    store.fetch = lambda key, kind, width: JPEG
+    store.max_bytes = len(JPEG) * 5
+    assert store.warm(keys, threading.Event()) == 3  # 60% of what may be kept
+
+
+def test_a_picture_file_gets_a_small_copy(tmp_path):
+    store, _ = _store(tmp_path, None)
+    big = tmp_path / "poster.png"
+    big.write_bytes(_picture(1000))
+    small = store.small(big, 500)
+    assert small != big and _width_of(small.read_bytes()) == 500
+    assert store.small(big, 500) == small
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(PNG)
+    assert store.small(broken, 500) == broken

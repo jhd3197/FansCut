@@ -17,13 +17,13 @@ dependencies = [
     "uvicorn>=0.27",
     "pydantic>=2",
     "numpy>=1.26",
-    "prompture[media]>=1.19.2",
+    "prompture[media]>=1.19.4",
     "pillow>=10.1",
     # Shared DB, jobs, config, Plex/*arr clients (marcarr.common), the Marcarr facade
     # (marcarr.api) and its HTTP client. Plain marcarr is enough at runtime: FansCut
     # talks to a running Marcarr over HTTP (marcarr.client). The [analysis] extra is
     # only for scene tests (see dev below).
-    "marcarr>=0.3.6,<0.4",
+    "marcarr>=0.3.9,<0.4",
 ]
 
 [project.optional-dependencies]
@@ -40,7 +40,7 @@ dev = [
     "types-PyYAML>=6",
     "setuptools>=68",  # tests/test_packaging.py
     # the scene tests start a real Marcarr in-process and use api.label (needs numpy)
-    "marcarr[analysis]>=0.3.6,<0.4",
+    "marcarr[analysis]>=0.3.9,<0.4",
 ]
 docs = [
     "mkdocs-material>=9.5",
@@ -57,7 +57,8 @@ Issues = "https://github.com/jhd3197/FansCut/issues"
 include = ["fanscut", "fanscut.*"]
 
 [tool.setuptools.package-data]
-fanscut = ["assets/fonts/*.ttf", "assets/fonts/OFL.txt", "ui/**/*", "templates/builtins/v1/*.json"]
+fanscut = ["agent.md", "assets/fonts/*.ttf", "assets/fonts/OFL.txt", "ui/**/*", "templates/builtins/v1/*.json",
+           "virtual/series.json", "virtual/intermissions.json", "virtual/ready/*.json", "categories/lists.json"]
 
 [tool.setuptools.dynamic]
 version = { attr = "fanscut.__version__" }

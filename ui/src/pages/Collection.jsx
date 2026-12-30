@@ -1,12 +1,15 @@
 import { Link, useParams } from 'react-router';
 import { api } from '../lib/api.js';
 import { useAct, useCanonical, useFrom, usePageTitle } from '../lib/hooks.js';
-import { Empty, ErrorBox, Loading, Notice } from '../components/ui.jsx';
-import { Crumbs, MediaTile, Section, enc, hm, palette } from '../components/kit.jsx';
+import { ErrorBox, Loading, MoreMenu, Notice } from '../components/ui.jsx';
+import { ArtPoster, MediaTile, Poster, Section, enc, hm } from '../components/kit.jsx';
+import { Hero, Top } from '../components/Top.jsx';
 import { movieTag, quality } from './LibraryPage.jsx';
 import { SuggestionTile, TimelineTile } from './Discover.jsx';
 import { newCutTo } from './NewCut.jsx';
 import { useApi } from '../lib/store.js';
+import { cutTo } from '../lib/virtual.js';
+import { useJoinFilms } from '../lib/useJoinFilms.js';
 import { hmm } from './Sets.jsx';
 import { TagChip, isShownTag, tagName, useTagNames } from '../components/TagChip.jsx';
 
@@ -27,8 +30,10 @@ function FilmsTable({ data }) {
     taggedOf.set(r.film_key, (taggedOf.get(r.film_key) || 0) + 1);
   }
   const cuts = (data.cuts || []).filter((c) => c.kind !== 'playlist');
-  const dash = <span className="muted">—</span>;
+  const dash = <span className="muted">None</span>;
+  if (!data.films.some((m) => info.get(m.key)?.scenes || taggedOf.get(m.key))) return null;
   return (
+    <Section id="films-table-h" title="Scenes and tags">
     <div className="scroll-x">
       <table className="table">
         <thead><tr><th>Film</th><th className="num">Runtime</th><th className="num">Scenes</th><th className="num">Tagged</th><th>Tags</th><th className="num">In cuts</th></tr></thead>
@@ -58,6 +63,7 @@ function FilmsTable({ data }) {
         </tbody>
       </table>
     </div>
+    </Section>
   );
 }
 
@@ -73,7 +79,7 @@ export function FilmTile({ m, tag }) {
   );
 }
 
-// A show in a collection ("Attack on Titan · Show · 4 seasons").
+// A show in a collection ("Harbor Lights · Show · 4 seasons").
 export function ShowTile({ s }) {
   return (
     <MediaTile to={`/series/${enc(s.key)}`} art={s.art} tag="TV" title={s.title}
@@ -88,11 +94,11 @@ export function CollectionPage() {
   useCanonical(data?.id && data.id !== id ? `/collections/${enc(data.id)}` : null);
   const { act, msg, busy, clear } = useAct();
   const from = useFrom();
+  const { join, busy: joining } = useJoinFilms();
 
-  if (error && !data) return <div className="page"><Crumbs items={[['Library', '/library'], [id]]} /><ErrorBox error={error} onRetry={reload} /></div>;
+  if (error && !data) return <div className="page"><Top crumbs={[['Library', '/library'], [id]]} /><ErrorBox error={error} onRetry={reload} /></div>;
   if (loading || !data) return <div className="page"><Loading /></div>;
 
-  const [bg, , acc, fg] = palette(data.name);
   const years = data.films.map((f) => f.year).filter(Boolean);
   const span = years.length ? (Math.min(...years) === Math.max(...years) ? String(years[0]) : `${Math.min(...years)}–${Math.max(...years)}`) : null;
   const extended = data.films.filter((f) => /extended/i.test(f.edition || '')).length;
@@ -100,31 +106,28 @@ export function CollectionPage() {
   const meta = [`${data.films.length} film${data.films.length === 1 ? '' : 's'}`,
     shows.length ? `${shows.length} show${shows.length === 1 ? '' : 's'}` : null, span, data.minutes ? hm(data.minutes) : null,
     extended ? `${extended} extended` : null].filter(Boolean).join(' · ');
-  const order = data.suggestions.find((s) => s.kind === 'watch_order' && s.status !== 'missing');
-  const playInOrder = () => act(() => api(`/suggestions/${enc(order.id)}/install`, { method: 'POST' }),
+  const inStory = data.suggestions.some((s) => s.kind === 'watch_order');
+  const set = data.suggestions.find((s) => s.kind === 'collection_merge')?.id.replace('merge:', '');
+  const playInOrder = () => act(() => api(`/suggestions/${enc(`order:${set}`)}/install`, { method: 'POST' }),
     'Playlist created in Plex. Open Plex to play it.');
+  const onDisk = data.films.filter((f) => f.on_disk).map((f) => f.key);
+  const joined = data.cuts.find((c) => c.kind === 'virtual');
   const shelfCount = data.cuts.length + data.suggestions.length;
 
   return (
-    <div className="page" style={{ gap: 30 }}>
-      <Crumbs items={[['Library', '/library'], [data.name]]} />
-
-      <div className="hero" style={{ gap: 28, alignItems: 'flex-end' }}>
-        <div className="pst" style={{ width: 180, flex: 'none', background: bg }}>
-          <span className="ptag" style={{ color: `${acc}cc` }}>Collection</span>
-          <div className="ttl"><span className="ttl-main" style={{ color: fg, fontSize: 30 }}>{data.name}</span></div>
-        </div>
-        <div className="hero-body" style={{ flex: '1 1 320px', gap: 10 }}>
-          <h1 className="hero-title" style={{ fontSize: 32 }}>{data.name}</h1>
-          <span className="mono muted" style={{ fontSize: 13 }}>{meta}</span>
-          <div className="row wrap" style={{ marginTop: 6 }}>
-            {order && <button type="button" className="btn btn-primary" onClick={playInOrder} disabled={busy}
-              title="Creates a Plex playlist of these films in order">Play in order</button>}
-            <Link className="btn" to={newCutTo({ movies: data.films.filter((f) => f.on_disk).map((f) => f.key) })} state={from}>New cut from this collection</Link>
-            <Link className="btn" to={`/collections/${enc(data.id)}/scenes`}>Tagged scenes</Link>
-          </div>
-        </div>
-      </div>
+    <div className="page">
+      <Top crumbs={[['Library', '/library']]} />
+      <Hero title={data.name} meta={meta} art={<ArtPoster keys={[...data.films, ...shows].map((x) => x.art).filter(Boolean)} layout="split" fallback={<Poster title={data.name} />} />}
+        buttons={<>
+          {joined ? <Link className="btn btn-primary" to={cutTo(joined)} state={from}>Open as one movie</Link>
+            : onDisk.length > 1 && <button type="button" className="btn btn-primary" disabled={joining} onClick={() => join({ title: data.name, movies: onDisk })}>Join into one movie</button>}
+          <Link className="btn" to={newCutTo({ movies: onDisk })} state={from}>New cut</Link>
+          <MoreMenu LinkAs={Link} align="left" items={[
+            set && [inStory ? 'Play in story order' : 'Play in order', playInOrder, { disabled: busy }],
+            ['Tagged scenes', { to: `/collections/${enc(data.id)}/scenes` }],
+            data.films.length > 0 && ['Design a poster', { to: `/collections/${enc(data.id)}/poster` }],
+          ]} />
+        </>} />
       <Notice msg={msg} onClose={clear} />
 
       <Section id="films-h" title="Films" count={data.films.length}>
@@ -133,9 +136,7 @@ export function CollectionPage() {
         </div>
       </Section>
 
-      <Section id="films-table-h" title="Scenes and tags">
-        <FilmsTable data={data} />
-      </Section>
+      <FilmsTable data={data} />
 
       {shows.length > 0 && (
         <Section id="shows-h" title="Shows" count={shows.length}>
@@ -143,18 +144,14 @@ export function CollectionPage() {
         </Section>
       )}
 
-      <Section id="cuts-h" title="Cuts and playlists" count={shelfCount}>
-        {shelfCount === 0
-          ? <Empty>No cuts use these films yet. Merges and watch orders appear on <Link to="/">Discover</Link> once two or more films share a collection.</Empty>
-          : (
-            <div className="shelf">
-              {data.cuts.map((c) => <TimelineTile key={c.id} c={c} />)}
-              {data.suggestions.map((s) => <SuggestionTile key={s.id} s={s} />)}
-            </div>
-          )}
-      </Section>
-
-
+      {shelfCount > 0 && (
+        <Section id="cuts-h" title="Cuts and ideas" count={shelfCount}>
+          <div className="shelf">
+            {data.cuts.map((c) => <TimelineTile key={c.id} c={c} />)}
+            {data.suggestions.map((s) => <SuggestionTile key={s.id} s={s} />)}
+          </div>
+        </Section>
+      )}
     </div>
   );
 }

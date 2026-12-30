@@ -1,0 +1,7 @@
+.ask-ideas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; }
+.ask-ideas legend { margin-bottom: 8px; padding: 0; }
+.ask-ideas input { flex: none; }
+.ask-from { margin: 0; }
+.ask-prompt { display: flex; flex-direction: column; gap: 10px; }
+.ask-prompt textarea { width: 100%; padding: 14px 16px; border-radius: 8px; background: var(--well); border: 1px solid var(--border); color: inherit; font: 500 13px/1.6 var(--mono); resize: vertical; field-sizing: content; }
+.ask-next { margin: 0; max-width: 62ch; color: var(--text2); }

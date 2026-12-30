@@ -1,7 +1,5 @@
-// App-wide pieces: error boundary, top progress bar, new-version banner,
-// toasts, and the phone tab bar.
+// App-wide pieces: error boundary, top progress bar, new-version banner and toasts.
 import { Component, useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router';
 import { api } from '../lib/api.js';
 import { usePoll } from '../lib/hooks.js';
 import { useBusy } from '../lib/store.js';
@@ -104,19 +102,5 @@ export function Toasts() {
         </div>
       ))}
     </div>
-  );
-}
-
-// Phones: the main sections as a bottom tab bar (the sidebar hides).
-export function MobileNav({ items }) {
-  return (
-    <nav className="tabbar" aria-label="Main">
-      {items.map(([to, name, count]) => (
-        <NavLink key={to} to={to} end={to === '/'}>
-          <span>{name}</span>
-          {count != null && <span className="tabbar-count">{typeof count === 'number' ? count : '•'}</span>}
-        </NavLink>
-      ))}
-    </nav>
   );
 }

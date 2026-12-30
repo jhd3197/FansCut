@@ -1,0 +1,1 @@
+{ "name": "fanscut-community", "private": true, "type": "module", "engines": { "node": ">=22.13" }, "scripts": { "start": "node local.mjs", "test": "node --test" } }

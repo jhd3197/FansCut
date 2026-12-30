@@ -1,7 +1,7 @@
 // @ts-check
 // Discover's shelves, in editorial order (the redesign):
 //   1. the season's shelf, pinned while it is that time of year ("For Christmas")
-//   2. genre shelves for merges and cuts ("Fantasy", "Action"), biggest first
+//   2. genre shelves for joined films and cuts ("Fantasy", "Action"), biggest first
 //   3. "Watch in story order" (playlists), "Character stories", "Short and fun", "Anime"
 // A suggestion sits on one of 2–3; a seasonal one also shows on the pinned shelf.
 
@@ -26,7 +26,8 @@ export function shelfOf(s) {
   if (s.kind === 'canon_cut' || /anime/i.test(s.category || '')) return 'Anime';
   if (/character/i.test(s.category || '') || s.poster_kind === 'character') return 'Character stories';
   if (/short|fun/i.test(s.category || '')) return 'Short and fun';
-  return s.genres?.[0] || (s.category && s.category !== 'Community cuts' && s.category !== 'Merges' ? s.category : 'More cuts');
+  // "Merges" is what older cut files say
+  return s.genres?.[0] || (s.category && !['Community cuts', 'Joined films', 'Merges'].includes(s.category) ? s.category : 'More cuts');
 }
 
 /**
