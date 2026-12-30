@@ -1196,7 +1196,7 @@ class VirtualService:
     def length(self, path: str) -> float | None:
         try:
             return self.core.prober(path).get("duration") or None if path else None
-        except (OSError, AppError):
+        except (OSError, AppError, FFmpegError):
             return None
 
     def pick(self, wanted: list[tuple[str, Any, str]], intermission: bool,

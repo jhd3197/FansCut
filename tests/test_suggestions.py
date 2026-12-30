@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 import responses
+from marcarr.common.errors import FFmpegError
 
 from fanscut import suggest
 from tests.conftest import PLEX, SERIES
@@ -114,6 +115,23 @@ def test_suggestions_name_the_library_items_they_use(client, took_library):
     merge = next(s for s in sugg if s["kind"] == "collection_merge")
     assert len(took["keys"]) == 3 and set(took["keys"]) <= movie_keys
     assert set(merge["keys"]) == set(took["keys"])
+
+
+def test_one_broken_film_does_not_hide_the_rest(client, took_library, monkeypatch):
+    core = client.app.state.core
+    core.cfg.render.language = "eng"
+    broken = next(m for m in core.library.list_movies()[0] if m.file).file
+    real = core.prober
+
+    def prober(path):
+        if str(path) == str(broken):
+            raise FFmpegError("Invalid data found when processing input")
+        return real(path)
+
+    monkeypatch.setattr(core, "prober", prober)
+    r = client.get("/api/suggestions")
+    assert r.status_code == 200 and len(r.json()["suggestions"]) >= 2
+    assert core.virtual.length(broken) is None
 
 
 def test_missing_edition_is_named(client, took_library, tmp_path):
