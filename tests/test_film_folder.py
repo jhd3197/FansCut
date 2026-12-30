@@ -70,13 +70,13 @@ def test_a_film_that_lies_loose_counts_when_its_name_says_the_year(tmp_path):
 
 @pytest.mark.parametrize("box", ["Tides", "Tides Trilogy 2001-2005", "Tides.2001-2005.1080p"])
 def test_a_folder_with_several_films_has_all_of_them(tmp_path, box):
-    put(tmp_path, f"{box}/1. Tide Pool (2001).mkv", f"{box}/Low.Tide.2003.1080p/film.mkv",
-        f"{box}/Low.Tide.2003.1080p/Low.Tide.2003.720p.mkv", f"{box}/High Tide (2005)/x.mkv",
+    put(tmp_path, f"{box}/1. Tide Pool (2001).mkv", f"{box}/Low Tide/Low.Tide.2003.1080p.mkv",
+        f"{box}/Low Tide/Low.Tide.2003.720p.mkv", f"{box}/High Tide (2005)/x.mkv",
         f"{box}/Extras/Making of (2006).mkv", f"{box}/thanks.mkv")
     assert films(tmp_path) == {  # what was saved about the folder still finds its film
         box: ("Tide Pool", 2001, f"{box}/1. Tide Pool (2001).mkv"),
         f"{box} - High Tide (2005)": ("High Tide", 2005, f"{box}/High Tide (2005)/x.mkv"),
-        f"{box} - Low.Tide.2003.1080p": ("Low Tide", 2003, f"{box}/Low.Tide.2003.1080p/film.mkv")}
+        f"{box} - Low.Tide.2003.1080p": ("Low Tide", 2003, f"{box}/Low Tide/Low.Tide.2003.1080p.mkv")}
 
 
 @pytest.mark.parametrize("folder", ["Tide Pool (2001)", "Tide Pool {tmdb-901}", "Tide Pool"])
