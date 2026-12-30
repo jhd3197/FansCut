@@ -38,7 +38,7 @@ FansCut 0.1.11 for Windows and Linux can't build a cut: the build stops with "Un
    [install guide](docs/install.md) has the steps for Windows, macOS, Linux and Docker. On Windows, they choose
    **Install for me only**. Ask before you download or install anything.
 3. **Show it the films.** It finds Plex, Radarr and Sonarr on the same computer by itself. For a plain folder it is
-   **Settings**, then **All**, then **Sources**. Every film or show needs a folder of its own in there. On a server or NAS,
+   **Settings**, then **All**, then **Sources**. Every show needs a folder of its own in there. A film doesn't, if its file name has the year. On a server or NAS,
    use its address in place of `localhost`: the [Docker guide](docs/docker.md#network-and-access) says how to open it
    for other computers.
 4. **Then pick the guide that fits:**

@@ -317,7 +317,7 @@ export function Settings({ top }) {
             {app('jellyfin', 'Jellyfin', 'Gets your categories as collections.', 'library.jellyfin.url', 'http://jellyfin:8096',
               'library.jellyfin.api_key', 'Jellyfin API key', 'api_key')}
             <SettingsCard>
-              <p className="msk-hint" style={{ margin: '10px 0 0' }}>One folder per show or film. &apos;{'{tmdb-123}'}&apos; in its name sets the id.</p>
+              <p className="msk-hint" style={{ margin: '10px 0 0' }}>One folder per show. A film can also be a file with the year in its name. &apos;{'{tmdb-123}'}&apos; in a name sets the id.</p>
               <PathField id="set-library.folder.path" label="Series folder" placeholder="/media"
                 disabled={locked('library.folder.path')} hint={hintFor('library.folder.path')}
                 value={get('library.folder.path') ?? ''} onChange={(v) => put('library.folder.path', v)}

@@ -12,6 +12,11 @@ so a season whose files start again at 01 is no longer hidden behind season 1, a
 cut finds its episodes there too. Clips in an Extras folder don't take the place of an episode any
 more.
 
+Films in a plain folder don't need a folder each any more. FansCut finds the ones that lie loose, and
+all of those in one folder, such as a trilogy, when their names have the year: "Harbor Lights
+(2010).mkv" or "Harbor.Lights.2010.1080p.mkv". Before, it left out the loose ones and took a trilogy
+for one film, so a cut said that films were missing. "Book 2" counts as season 2 of a show.
+
 If your files have sound in several languages, you choose one next to the button that makes the
 movie. Before, it took the first one, unless you knew the setting.
 

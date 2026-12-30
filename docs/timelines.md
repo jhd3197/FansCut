@@ -145,7 +145,7 @@ For what changed from one version of a cut to the next, use the releases of its 
 ## Movies as sources
 
 Timeline sources can also be **movies** (Radarr, Plex movie sections, or a
-movies folder with one subfolder per movie): a source keyed `M<tmdb id>` with
+[movies folder](configuration.md#library)): a source keyed `M<tmdb id>` with
 `{"kind": "movie", "tmdb": 27205, "edition": "extended"}`. If a scene's
 anchors don't exist in your edition (theatrical vs extended), sync marks the
 segment "not in your edition" and the render skips it with a warning.

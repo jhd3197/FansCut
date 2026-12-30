@@ -67,6 +67,7 @@ class Movie:
     # where its art lives: an https URL (TMDB, via Radarr) or a Plex path
     poster: str | None = None
     backdrop: str | None = None
+    alone: bool = True  # False: the videos next to its file are other films
 
 
 @dataclass
