@@ -2,6 +2,7 @@
 .cutp { display: flex; flex-wrap: wrap; gap: 28px 32px; align-items: flex-start; }
 .cutp-side { flex: 1 1 240px; max-width: 300px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .cutp-poster { display: block; width: 100%; aspect-ratio: 2 / 3; height: auto; object-fit: cover; border-radius: 10px; background: var(--raised); }
+.cutp-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .cutp-dl { margin: 10px 0 0; display: flex; flex-direction: column; gap: 12px; }
 .cutp-dl dd { margin: 3px 0 0; font-size: 13px; overflow-wrap: anywhere; }
 

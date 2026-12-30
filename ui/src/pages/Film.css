@@ -13,7 +13,7 @@
 .film-section { display: flex; flex-direction: column; gap: 12px; }
 .film-section-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 10px; }
 .film-section-head .mono { font-size: 15px; }
-.film-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 176px)); gap: 20px; }
+.film-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); gap: 20px; }
 .film-grid-sm { grid-template-columns: repeat(auto-fill, minmax(min(126px, 100%), 1fr)); gap: 16px; }
 .film-here .tile .pst { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--sky); border-radius: 8px; }
 

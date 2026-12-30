@@ -14,6 +14,7 @@ from . import community, onelook
 from .art import art_ref
 from .core import Core, TimelineCtx
 from .library import known
+from .preview import Previews
 from .render import ffmpeg
 from .render.plan import Quality
 from .timeline import effects, room
@@ -27,6 +28,7 @@ class OneClick:
     def __init__(self, core: Core):
         self.core = core
         self._read: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self.previews = Previews(self)
 
     # -- before it is made ----------------------------------------------------------------
     @onelook.once()
@@ -111,12 +113,9 @@ class OneClick:
         """Each film with the stretches of it that stay: [from, to] in thousandths of the film,
         then where that stretch starts in the movie, in thousandths of the movie. Scenes that
         are off unless asked for are left out, as they are in the movie."""
-        files = self.core._source_files(key, doc)
-        off = self.core._toggle_state(doc, files, None, None)[0]
+        files, scenes = self.core.kept_scenes(doc, key)
         kept = [(g["src"], float(g["start"]), float(g["end"]),
-                 effects.out_duration(float(g["start"]), float(g["end"]), g))
-                for pi, p in enumerate(doc["parts"], 1) for si, g in enumerate(p["segments"], 1)
-                if (pi, si) not in off]
+                 effects.out_duration(float(g["start"]), float(g["end"]), g)) for g in scenes]
         runtime = sum(n for *_seg, n in kept) or 1.0
         stretches: dict[str, list[tuple[float, float, float]]] = {}
         at = 0.0

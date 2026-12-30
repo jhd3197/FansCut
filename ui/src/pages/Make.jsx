@@ -1,21 +1,22 @@
 // The page of a cut that came from GitHub (/discover/repo:owner/name before it is added,
-// /cuts/:id after): one button makes the movie, and this page shows how far it is. It names no
-// scene, so nothing is given away. The cut's own page, for changing it, is /cuts/:id/change.
+// /cuts/:id after): what you get, a player to watch it before it is made, and one button that
+// makes the movie. It names no scene, so nothing is given away. The cut's own page, for changing it, is /cuts/:id/change.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, openInPlex } from '../lib/api.js';
 import { rise, watching } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll } from '../lib/hooks.js';
 import { GOING, longTime, secondsLeft } from '../lib/jobs.js';
-import { FILM_COLOURS, bandPath, jobsOf, stageOf, stepOf, titleSize } from '../lib/making.js';
+import { bandPath, jobsOf, stageOf, stepOf } from '../lib/making.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { plexStep } from '../lib/virtual.js';
 import { filmsInWords, listed, sentence } from '../lib/words.js';
-import { ArtPoster, Poster, enc } from '../components/kit.jsx';
+import { ArtPoster, Poster, SRC_COLOURS, enc } from '../components/kit.jsx';
+import { CutPreview } from '../components/CutPreview.jsx';
 import { Top } from '../components/Top.jsx';
 import { ErrorBox, Loading } from '../components/ui.jsx';
-import { CutDetail, weakCount } from './CutDetail.jsx';
+import { ChoosePoster, CutDetail, CutPoster, PosterTools, useAiPoster, weakCount } from './CutDetail.jsx';
 import { SuggestionPage } from './Suggestion.jsx';
 import { Extras } from './MakeExtras.jsx';
 import { useUpdates } from '../lib/updates.js';
@@ -29,7 +30,7 @@ function Check({ on, set, children }) {
 }
 
 function Film({ film, i, runtime, made }) {
-  const colour = FILM_COLOURS[i % FILM_COLOURS.length];
+  const colour = SRC_COLOURS[i % SRC_COLOURS.length];
   const here = film.have ? (film.unsure ? `Yours may not be the ${film.edition} one: its name doesn’t say` : [film.edition, 'in your library'].filter(Boolean).join(', '))
     : film.optional ? 'Not in your library, and it works without' : `Not in your library yet${film.edition ? `. It has to be the ${film.edition} one` : ''}`;
   return (
@@ -62,7 +63,7 @@ function Ready({ view, card: own, plex, making, make, again, fast = false }) {
   return (
     <>
       <div className="make-go">
-        <button type="button" className="cta big grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
+        <button type="button" className="cta grow" disabled={making} onClick={() => make({ toPlex: film && toPlex, card: Boolean(own) && card, quality: fast ? 'fast' : undefined, seconds: time })}>{making ? 'Starting' : fast ? 'Make it in 1080p' : again ? 'Try again' : `Make this ${view.type || 'movie'}`}</button>
         {time != null && <p>About {longTime(time)}, then it’s in {film && toPlex ? 'Plex' : 'your FansCut folder'}.</p>}
       </div>
       {plex && view.waits && <Later view={view} />}
@@ -207,10 +208,41 @@ function Newer({ tid, title }) {
   return <p className="make-p make-newer">{title} has changed since you added it. <button type="button" className="txt" disabled={busy} onClick={get}>Get the new version</button></p>;
 }
 
-function CutPoster({ src, title, view }) {
+// Its poster. One that isn't in My cuts yet has only the one its maker gave it, and nothing to change.
+function Art({ tid, src, title, view }) {
+  const ai = useAiPoster(tid);
   const [failed, setFailed] = useState('');
-  if (src && failed !== src) return <img className="make-poster" src={src} alt={`Poster of ${title}`} width="320" height="480" fetchPriority="high" onError={() => setFailed(src)} />;
-  return <div className="make-poster"><ArtPoster keys={(view?.films || []).map((f) => f.art).filter(Boolean)} layout="split" fallback={<Poster title={title} />} /></div>;
+  const [choosing, setChoosing] = useState(false);
+  if (tid) {
+    return (
+      <div className="make-art">
+        <CutPoster id={tid} ai={ai} title={title} />
+        <PosterTools id={tid} ai={ai} onChoose={() => setChoosing(true)} />
+        {choosing && <ChoosePoster id={tid} ai={ai} onClose={() => setChoosing(false)} />}
+      </div>
+    );
+  }
+  return (
+    <div className="make-art">
+      {src && failed !== src ? <img className="cutp-poster" src={src} alt={`${title} poster`} width="600" height="900" fetchPriority="high" onError={() => setFailed(src)} />
+        : <ArtPoster keys={(view?.films || []).map((f) => f.art).filter(Boolean)} layout="split" fallback={<Poster title={title} />} />}
+    </div>
+  );
+}
+
+// What you get, in plain facts.
+function Facts({ view }) {
+  const whole = view.films.reduce((t, f) => t + f.length, 0);
+  const n = view.films.length;
+  const gone = view.films.filter((f) => !f.have).length;
+  const short = view.type && view.type !== 'movie';
+  return (
+    <dl className="make-facts">
+      <div><dt>Length</dt><dd>{short ? fmtTime(view.runtime) : `${longTime(view.runtime)}, out of ${longTime(whole)}`}</dd></div>
+      <div><dt>Made from</dt><dd>{n === 1 ? view.films[0].title : filmsInWords(n)}{gone ? `, ${gone === n ? 'not' : `${gone} not`} in your library yet` : ', in your library'}</dd></div>
+      {view.repo && <div><dt>Made by</dt><dd>{view.by && `${view.by}. `}<a href={view.repo} target="_blank" rel="noreferrer">See every scene on GitHub</a></dd></div>}
+    </dl>
+  );
 }
 
 // `url`: a cut in a GitHub repo; `tid`: one that is in My cuts. One of the two.
@@ -278,52 +310,55 @@ export function Make({ url, tid: given }) {
   const made = step === 'making' ? (jobs.now.kind === 'timeline_render' ? jobs.now.progress || 0 : 0) : 1;
   const plex = Boolean(settings.data?.library?.plex?.url);
   const card = settings.data?.env_locked?.includes('ffmpeg.nvenc') ? null : view?.card; // it can't be turned on from here
-  const n = view?.films.length || 0;
-  const tagline = view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
-  const short = Boolean(view?.type) && view.type !== 'movie';
-  const of = view?.extra_of; // the cut it came with
-  const poster = tid ? `/api/timelines/${enc(tid)}/poster?w=800` : view?.poster || listedAs?.poster;
+  const of = view?.extra_of; // the cut it came with, whose line it carries
+  const tagline = of ? '' : view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
+  const poster = view?.poster || listedAs?.poster;
   const failure = [jobs.render, jobs.sync].find((j) => j?.status === 'failed')?.message;
 
   return (
-    <div className="bleed make">
-      <div className="make-in">
-        {crumbs}
-        <div className="make-top">
-          <div className="make-main">
-            <h1 className={`make-h1 is-${titleSize(title)}`}>{title || 'This cut'}</h1>
-            <p className="make-tag">{sentence(tagline)}{view && !/\d/.test(tagline) && ` ${short ? `A ${view.type} of ${fmtTime(view.runtime)}` : `${n > 1 ? `${filmsInWords(n)} as one movie` : 'A movie'} of ${longTime(view.runtime)}`}.`}{of && <> It comes with {of.id ? <Link to={`/cuts/${enc(of.id)}`}>{of.title}</Link> : of.title}.</>}</p>
-            <div className="make-now" aria-live="polite">
-              {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
-              {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
-              {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
-              {step === 'ready' && !view.no_room && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
-              {step === 'making' && <Making view={view} seconds={asked?.seconds ?? own.data?.seconds} jobs={jobs} others={others} stop={stop} />}
-              {step === 'done' && (tid ? <Done tid={tid} plex={plex} view={view} job={jobs.render?.id} /> : <Have view={view} plex={plex} making={state.busy} make={make} />)}
-              {step === 'missing' && <Missing view={view} />}
-              {step === 'failed' && !view.no_room && (
-                <>
-                  <p className="make-big">It stopped.</p>
-                  <p className="make-p" role="alert">{sentence(failure || 'Something went wrong')} <Link to="/logs?level=ERROR">See the log</Link></p>
-                  <Ready view={view} card={card} plex={plex} making={state.busy} make={make} again />
-                </>
-              )}
-              {state.error && <p className="make-p is-look" role="alert">{sentence(state.error)}</p>}
-              {view && tid && step !== 'making' && <Newer tid={tid} title={title} />}
+    <div className="page make">
+      {crumbs}
+      <div className="make-top">
+        {view ? <CutPreview id={tid} url={url} films={view.films} again={`${view.made || ''}${view.updated || ''}${jobs.render?.status === 'done' ? jobs.render.id : ''}`} />
+          : <div className="make-watch"><div className="cut2-stage" /></div>}
+        <div className="make-main">
+          <div className="make-head">
+            <Art tid={tid} src={poster} title={title || 'This cut'} view={view} />
+            <div>
+              <h1>{title || 'This cut'}</h1>
+              {(tagline || of) && <p className="make-tag">{sentence(tagline)}{of && <>It comes with {of.id ? <Link to={`/cuts/${enc(of.id)}`}>{of.title}</Link> : of.title}.</>}</p>}
             </div>
           </div>
-          <CutPoster src={poster} title={title || 'the cut'} view={view} />
+          {view && <Facts view={view} />}
+          <div className="make-now" aria-live="polite">
+            {step === 'away' && <Busy title={title || 'This cut'} wanted={Boolean(asked)} again={() => (asked ? make(asked) : look.reload())} />}
+            {step === 'look' && <p className="make-p" role="status">Looking at your films.</p>}
+            {step === 'ready' && <p className="make-p">FansCut takes these scenes out of your films and puts them into one new video. Your films stay as they are.</p>}
+            {['ready', 'failed'].includes(step) && view.no_room && <NoRoom view={view} card={card} plex={plex} making={state.busy} make={make} look={tid ? own.reload : look.reload} />}
+            {step === 'ready' && !view.no_room && <Ready view={view} card={card} plex={plex} making={state.busy} make={make} />}
+            {step === 'making' && <Making view={view} seconds={asked?.seconds ?? own.data?.seconds} jobs={jobs} others={others} stop={stop} />}
+            {step === 'done' && (tid ? <Done tid={tid} plex={plex} view={view} job={jobs.render?.id} /> : <Have view={view} plex={plex} making={state.busy} make={make} />)}
+            {step === 'missing' && <Missing view={view} />}
+            {step === 'failed' && !view.no_room && (
+              <>
+                <p className="make-big">It stopped.</p>
+                <p className="make-p" role="alert">{sentence(failure || 'Something went wrong')} <Link to="/logs?level=ERROR">See the log</Link></p>
+                <Ready view={view} card={card} plex={plex} making={state.busy} make={make} again />
+              </>
+            )}
+            {state.error && <p className="make-p is-look" role="alert">{sentence(state.error)}</p>}
+            {view && tid && step !== 'making' && <Newer tid={tid} title={title} />}
+          </div>
         </div>
-        {view?.extras > 0 && view.repo && <Extras url={view.repo} title={title} jobs={jobsQ.data?.jobs || []} onChange={reloadJobs} />}
+      </div>
+      <div className="make-more">
         {view && (
-          <section className="make-from" aria-labelledby="make-from">
-            <div className="make-from-head">
-              <h2 id="make-from">What it takes from each film</h2>
-            </div>
+          <section aria-labelledby="make-from">
+            <h2 id="make-from">What it takes from each film</h2>
             <ul>{view.films.map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} />)}</ul>
-            {view.repo && <p className="make-by">{view.by && `Made by ${view.by}. `}<a href={view.repo} target="_blank" rel="noreferrer">See every scene on GitHub</a>.</p>}
           </section>
         )}
+        {view?.extras > 0 && view.repo && <Extras url={view.repo} title={title} jobs={jobsQ.data?.jobs || []} onChange={reloadJobs} />}
       </div>
     </div>
   );

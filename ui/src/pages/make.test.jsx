@@ -14,12 +14,13 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const film = (src, title, have = true) => ({ src, title, edition: 'Extended', have, optional: false, unsure: false, art: '', length: 6000, kept: 3000, bands: [[0, 500, 0]] });
 const look = { title: 'Tide Pool, shorter', tagline: 'Two films as one', by: 'me', parts: 1, runtime: 6000, installed: null, repo: 'https://github.com/me/tide', updated: '2026-12-28T10:00:00', seconds: { copy: 60, card: 0, cpu: 1200 },
   films: [film('A', 'Tide Pool'), film('B', 'Tide Pool Two')] };
+const playable = { made: false, rough: false, total: 6000, scenes: [{ src: 'A', at: 0, dur: 6000, have: true }], pieces: [{ src: 'A', start: 0, end: 6, at: 0 }] };
 let box; let root; let answers; let posted; let risen; let off;
 
 beforeEach(() => {
   resetStore();
   posted = []; risen = []; off = onRise((m) => risen.push(m));
-  answers = { '/api/cuts/look': [200, look], '/api/jobs': [200, { jobs: [] }], '/api/settings': [200, { library: { plex: { url: '' } } }], '/api/catalogue': [200, { cuts: [] }] };
+  answers = { '/api/cuts/look': [200, look], '/api/jobs': [200, { jobs: [] }], '/api/cuts/preview': [200, playable], '/api/settings': [200, { library: { plex: { url: '' } } }], '/api/catalogue': [200, { cuts: [] }] };
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
     const path = String(url).split('?')[0];
     if (init?.method === 'POST') posted.push([path, JSON.parse(init.body || '{}')]);
@@ -48,6 +49,20 @@ it('makes the movie with one press, and the crowd comes up', async () => {
   await settle();
   expect(posted).toEqual([['/api/cuts/make', { url: 'https://github.com/me/tide', to_plex: false }]]);
   expect(risen).toEqual([{ mood: 'sit' }]);
+});
+
+it('says what you get and plays it before it is made', async () => {
+  await open();
+  expect(box.querySelector('.make-facts').textContent).toContain('1 h 40 min, out of 3 h 20 min');
+  expect(box.querySelector('.make-facts').textContent).toContain('Two films, in your library');
+  expect(box.querySelector('[aria-label="Cut preview"]')).not.toBeNull();
+  expect(box.textContent).toContain('the way the finished movie goes');
+  await act(async () => root.unmount());
+  resetStore();
+  answers['/api/cuts/preview'] = [200, { ...playable, pieces: [], scenes: [{ src: 'A', at: 0, dur: 6000, have: false }] }];
+  await open();
+  expect(box.querySelector('[aria-label="Cut preview"]')).toBeNull();
+  expect(box.textContent).toContain('once one of its films is in your library');
 });
 
 it('adds a movie that is there already instead of making it again', async () => {
@@ -183,7 +198,8 @@ it('says what an extra belongs to, and that it waits for it in Plex', async () =
   answers['/api/settings'] = [200, { library: { plex: { url: 'http://plex' } } }];
   answers['/api/cuts/look'] = [200, { ...look, title: 'Tide trailer', tagline: '', runtime: 110, type: 'trailer', extras: 0, waits: true, extra_of: { id: 't1', title: 'Tide' } }];
   await open();
-  expect(box.textContent).toContain('A trailer of 1:50. It comes with Tide.');
+  expect(box.textContent).toContain('It comes with Tide.');
+  expect(box.querySelector('.make-facts').textContent).toContain('Length1:50');
   expect(box.textContent).toContain('In Plex it goes under Tide, as soon as Tide is there.');
   expect(box.textContent).not.toContain('Put it in Plex');
   expect(button('Make this trailer')).toBeDefined();

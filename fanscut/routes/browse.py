@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .. import browse
@@ -104,6 +105,31 @@ def cut_extras(one: OneClickDep, url: Annotated[str, Query(max_length=300)]) -> 
 def make_cut(one: OneClickDep, body: MakeBody) -> dict[str, Any]:
     """One button: add the cut when it isn't there yet, then make the movie."""
     return one.make(body.url, body.id, body.to_plex, body.quality, body.extra)
+
+
+CutId = Annotated[str, Query(max_length=100)]
+CutUrl = Annotated[str, Query(max_length=300)]
+
+
+@router.get("/cuts/preview", dependencies=[Depends(rate_limit("look", 30, 60))])
+def cut_preview(one: OneClickDep, id: CutId = "", url: CutUrl = "") -> dict[str, Any]:
+    """What to play to watch a cut: one in My cuts, or one on GitHub that isn't added yet."""
+    return one.previews.pieces(id, url)
+
+
+@router.get("/cuts/preview/clip", dependencies=[Depends(rate_limit("cut-clip", 120, 60))])
+def cut_preview_clip(one: OneClickDep, id: CutId = "", url: CutUrl = "",
+                     src: Annotated[str, Query(max_length=100)] = "",
+                     start: float = Query(ge=0), end: float = Query(gt=0)) -> FileResponse:
+    """One piece of /cuts/preview as an MP4, a minute at most."""
+    return FileResponse(one.previews.clip(id, url, src, start, end), media_type="video/mp4")
+
+
+@router.get("/cuts/preview/still", dependencies=[Depends(rate_limit("look", 30, 60))])
+def cut_preview_still(one: OneClickDep, id: CutId = "", url: CutUrl = "") -> FileResponse:
+    """A good picture of the cut, for the player before it plays."""
+    return FileResponse(one.previews.still(id, url), media_type="image/jpeg",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/cuts/{tid}/films")

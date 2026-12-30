@@ -8,7 +8,7 @@ import { jobsOf, stepOf } from '../lib/making.js';
 import { useApi } from '../lib/store.js';
 import { fmtTime } from '../lib/time.js';
 import { listed, sentence } from '../lib/words.js';
-import { enc } from '../components/kit.jsx';
+import { Poster, enc } from '../components/kit.jsx';
 
 const KIND = { short: 'Short', song: 'Song', trailer: 'Trailer', movie: 'Movie' };
 const MANY = 5; // from here on, each kind gets a heading
@@ -29,6 +29,9 @@ function Extra({ extra, kind, url, jobs, reload }) {
   }[step];
   return (
     <li className="make-extra">
+      <span className="make-film-art">
+        {extra.installed ? <img src={`/api/timelines/${enc(extra.installed)}/poster?w=160`} alt="" width="48" height="72" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <Poster title={extra.title} />}
+      </span>
       <div>
         <b>{extra.installed ? <Link to={`/cuts/${enc(extra.installed)}`}>{extra.title}</Link> : extra.title}</b>
         <span>{kind && `${KIND[extra.type]}, `}{fmtTime(extra.runtime)}{extra.tagline && `. ${sentence(extra.tagline)}`}</span>
@@ -57,8 +60,8 @@ export function Extras({ url, title, jobs, onChange }) {
   const apart = extras.length >= MANY && kinds.length > 1;
   const list = (some) => <ul>{some.map((e) => <Extra key={e.file} extra={e} kind={!apart} url={url} jobs={jobs} reload={again} />)}</ul>;
   return (
-    <section className="make-from" aria-labelledby="make-extras">
-      <div className="make-from-head"><h2 id="make-extras">More from {title}</h2></div>
+    <section aria-labelledby="make-extras">
+      <h2 id="make-extras">More from {title}</h2>
       {apart ? kinds.map((k) => (
         <div key={k} className="make-kind"><h3>{KIND[k]}s</h3>{list(extras.filter((e) => e.type === k))}</div>
       )) : list(extras)}

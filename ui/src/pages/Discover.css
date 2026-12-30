@@ -1,7 +1,7 @@
 /* Ideas: one grid you can filter. */
 .disc-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .disc-filters .inp { width: auto; height: 40px; }
-.disc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 24px 18px; }
+.disc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr)); gap: 24px 18px; }
 .disc-card { display: flex; flex-direction: column; min-width: 0; color: var(--porcelain); text-decoration: none; }
 .disc-card:hover { color: var(--porcelain); text-decoration: none; }
 .disc-card:hover .disc-title { color: var(--sky-text); }
