@@ -49,6 +49,7 @@ from . import (
     joins,
     mkv,
     points,
+    readymade,
     sharing,
     soundtracks,
 )
@@ -57,7 +58,6 @@ from .check import Area, Film, Report, check
 from .episodes import EpisodeFile, files_of, ident
 from .fit import Fit, alike, fitted, lit_area, picture_area
 from .fit import part as fit_part
-from .readymade import ReadyMade
 from .sharper import KIND as SHARPER
 from .sharper import Sharper
 
@@ -192,7 +192,7 @@ class VirtualService:
         self.converted = converting.Copies(core)
         self.soundtracks = soundtracks.Soundtracks(core)
         self.sharper = Sharper(core)
-        self.readymade = ReadyMade(lambda: core.community_list()[1], core.community_file)
+        self.readymade = readymade.ReadyMade(lambda: core.community_list()[1], core.community_file)
 
     # -- saved choices ----------------------------------------------------------------
     def _row(self, vid: str) -> dict[str, Any]:
