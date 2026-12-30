@@ -30,6 +30,7 @@ def is_trailer(f: Path) -> bool:
 
 class TrailerPlex(FolderPlex):
     """Trailers are no films to it, and it sees them only when it looks at the film again.
+    It knows one by the name of its file: another video under that name it does not read.
     But a folder Trailers right in the folder of a library is a folder of films."""
 
     def __init__(self, films: Path, shows: Path):
@@ -37,7 +38,8 @@ class TrailerPlex(FolderPlex):
         self.sections[0]["Location"] = [{"path": str(films)}]
         self.sections.append({"key": "2", "type": "show", "title": "TV Shows", "scanner": "",
                               "agent": "tv.plex.agents.series", "Location": [{"path": str(shows)}]})
-        self.extras, self.sleeps = {}, False
+        self.extras: dict[str, dict[str, int]] = {}  # of a film: the files, as big as they were
+        self.sleeps = False
         self.items = {str(films / n / f"{n}.mkv"): str(100 + i) for i, n in enumerate((POOL, TWO))}
         self.show = {"ratingKey": "300", "title": "Harbor Lights", "year": 2005,
                      "Guid": [{"id": "tvdb://555"}], "Location": [{"path": str(shows / SHOW)}]}
@@ -70,12 +72,14 @@ class TrailerPlex(FolderPlex):
             at = (self.show["Location"][0]["path"] if m[1] == "300" else
                   os.path.dirname(next(f for f, k in self.items.items() if k == m[1])))
             if not self.sleeps:
-                self.extras[m[1]] = [str(f) for f in sorted(Path(at).glob("*/*.mkv"))
-                                      if is_trailer(f)]
+                known = self.extras.get(m[1], {})
+                self.extras[m[1]] = {str(f): known.get(str(f), f.stat().st_size)
+                                     for f in sorted(Path(at).glob("*/*.mkv")) if is_trailer(f)}
             return {}
         if m := re.fullmatch(r"/library/metadata/(\d+)/extras", path):
             return {"Metadata": [{"ratingKey": "9", "type": "clip", "Media": [
-                {"Part": [{"file": f}]}]} for f in self.extras.get(m[1], [])]}
+                {"Part": [{"file": f, "size": size}]}]}
+                for f, size in self.extras.get(m[1], {}).items()]}
         out = super().answer(method, path, q, body)
         if path.endswith(("/all", "/refresh")) and out and "Metadata" in out:
             self.items = {f: k for f, k in self.items.items() if not self.no_film(Path(f))}
@@ -121,6 +125,7 @@ def client(cfg, tmp_path, films, plex, monkeypatch):
     cfg.paths.output_dir = str(tmp_path / "output")
     monkeypatch.setattr(plexes, "ASK_AGAIN", 0.0)
     monkeypatch.setattr(plexes, "FOUND_IN", 0.5)
+    monkeypatch.setattr(teaser, "GONE_IN", 0.5, raising=False)
     monkeypatch.setattr(plexes.time, "sleep", lambda s: None)
     with TestClient(create_app(cfg, tmp_path / "config.yaml", start_worker=False)) as c:
         c.core = c.app.state.core  # type: ignore[attr-defined]
@@ -182,7 +187,7 @@ def test_a_teaser_goes_under_its_film(client, plex, films):
     # the cut goes, and its teaser with it; the film stays
     client.delete(f"/api/timelines/{tid}")
     assert there(films / POOL) == ["Tide Pool (2001) {tmdb-901}.mkv"]
-    assert not (films / POOL / "Trailers").exists() and plex.extras["100"] == []
+    assert not (films / POOL / "Trailers").exists() and plex.extras["100"] == {}
     assert out.is_file() and not client.core.plex_items("cut")
 
 
@@ -422,12 +427,56 @@ def test_the_subtitles_of_a_trailer_are_in_the_copy(client, plex, films):
     del old["subtitles"]
     client.core._remember_plex("cut", tid, item["rating_key"], item["title"], old)
     trailers = client.core.built_in_plex.trailers
+    plex.extras["100"] = {str(copy): now.st_size}
     trailers.mend()
     client.core.worker.run_pending()
     assert sorted(tracks(client, copy)) == want
+    assert plex.extras["100"] == {str(copy): copy.stat().st_size} != {str(copy): now.st_size}
     jobs = len(client.core.jobs.list(limit=200))
     trailers.mend()
     assert len(client.core.jobs.list(limit=200)) == jobs
+
+
+@needs_ffmpeg
+def test_plex_reads_a_trailer_that_was_made_again(client, plex, films, monkeypatch):
+    """It knows a trailer by the name of its file, and would play the old one."""
+    tid = cut(client)
+    build(client, tid, to_plex=True)
+    copy = films / POOL / "Trailers" / "Teaser.mkv"
+    was = copy.stat().st_size
+
+    def longer(*_a):
+        """What FansCut makes of it now."""
+        _a[2].write_bytes(b"x" * (was + 1000))
+        return 0
+
+    monkeypatch.setattr(teaser.subs, "copy_with", longer)
+    assert add(client, tid)["job"]["message"] == "It is in Plex, under Tide Pool"
+    assert plex.extras["100"] == {str(copy): was + 1000}
+    assert there(films / POOL)[1:] == ["Trailers/Teaser.mkv"]
+
+    # 0.1.18 left Plex with the old one: FansCut sees that, and puts it there once more
+    trailers = client.core.built_in_plex.trailers
+    trailers.mend()
+    assert not client.core.worker.run_pending()
+    plex.extras["100"] = {str(copy): was}
+    trailers.mend()
+    client.core.worker.run_pending()
+    assert plex.extras["100"] == {str(copy): was + 1000}
+
+
+@needs_ffmpeg
+def test_a_trailer_is_there_even_when_plex_does_not_let_go(client, plex, films, monkeypatch):
+    tid = cut(client)
+    build(client, tid, to_plex=True)
+    copy = films / POOL / "Trailers" / "Teaser.mkv"
+    plex.sleeps = True
+    monkeypatch.setattr(teaser.subs, "copy_with", lambda _c, _f, to: to.write_bytes(b"new") and 0)
+    said = add(client, tid)["job"]
+    assert said["status"] == "failed" and "does not show it yet" in said["message"]
+    assert copy.read_bytes() == b"new"
+    plex.sleeps = False
+    assert add(client, tid)["added"] and plex.extras["100"] == {str(copy): 3}
 
 
 @needs_ffmpeg
