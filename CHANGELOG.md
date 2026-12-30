@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.1.18
+
+**A cut shows what you get before you make it.** Its page plays the movie from your own films, scene
+after scene, and says which film is on. Once the movie is made, the page plays that. Captions,
+changed sound and effects are only in the finished movie, and the page says so.
+
+**Trailers, songs and shorts have a poster of their own.** They all wore the poster of the movie they
+came with. Now each one shows a scene from itself, unless its maker gave it a poster. **Another
+scene** under the poster changes it with one click, and **Choose** takes a picture of yours. What is in
+Plex already keeps the poster it has there.
+
+**Trailers, songs and shorts keep their subtitles in Plex.** Plex reads no subtitle files next to
+them, so FansCut puts the subtitles in the video there. It does that by itself for the ones it already
+added, as long as the video it made is still where it was.
+
+**Pages stand in the middle of a large screen.** On a 4K screen everything stood on the left.
+
+**Pick an AI model from a list.** **Settings**, then **AI**, lists the models your keys, your Ollama and your
+Claude Code or Codex login can use, with a search and a **Try it** button. There is one key per
+provider, so the model that reads and the one that looks at pictures can come from different ones.
+What you set up before keeps working. The address of a server of your own is under **A server of
+your own**.
+
+**The popcorn crowd is drawn live.** People move and throw popcorn when a movie is ready, and leave
+sooner. A click anywhere or Escape sends them away. A movie that got ready while FansCut was closed
+shows one line, and no crowd.
+
+One film that can't be read, such as a broken download, no longer empties the **Ideas** page.
+
+A cut made from the episodes of a show finds them in a plain folder, without Plex or Sonarr. Before,
+its page said that all of them were missing. The page also says which show it needs, speaks of
+episodes and not of films, and opens faster for a long show.
+
+A plain folder of shows can have more kinds of file names. "Season 2" in a folder's name counts now,
+so a season whose files start again at 01 is no longer hidden behind season 1, and "036 - Title" and
+"Show 036 [1080p]" are read as well. When the numbers go on from one season's folder to the next, a
+cut finds its episodes there too. Clips in an Extras folder don't take the place of an episode any
+more.
+
+Films in a plain folder don't need a folder each any more. FansCut finds the ones that lie loose, and
+all of those in one folder, such as a trilogy, when their names have the year: "Harbor Lights
+(2010).mkv" or "Harbor.Lights.2010.1080p.mkv". Before, it left out the loose ones and took a trilogy
+for one film, so a cut said that films were missing. "Book 2" counts as season 2 of a show.
+
+If your files have sound in several languages, you choose one next to the button that makes the
+movie. Before, it took the first one, unless you knew the setting.
+
+A cut can bring a second movie, such as the next part of a long story. That one has a page of its own
+now, where you choose the sound, see how long it takes and whether it fits on the disk. Before, it was
+a line in a list, and one press started hours of work. The list of episodes on a cut's page is less
+than half as long.
+
+When a cut brings songs, trailers or shorts, its page has one button that makes all of them. It says
+how long that takes, starts with the shortest, and puts them in Plex under the cut.
+
+A cut you added is known by its GitHub address with or without capital letters. Before, the same
+address written the other way offered to add it a second time.
+
+A trailer, song or short that goes under a cut in Plex isn't in the library a second time any more,
+as a movie of its own. Ones that are there twice are put right after the update.
+
+The size FansCut names before it makes a movie fits better. Small files, such as a show in HEVC,
+grow when they are encoded again: a cut said 3 GB and came out at 7. The check for free disk space
+goes by that size, so it could let a build start that didn't fit.
+
+FansCut now needs Marcarr 0.3.9 and Prompture 1.19.4. On Windows, stopping an analysis in
+Marcarr really stops ffmpeg when it was installed with Chocolatey or Scoop. If your Marcarr
+runs on its own, update it too.
+
 ## 0.1.17
 
 A movie you added to Plex yourself, by its folder, is known now: its page says that it's in Plex,

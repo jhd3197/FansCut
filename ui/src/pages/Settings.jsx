@@ -39,6 +39,7 @@ import { ErrorBox, Loading } from '../components/ui.jsx';
 import {
   SECTIONS, connectionTestBody, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf, allSettings,
 } from './settings/model.js';
+import { AiModels } from './settings/AiModels.jsx';
 import {
   CachePanel, NotifyTargets, PlexSignIn, ProgramRows, Schedules, TagsBody, WebhookUrl, useCheckUpdates,
 } from './settings/parts.jsx';
@@ -317,7 +318,7 @@ export function Settings({ top }) {
             {app('jellyfin', 'Jellyfin', 'Gets your categories as collections.', 'library.jellyfin.url', 'http://jellyfin:8096',
               'library.jellyfin.api_key', 'Jellyfin API key', 'api_key')}
             <SettingsCard>
-              <p className="msk-hint" style={{ margin: '10px 0 0' }}>One folder per show or film. &apos;{'{tmdb-123}'}&apos; in its name sets the id.</p>
+              <p className="msk-hint" style={{ margin: '10px 0 0' }}>One folder per show. A film can also be a file with the year in its name. &apos;{'{tmdb-123}'}&apos; in a name sets the id.</p>
               <PathField id="set-library.folder.path" label="Series folder" placeholder="/media"
                 disabled={locked('library.folder.path')} hint={hintFor('library.folder.path')}
                 value={get('library.folder.path') ?? ''} onChange={(v) => put('library.folder.path', v)}
@@ -348,12 +349,14 @@ export function Settings({ top }) {
 
         {active === 'ai' && (
           <SettingsSection id="ai" title="AI">
-            {text('ai.model', 'Model', 'claude/…, google/…, ollama/…, or a bare name with a Base URL.', { placeholder: 'ollama/qwen3:8b' })}
-            {text('ai.vision_model', 'Vision model', 'Looks at pictures when tagging scenes. Empty uses Model.', { placeholder: 'ollama/qwen3-vl:8b' })}
-            {text('ai.base_url', 'Base URL', 'For an OpenAI-compatible server or a remote Ollama.', { placeholder: 'http://localhost:11434/v1' })}
-            {secret('ai.api_key', 'API key', 'Or set FANSCUT_AI_API_KEY.')}
-            {secret('catalogues.tmdb_api_key', 'TMDB key', 'Cast for films outside Plex. Or set FANSCUT_TMDB_API_KEY.')}
-            {num('ai.timeout', 'Timeout', 'Seconds.', { min: 5 })}
+            <AiModels ai={draft.ai} put={put} reset={reset} />
+            {secret('catalogues.tmdb_api_key', 'TMDB key', 'Cast for films outside Plex')}
+            <details className="fcs-more" open={Boolean(saved.ai.base_url)}>
+              <summary>A server of your own</summary>
+              {text('ai.base_url', 'Address', 'Ollama on another computer, or one that speaks like OpenAI', { placeholder: 'http://localhost:11434/v1' })}
+              {secret('ai.api_key', 'Key')}
+              {num('ai.timeout', 'Wait at most', 'Seconds', { min: 5 })}
+            </details>
           </SettingsSection>
         )}
 
@@ -455,7 +458,7 @@ export function Settings({ top }) {
                 })}
               </div>
             </Field>
-            {text('posters.ai_model', 'AI posters', "The key comes from the environment, such as OPENAI_API_KEY. Empty is off.", { placeholder: 'openai/gpt-image-2' })}
+            {text('posters.ai_model', 'AI posters', "Uses the key you added under AI. Empty is off.", { placeholder: 'openai/gpt-image-2' })}
             <Field label="AI quality"><Segmented label="Quality" value={get('posters.ai_quality') ?? 'medium'} options={QUALITY} onChange={(x) => put('posters.ai_quality', x)} /></Field>
           </SettingsSection>
         )}

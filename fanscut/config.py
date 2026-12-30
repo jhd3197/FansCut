@@ -257,7 +257,12 @@ class AICfg(BaseModel):
     model: str = ""
     vision_model: str = ""  # model that looks at frames when tagging; empty = model
     base_url: str = ""
-    api_key: str = Secret()  # secret; prefer FANSCUT_AI_API_KEY over the config file
+    # The key for base_url, and for a provider that has none in `keys`; secret, prefer
+    # FANSCUT_AI_API_KEY over the config file.
+    api_key: str = Secret()
+    # One key per Prompture provider ("openai", "claude", "google"), so the two models may
+    # come from different ones. Masked like any secret (SECRET_MAPS).
+    keys: dict[str, str] = Field(default_factory=dict)
     timeout: int = 120
 
 
@@ -361,6 +366,7 @@ def _m1(raw: dict[str, Any]) -> dict[str, Any]:
 class Config(ConfigBase):
     ENV_FIELDS: ClassVar[dict[str, str]] = ENV_FIELDS
     READ_ONLY: ClassVar[tuple[str, ...]] = READ_ONLY_HTTP
+    SECRET_MAPS: ClassVar[tuple[str, ...]] = ("ai.keys",)
     # Keys GET/PUT /api/settings add to the config; a PUT that sends them back is fine.
     ECHOED: ClassVar[tuple[str, ...]] = ("env_locked", "restart_required", "restart_fields")
     CONFIG_MIGRATIONS: ClassVar[Sequence[FileMigration]] = (_m1,)

@@ -195,7 +195,7 @@ class BuiltInPlex:
 
     def _cover(self, tid: str, film: Path, item: str) -> None:
         # the cut's own first: the one next to the film may be of another cut it was built for
-        picture = self.core.posters.current(tid) or next(
+        picture = self.core.posters.shown(tid) or next(
             (p for p in sorted(film.parent.glob("poster.*"))
              if p.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
         plex = self.core.library.plex()

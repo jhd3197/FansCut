@@ -52,9 +52,9 @@ def poster_ai_discard(core: CoreDep, tid: str, name: str) -> dict[str, Any]:
 @router.get("/timelines/{tid}/poster")
 def poster_file(core: CoreDep, tid: str, own: bool = False,
                 w: int = Query(0, ge=0, le=2000)) -> FileResponse:
-    """The poster picked for the cut, else the one it came with (`own`: only that one); 404
-    when it has none. `w`: a JPEG about that wide, for a page."""
-    p = core.posters.own(tid) if own else core.posters.current(tid)
+    """The poster picked for the cut, else the one it came with (`own`: only that one), else a
+    scene of a trailer, song or short; 404 when it has none. `w`: a JPEG about that wide."""
+    p = core.posters.own(tid) if own else core.posters.shown(tid)
     if p is None:
         raise NotFoundError("this cut has no poster")
     if w and (small := core.art.small(p, w)) != p:
@@ -80,6 +80,12 @@ def poster_use_image(core: CoreDep, tid: str, body: PosterImageBody) -> dict[str
     except (binascii.Error, ValueError) as exc:
         raise AppError("the image is not base64") from exc
     return core.posters.use_image(tid, data, body.kind)
+
+
+@router.post("/timelines/{tid}/poster/scene", dependencies=[Depends(rate_limit("scene", 30, 60))])
+def poster_other_scene(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Another scene of the cut as its poster, picked by chance."""
+    return core.posters.another(tid)
 
 
 @router.delete("/timelines/{tid}/poster")

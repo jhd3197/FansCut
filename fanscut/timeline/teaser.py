@@ -8,6 +8,7 @@ with another cut goes under the movie of that cut, wherever its scenes are from.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import shutil
@@ -17,10 +18,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from marcarr.common.errors import AppError, ClientError
+from marcarr.common.errors import AppError, ClientError, FFmpegError
 
 from ..library.paths import remote_path, tail
 from ..library.service import Library, same_show
+from ..render import subs
 from ..render.plan import safe_name
 from ..virtual import plex as plexes
 from .recipe import cut_type
@@ -29,6 +31,8 @@ if TYPE_CHECKING:
     from marcarr.common.jobs import JobContext
 
     from ..core import Core
+
+log = logging.getLogger(__name__)
 
 TRAILER = "trailer"
 
@@ -48,6 +52,7 @@ KINDS = {TRAILER: Kind("Trailers", "-trailer", "Teaser",
          # one side of the story, up to an hour, watched like a film; any title of its own will do
          "short": Kind("Shorts", "-short", "Short", re.compile(""), stereo=False)}
 FOLDERS = {k.folder for k in KINDS.values()}
+IGNORE = ".plexignore"  # in a folder of a library: what Plex leaves out when it lists the films
 SEASON = re.compile(r"(season|series|staffel|saison|temporada|stagione|specials|s)[\s._-]*\d*",
                     re.I)
 
@@ -88,6 +93,19 @@ def name(doc: dict[str, Any]) -> str:
     return safe_name(title if kind.said.search(title) else f"{title} {kind.word.lower()}")
 
 
+def set_aside(folder: Path) -> bool:
+    """Has Plex leave the trailers and shorts in that folder out of the list of films. It still
+    finds them for the film. Lines somebody wrote there stay. Whether there was one to add."""
+    at = folder / IGNORE
+    was = at.read_bytes() if at.is_file() else b""
+    have = {line.strip() for line in was.splitlines()}
+    new = [line for name in sorted(FOLDERS) if (line := f"{name}/*".encode()) not in have]
+    if new:
+        start = was if not was or was.endswith(b"\n") else was + b"\n"
+        at.write_bytes(start + b"\n".join(new) + b"\n")
+    return bool(new)
+
+
 @dataclass
 class Place:
     title: str  # the film or show
@@ -100,6 +118,7 @@ class Place:
 class Trailers:
     def __init__(self, core: Core):
         self.core = core
+        self._asked: set[str] = set()  # copies without subtitles that were made again
 
     def under(self, doc: dict[str, Any], key: str) -> str:
         """What the teaser goes under. "" = it is a film of its own."""
@@ -228,6 +247,8 @@ class Trailers:
         at = self.place(doc, key)
         ctx.phase(2, 3, f"Copying it into the folder of {at.title}")
         try:
+            if self._is_library(at.remote):
+                set_aside(at.folder)
             copy = self._copy(film, at, doc, before)
         except OSError as exc:
             raise AppError(f"FansCut can't write in {at.folder / KINDS[cut_type(doc)].folder} "
@@ -265,7 +286,7 @@ class Trailers:
         to = box / f"{stem}{film.suffix}"
         half = to.with_name(f"{to.name}.part")  # Plex never sees half a file
         try:
-            shutil.copyfile(film, half)
+            told = self._with_subtitles(film, half)
             os.replace(half, to)
         finally:
             with contextlib.suppress(OSError):
@@ -274,7 +295,44 @@ class Trailers:
             mine.unlink(missing_ok=True)
         now = to.stat()
         return {"copy": str(to), "size": now.st_size, "mtime": now.st_mtime_ns,
-                "made_folder": new or bool(before.get("made_folder"))}
+                "subtitles": told, "made_folder": new or bool(before.get("made_folder"))}
+
+    def _with_subtitles(self, film: Path, to: Path) -> int:
+        """Plex reads no subtitle files next to a trailer or a short, only what is in the video."""
+        try:
+            return subs.copy_with(self.core.cfg.ffmpeg, film, to)
+        except FFmpegError:
+            log.warning("no subtitles in the copy of %s for Plex", film.name, exc_info=True)
+            shutil.copyfile(film, to)
+            return 0
+
+    def _is_library(self, remote: str) -> bool:
+        """Whether that folder is one of a library, as the one of a cut FansCut built is. Plex
+        knows a folder Trailers only inside a film's folder. Right in the library's own it
+        takes it for more films, and each trailer is there twice."""
+        return any(plexes.same_folder(root, remote) for section in self.core.in_plex.sections()
+                   for root in plexes.folders(section))
+
+    def mend(self) -> None:
+        """Up to 0.1.17 a trailer under a cut was a film of its own there too: not any more."""
+        if not self.core.in_plex.set_up():
+            return
+        copies = [i["detail"] for i in self.core.plex_items("cut") if i["detail"].get("copy")]
+        for at in {str(Path(d["copy"]).parent.parent): d for d in copies}.values():
+            with contextlib.suppress(OSError, AppError, ClientError):  # next time, then
+                folder = Path(at["copy"]).parent.parent
+                if folder.is_dir() and self._is_library(at["remote"]) and set_aside(folder):
+                    self.core.in_plex.scan(at["section"], at["remote"])
+        # and it had no subtitles there: the copy is made again, once
+        for item in self.core.plex_items("cut"):
+            at, tid = item["detail"], item["ref"]
+            if "subtitles" in at or tid in self._asked or self._mine(at) is None:
+                continue
+            with contextlib.suppress(OSError, AppError, ClientError):
+                if any(film == Path(at["file"]) and subs.written_for(film)
+                       for film in self.core.built_in_plex.built(tid)):
+                    self._asked.add(tid)
+                    self.core.built_in_plex.submit(tid)
 
     @staticmethod
     def _mine(detail: dict[str, Any]) -> Path | None:

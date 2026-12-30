@@ -1,8 +1,8 @@
 // "Give it a star?", once, when the popcorn crowd has gone down after a cut was got. It never
 // takes the focus or covers the page.
 import { useEffect } from 'react';
-import cheer from '../brand/crowd-cheer.webp';
 import { REPO, starDone } from '../lib/star.js';
+import { Crowd } from './CrowdRow.jsx';
 import './StarAsk.css';
 
 export function StarAsk({ onClose }) {
@@ -14,7 +14,7 @@ export function StarAsk({ onClose }) {
   }, [onClose]);
   return (
     <section className="star-ask" aria-labelledby="star-ask">
-      <img src={cheer} alt="" width="2160" height="555" />
+      <Crowd mood="sit" rows={2} />
       <h2 id="star-ask">Do you like FansCut?</h2>
       <p>It’s free. A star on GitHub helps other people find it.</p>
       <div className="star-does">

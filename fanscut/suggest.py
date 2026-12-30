@@ -27,6 +27,8 @@ from .art import art_ref
 # resolve(src, source_entry) -> (file, duration, error_reason | None)
 Resolver = Callable[[str, dict[str, Any]], tuple[str | None, float | None, str | None]]
 
+NO_AUDIO = "no preferred audio language, or unreadable"
+
 
 def _status(n_sources: int, missing: list[dict[str, str]]) -> str:
     """A missing audio language leaves the source usable; a missing file does not."""
@@ -97,7 +99,7 @@ def from_collection(name: str, movies: list[Any], lang_missing: list[str],
     gid = gid or name
     years = sorted(m.year or 0 for m in movies)
     out = []
-    missing = [{"src": t, "reason": "no preferred audio language"} for t in lang_missing]
+    missing = [{"src": t, "reason": NO_AUDIO} for t in lang_missing]
     out.append({
         "id": f"merge:{gid}", "kind": "collection_merge", "category": "Joined films",
         "name": name, "art": [art_ref(m) for m in movies],
@@ -134,7 +136,7 @@ def canon_cut(series_title: str, key: str, n_filler: int, n_episodes: int,
     if n_filler <= 0:
         return None
     missing = [{"src": e, "reason": "no file"} for e in files_missing]
-    missing += [{"src": e, "reason": "no preferred audio language"} for e in lang_missing]
+    missing += [{"src": e, "reason": NO_AUDIO} for e in lang_missing]
     n = max(n_episodes, 1)
     return {"id": f"canon:{key}", "kind": "canon_cut", "category": "Anime",
             "name": series_title, "art": [art or key], "keys": [key],

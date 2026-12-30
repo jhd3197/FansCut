@@ -1,6 +1,6 @@
 /* My cuts: the posters. */
 
-.mycuts-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 210px)); gap: 24px; }
+.mycuts-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(max(190px, 8vw), 100%), 1fr)); gap: 24px; }
 @media (max-width: 480px) { .mycuts-grid { grid-template-columns: 1fr 1fr; gap: 20px 14px; } }
 .mycuts-card { display: flex; flex-direction: column; min-width: 0; }
 .mycuts-link { display: block; color: var(--porcelain); text-decoration: none; }

@@ -27,6 +27,7 @@ def _jpeg(color: str = "red") -> bytes:
 
 
 class FakeDriver:
+    made: list = []
     calls: list = []
     refuse = False
 
@@ -60,7 +61,8 @@ def pc(cfg, tmp_path, monkeypatch):
             "signals": {"no-face": [[18.0, 22.0], [30.0, 36.0]]}})
         import prompture.drivers.img_gen_registry as reg
 
-        monkeypatch.setattr(reg, "get_img_gen_driver_for_model", lambda model: FakeDriver())
+        monkeypatch.setattr(reg, "get_img_gen_driver_factory",
+                            lambda provider: lambda model, **kw: FakeDriver.made.append(kw) or FakeDriver())
         c.core = core
         yield c
 

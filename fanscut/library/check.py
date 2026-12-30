@@ -314,7 +314,7 @@ class LibraryChecker:
 
     def movie_files(self, m: Movie) -> list[str]:
         """Every video file behind a movie (folder movies may hold several)."""
-        if m.source == "folder" and m.file:
+        if m.source == "folder" and m.file and m.alone:
             return [str(p) for p in scan._videos(Path(m.file).parent)]
         return [m.file] if m.file else []
 

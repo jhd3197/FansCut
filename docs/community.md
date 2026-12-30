@@ -44,17 +44,22 @@ If someone sent you the GitHub address of a cut, paste it into the search at the
 that page. The cut opens with what it takes from each film, and **Make this
 movie** does the rest: it adds the cut, lines up your files, builds the movie and puts it in
 Plex if Plex is set up. If FansCut finds the finished movie in the output folder
-already, it doesn't build it again.
+already, it doesn't build it again. If your files have sound in several languages, choose one next to
+the button. FansCut keeps that for the next cut.
 
-A film is found by its TMDB id. Virtual movies also find it by title and year, for a library
-of plain folders. Your release can be another one than the sharer's; the fingerprints find
+A film is found by its TMDB id, and a show by its number at TheTVDB. Plain folders only have names,
+so FansCut asks [TVmaze](https://www.tvmaze.com) what the show with that number is called, and looks
+for a folder with that name. If yours has another name, put the number in it, like
+`My name for it {tvdb-12345}`. Virtual movies also find a film by title and year. Your release can be another one than the sharer's; the fingerprints find
 the same places in it.
 
 A trailer you add goes [under its film in Plex](timelines.md#trailers-songs-and-shorts-go-under-their-film)
 once you built it.
 
 If the cut comes with shorts, songs or trailers, its page lists them under **More from** and its name.
-**Make it** makes that one and nothing else. From five on, each kind has a heading.
+**Make it** makes that one and nothing else. **Make all** makes the ones that aren't made yet, the
+shortest first, and says how long that takes. In Plex they go under the cut. From five on, each kind
+has a heading.
 
 ## Shorts, songs and trailers in the same repository
 
@@ -82,7 +87,7 @@ The main cut lists them, in the order people see them:
   | `"short"` | One side of the story, up to about an hour. People watch it next to the movie |
   | `"song"` | Scenes over a song or a speech from the film |
   | `"trailer"` | A trailer or a teaser |
-  | `"movie"`, or none | Another movie |
+  | `"movie"`, or none | Another movie, such as the second part of a long story. It has a page of its own, with the same choices as the main cut. **Make all** leaves it out |
 
 - **Everything else is as in any [cut file](timelines.md).** Each has its own title, films and
   fingerprints. An extra can't have extras.
@@ -114,7 +119,9 @@ more when you open a link to a cut it doesn't know yet. The service is in this r
 | `GET /api/community` | The shared cuts, what you have for each, and which of yours to ask about |
 | `GET /api/community/{id}` | One of them |
 | `POST /api/community/{id}/add` | Make it from your files |
-| `GET /api/cuts/extras?url=` | The shorts, songs and trailers in the repository of a cut |
+| `GET /api/cuts/look?url=` | What a cut in a repository takes from your files, and how long it takes to make. With `&extra=cuts/trailer.cut.json`, another cut there |
+| `GET /api/cuts/extras?url=` | The other cuts in the repository of a cut |
+| `POST /api/cuts/extras` | Make all the shorts, songs and trailers that aren't made yet: `{"url": "", "to_plex": true}`. Answers with the ones that `started` and that `failed` |
 | `POST /api/cuts/make` | Make a cut from a repository: `{"url": ""}`, and `"extra": "cuts/trailer.cut.json"` for one of those |
 | `DELETE /api/community/{id}` | Take your own one down |
 | `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |

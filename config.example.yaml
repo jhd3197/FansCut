@@ -44,7 +44,7 @@ library:
   folder:
     path: ""             # plain mode: one subfolder per series, no Sonarr needed; "{tvdb-555}" sets the id
   movies:
-    path: ""             # one subfolder per movie; "{tmdb-555}" in the name sets the id
+    path: ""             # films, each in a folder or not; "{tmdb-555}" in the name sets the id
   # Sonarr/Plex report paths as they see them. If FansCut sees the same files
   # somewhere else, map the prefix (longest match wins).
   path_mappings: []
@@ -97,6 +97,7 @@ ai:                      # cuts from notes and scene tagging, through Prompture
   vision_model: ""       # looks at frame grids when tagging; empty = model (e.g. ollama/qwen3-vl:8b)
   base_url: ""           # OpenAI-compatible endpoint for a bare model name, e.g. http://localhost:11434/v1
   api_key: ""            # prefer the FANSCUT_AI_API_KEY env var over this file
+  keys: {}               # one key per provider, e.g. {claude: sk-..., openai: sk-...}
   timeout: 120
 
 marcarr:                 # the Marcarr server that analyses films (shots, scenes, faces, tags)

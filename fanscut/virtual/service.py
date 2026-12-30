@@ -1177,8 +1177,9 @@ class VirtualService:
         except OSError:
             beside = []
         if len(beside) > 1:
-            shared = any(x.file and x.file != m.file and os.path.dirname(x.file) == folder
-                         and (x.title, x.year) != (m.title, m.year) for x in movies)
+            shared = not m.alone or any(
+                x.file and x.file != m.file and os.path.dirname(x.file) == folder
+                and (x.title, x.year) != (m.title, m.year) for x in movies)
             title = known.norm(m.title)
             out += [os.path.join(folder, p) for p in beside
                     if (not shared or known.norm(p).startswith(title))
@@ -1196,7 +1197,7 @@ class VirtualService:
     def length(self, path: str) -> float | None:
         try:
             return self.core.prober(path).get("duration") or None if path else None
-        except (OSError, AppError):
+        except (OSError, AppError, FFmpegError):
             return None
 
     def pick(self, wanted: list[tuple[str, Any, str]], intermission: bool,

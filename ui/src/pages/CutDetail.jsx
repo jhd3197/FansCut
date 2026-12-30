@@ -100,7 +100,7 @@ function useCutJobs(id) {
 
 // The cut's AI poster takes and its chosen poster, polled while a take is being drawn.
 export function useAiPoster(id) {
-  const st = useApi(`/timelines/${enc(id)}/poster/ai`, { quiet: true });
+  const st = useApi(id ? `/timelines/${enc(id)}/poster/ai` : null, { quiet: true });
   usePoll(st.reload, 2000, st.data?.task?.status === 'running');
   return st;
 }
@@ -157,11 +157,29 @@ function TitleCanvas({ title, sub, label }) {
 
 // The cut's own poster, else the posters of the films it is made from, else its title. Nothing
 // is drawn until it is known which.
-function CutPoster({ id, ai, title, sub }) {
+export function CutPoster({ id, ai, title, sub }) {
   const label = `${title} poster`;
+  const [failed, setFailed] = useState('');
+  const now = ai.data?.chosen;
   if (!ai.data && !ai.error) return <div className="cutp-poster" />;
-  if (ai.data?.chosen) return <img className="cutp-poster" src={chosenUrl(id, ai.data.chosen)} alt={label} />;
+  if (now && failed !== now) return <img className="cutp-poster" src={chosenUrl(id, now)} alt={label} width="600" height="900" onError={() => setFailed(now)} />;
   return <ArtPoster keys={ai.data?.art} layout="split" fallback={<TitleCanvas title={title} sub={sub} label={label} />} />;
+}
+
+// Under the poster. A picture from a scene changes with one press; everything else is chosen.
+export function PosterTools({ id, ai, onChoose }) {
+  const { act, busy } = useAct();
+  const scene = /^(scene|frame)-/.test(ai.data?.chosen || '');
+  const another = () => act(async () => {
+    await api(`/timelines/${enc(id)}/poster/scene`, { method: 'POST' });
+    await ai.reload();
+  });
+  return (
+    <div className="cutp-tools">
+      {scene && <button type="button" className="btn btn-sm" disabled={busy} onClick={another}>{busy ? 'Looking' : 'Another scene'}</button>}
+      <button type="button" className={`btn btn-sm${scene ? ' btn-quiet' : ''}`} onClick={onChoose}>{scene ? 'Choose' : 'Change poster'}</button>
+    </div>
+  );
 }
 
 export function PosterCanvas({ srcs, layout = 'frame', title, sub, label = 'Poster' }) {
@@ -196,7 +214,7 @@ function PosterPicker({ id, title, sub, stills, ai, onClose }) {
   const running = task?.status === 'running';
   const [pick, setPick] = useState(() => {
     if (chosen.startsWith('own-')) return { kind: 'own' };
-    if (chosen.startsWith('frame-')) return { kind: 'frame' };
+    if (/^(scene|frame)-/.test(chosen)) return { kind: 'frame' };
     if (chosen.startsWith('title-')) return { kind: 'title' };
     if (chosen) return { kind: 'ai', name: chosen };
     return data.takes[0] ? { kind: 'ai', name: data.takes[0].name } : { kind: 'title' };
@@ -319,6 +337,21 @@ function PosterPicker({ id, title, sub, stills, ai, onClose }) {
       </div>
     </Dialog>
   );
+}
+
+const stillsOf = (id, segs) => segs.map((s) => {
+  const [t] = stillTimes(s.seg.start, s.seg.end, 1);
+  return { src: frameUrl(id, s.seg.src, t), t, scene: s.n, source: s.seg.src };
+});
+const posterLine = (doc, total) => [doc.series?.title, total ? `${Math.max(1, Math.round(total / 60))} m` : ''].filter(Boolean).join(' · ');
+
+// The picker on a page that doesn't have the cut's scenes.
+export function ChoosePoster({ id, ai, onClose }) {
+  const doc = useApi(`/timelines/${enc(id)}`).data?.doc;
+  const segs = useMemo(() => flatSegments(doc).segs, [doc]);
+  const stills = useMemo(() => stillsOf(id, segs), [id, segs]);
+  if (!doc || !ai.data) return null;
+  return <PosterPicker id={id} title={doc.title} sub={posterLine(doc, segs.reduce((t, s) => t + s.dur, 0))} stills={stills} ai={ai} onClose={onClose} />;
 }
 
 // n items spread evenly over a list.
@@ -546,10 +579,7 @@ export function CutDetail() {
   const filmOf = useMemo(() => filmsBySource(doc, films.data?.films), [doc, films.data]);
   const srcOrder = useMemo(() => [...new Set(segs.map((s) => s.seg.src))], [segs]);
   const colour = useMemo(() => filmColours(srcOrder), [srcOrder]);
-  const stills = useMemo(() => segs.map((s) => {
-    const [t] = stillTimes(s.seg.start, s.seg.end, 1);
-    return { src: frameUrl(id, s.seg.src, t), t, scene: s.n, source: s.seg.src };
-  }), [id, segs]);
+  const stills = useMemo(() => stillsOf(id, segs), [id, segs]);
 
   // a finished sync or build changes the report and the cut's files
   const lastSync = jobs.sync?.status;
@@ -567,7 +597,7 @@ export function CutDetail() {
   const url = repoUrl(credits);
   const name = (src) => filmOf[src]?.title || doc.sources[src]?.note || src;
   const n = Math.min(Math.max(Number(scene) || 1, 1), Math.max(segs.length, 1));
-  const posterSub = [franchise, total ? `${Math.max(1, Math.round(total / 60))} m` : ''].filter(Boolean).join(' · ');
+  const posterSub = posterLine(doc, total);
   const plex = Boolean(settings.data?.library?.plex?.url);
 
   return (
@@ -577,7 +607,6 @@ export function CutDetail() {
         <MoreMenu LinkAs={Link} items={[
           ['Find scenes', { to: `/cuts/${enc(id)}/find` }],
           segs.length > 0 && ['Ask your AI to change it', { to: askTo({ cut: id }) }],
-          ['New poster', () => setPosterOpen('1')],
           segs.length > 0 && inEffectCraft.data?.ready && ['Open in EffectCraft', { to: `/cuts/${enc(id)}/effectcraft` }],
           segs.length > 0 && ['Save for a video editor', () => saveForEditor(id)],
         ]} />
@@ -585,6 +614,7 @@ export function CutDetail() {
       <div className="cutp">
       <aside className="cutp-side" aria-label="Poster and details">
         <CutPoster id={id} ai={ai} title={doc.title} sub={posterSub} />
+        <PosterTools id={id} ai={ai} onChoose={() => setPosterOpen('1')} />
         <dl className="cutp-dl">
           {credits.author && <div><dt className="lab">Made by</dt><dd>{credits.author}</dd></div>}
           {credits.based_on && <div><dt className="lab">Based on</dt><dd>{credits.based_on}</dd></div>}

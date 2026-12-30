@@ -49,7 +49,8 @@ category "Teaser" or "Trailer", and that still counts.
 - **Made from one film or one show,** it goes under that one.
 - **[In the repository of a cut](community.md#shorts-songs-and-trailers-in-the-same-repository),** it goes
   under the movie you made from that cut. If that movie isn't in Plex yet, the trailer waits and is
-  added with it.
+  added with it. A small file `.plexignore` in that movie's folder keeps Plex from listing the trailer
+  as a movie too.
 - **Made from several films, on its own,** it is a film to Plex, like any other cut.
 
 The film needs a folder of its own, and FansCut must be allowed to write in it. In a
@@ -144,7 +145,7 @@ For what changed from one version of a cut to the next, use the releases of its 
 ## Movies as sources
 
 Timeline sources can also be **movies** (Radarr, Plex movie sections, or a
-movies folder with one subfolder per movie): a source keyed `M<tmdb id>` with
+[movies folder](configuration.md#library)): a source keyed `M<tmdb id>` with
 `{"kind": "movie", "tmdb": 27205, "edition": "extended"}`. If a scene's
 anchors don't exist in your edition (theatrical vs extended), sync marks the
 segment "not in your edition" and the render skips it with a warning.
@@ -210,7 +211,9 @@ follow the cut as Plex sidecars (forced tracks stay forced). They go with what y
 a line borrowed from another scene (`audio.src`) brings its subtitle, and a J-cut or L-cut
 moves it with the sound. A film without a text track in a language gets it from a file next to
 it, named `Film.en.srt`, `Film.en.forced.srt` or `Film.en.sdh.srt`; picture subtitles (PGS,
-VobSub) can't follow a cut. With `render.effectcraft_cli` set, segment grades go through
+VobSub) can't follow a cut. A trailer, a song or a short
+that goes under its film in Plex has them in the video instead, because Plex reads no files next
+to those. With `render.effectcraft_cli` set, segment grades go through
 [EffectCraft](https://github.com/storytold/effectcraft) instead.
 
 ## Scenes over a sound

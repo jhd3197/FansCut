@@ -391,7 +391,9 @@ def all_cuts(core: Core) -> dict[str, Any]:
             "type": cut_type(doc),
             "category": doc.get("category", ""), "tagline": doc.get("tagline", ""),
             "repo": installs.get(r["id"], ""),
-            "poster": str(own.stat().st_mtime_ns) if own else "",
+            # "scene": made from one when it is asked for, with its films' posters until then
+            "poster": str(own.stat().st_mtime_ns) if own
+            else "scene" if core.posters.scenes.wanted(doc) else "",
             "art": [] if own else posters.of_cut(doc, r["series_key"]),
             "synced": core.db.one("SELECT 1 FROM timeline_syncs WHERE timeline_id = ?",
                                   (r["id"],)) is not None})
