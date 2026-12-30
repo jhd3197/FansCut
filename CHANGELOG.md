@@ -6,6 +6,12 @@ A cut made from the episodes of a show finds them in a plain folder, without Ple
 its page said that all of them were missing. The page also says which show it needs, speaks of
 episodes and not of films, and opens faster for a long show.
 
+A plain folder of shows can have more kinds of file names. "Season 2" in a folder's name counts now,
+so a season whose files start again at 01 is no longer hidden behind season 1, and "036 - Title" and
+"Show 036 [1080p]" are read as well. When the numbers go on from one season's folder to the next, a
+cut finds its episodes there too. Clips in an Extras folder don't take the place of an episode any
+more.
+
 If your files have sound in several languages, you choose one next to the button that makes the
 movie. Before, it took the first one, unless you knew the setting.
 

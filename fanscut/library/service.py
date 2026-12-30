@@ -11,6 +11,7 @@ import os
 import threading
 from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
@@ -318,8 +319,9 @@ class Library:
 
     # -- episodes -------------------------------------------------------------
     def episodes(self, key: str, only: Collection[str] | None = None) -> list[Episode]:
-        """The episodes of a show. `only`: the ids of those whose length is needed. A cut takes a
-        few from a long show, and measuring a file can take a second or more."""
+        """The episodes of a show. `only`: the ids of those a cut takes, when the length of no
+        other is needed: measuring a file can take a second or more. An episode it calls by
+        another number is there a second time, under that one."""
         src, _, ident = key.partition(":")
         if src not in ("sonarr", "plex", "folder") or not ident:
             raise NotFoundError(f"bad series key {key}")
@@ -328,7 +330,12 @@ class Library:
             some = frozenset(only)
             name = f"{name} {' '.join(sorted(some))}"
         eps: list[Episode] = self._cached(name, partial(self._episodes_of, src, ident, some))
-        return eps
+        if only is None:
+            return eps
+        have = {e.id for e in eps}
+        by = {i: e for e in eps for i in e.other_ids if i in only and i not in have}
+        return [*eps, *(replace(e, season=int(i[1:3]), number=int(i[4:]))
+                        for i, e in sorted(by.items()))]
 
     def _episodes_of(self, src: str, ident: str,
                      only: frozenset[str] | None = None) -> list[Episode]:
@@ -343,7 +350,7 @@ class Library:
         else:
             eps = self._plex_episodes(ident)
         if todo := [e for e in eps if e.file and e.duration is None and self.prober
-                    and (only is None or e.id in only)]:
+                    and (only is None or e.id in only or e.other_ids & only)]:
             with ThreadPoolExecutor(scan.READERS) as pool:  # a second or more for each file
                 list(pool.map(self._measure, todo))
         return sorted(eps, key=lambda e: (e.season, e.number))

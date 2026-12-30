@@ -38,10 +38,17 @@ class Episode:
     file: str | None = None  # local path after path mapping; None = not on disk
     duration: float | None = None  # seconds
     air_date: str | None = None
+    also: str = ""  # "S02E01" for a file that is number 36 of a show counted straight through
 
     @property
     def id(self) -> str:
         return f"S{self.season:02d}E{self.number:02d}"
+
+    @property
+    def other_ids(self) -> set[str]:
+        """What a cut may call it, when its maker counts the episodes another way."""
+        counted = f"S01E{self.absolute:02d}" if self.absolute and self.season > 1 else ""
+        return {self.also, counted} - {""}
 
 
 @dataclass

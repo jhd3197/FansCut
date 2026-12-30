@@ -127,7 +127,11 @@ library:
 Any of these can be on at once; a source is on when its `url` or `path` is set.
 
 Folder mode expects one subfolder per series, with files named like
-`Harbor Lights - S01E03.mkv` (or `1x03`, or an absolute number).
+`Harbor Lights - S01E03.mkv` (or `1x03`). A number alone is enough too, as in `03 - Low Tide.mkv`
+or `Harbor Lights - 03 [1080p].mkv`: the season is then the one in the folder's name (`Season 2`)
+or the file's (`Harbor Lights S2 - 03.mkv`), and season 1 without either. Numbers that go on from
+one season's folder to the next stay one long season, and a cut finds its episodes there by season
+as well.
 
 Sonarr and Plex report paths as they see them. If FansCut sees the same files
 somewhere else, map the prefix in `path_mappings` (the longest match wins).
