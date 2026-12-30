@@ -6,6 +6,11 @@ FansCut has no cuts inside it any more. The ready-made joined movies come from t
 like every other cut, so new ones appear without a new FansCut. It keeps the ones it read last for
 when you are offline. Movies you already made from them stay as they are.
 
+**Plex gets the new version of a trailer, song or short.** When FansCut made one again, Plex kept the
+old one, with the old scenes and without the new subtitles. FansCut now takes the old one out first,
+and checks that Plex has read the new one. Where Plex still has an old one, FansCut replaces it by
+itself.
+
 ## 0.1.18
 
 **A cut shows what you get before you make it.** Its page plays the movie from your own films, scene
