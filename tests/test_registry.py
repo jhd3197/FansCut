@@ -221,10 +221,13 @@ def test_the_server_starts_and_stops_with_marcarr_unreachable(tmp_path, cfg, mon
 
     monkeypatch.setattr(registry, "RETRY_FIRST", 0.01)
     started = threading.Event()
+    stopped = threading.Event()
 
-    def never(*a, **k):
+    def never(*args, stop, **kwargs):
         started.set()
-        time.sleep(30)
+        if stop.wait(30):
+            stopped.set()
+        raise TimeoutError("Marcarr did not answer")
 
     monkeypatch.setattr(registry, "register_app", never)
     cfg.marcarr.url = URL
@@ -233,6 +236,7 @@ def test_the_server_starts_and_stops_with_marcarr_unreachable(tmp_path, cfg, mon
         assert c.get("/healthz").status_code == 200
         assert started.wait(5)
         assert c.get("/api/doctor").json()["checks"][-1]["name"] == "marcarr"
+    assert stopped.wait(5)
     assert time.monotonic() - t0 < 10
 
 

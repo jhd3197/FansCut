@@ -3,13 +3,7 @@ name: CodeQL
 # Static analysis of the Python package, the UI's JavaScript and these
 # workflows. Results land in the repo's Security tab (code scanning).
 on:
-  pull_request:
-    paths:
-      - 'fanscut/**'
-      - 'ui/src/**'
-      - '.github/workflows/**'
-  push:
-    branches: [dev]
+  workflow_call:
   schedule:
     - cron: '17 4 * * 1'  # weekly, for newly published queries
 

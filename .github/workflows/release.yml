@@ -1,57 +1,109 @@
 name: Release
 
-# Tag a final version on main (vX.Y.Z) to publish: GitHub release (notes,
-# standalone assets, SHA256SUMS) and GHCR tags latest / X.Y.Z / X.Y /
-# sha-<full 40-char commit SHA>. The release is created by
-# github-actions[bot] from this workflow.
-#
-# A push to dev (publish_dev_images + dev_docker_only) publishes only
-# ghcr.io/jhd3197/fanscut:dev, :{next}.devN and sha-<full SHA>. It skips the
-# standalone matrix and does not create a GitHub release.
-#
-# To validate the full standalone matrix without publishing anything, run this
-# workflow from the Actions tab (workflow_dispatch). Dry-run is the default
-# and does not create a tag or a release. simulate_dev_push (dry-run only)
-# instead exercises the docker-only dev-image path on this branch: the image
-# is built and not pushed.
-#
-# The heavy matrix does not run on pull requests. See docs/RELEASING.md.
-
 on:
   push:
-    tags: ["v*.*.*"]
     branches: [dev]
+    tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: "Build and smoke-test every standalone asset as workflow artifacts. No tag, GitHub release, PyPI, or GHCR publish."
-        type: boolean
-        default: true
-      simulate_dev_push:
-        description: "Dry-run the docker-only dev-image path on this branch: container build only, nothing pushed."
-        type: boolean
-        default: false
+      build:
+        description: Dry run only. For quick or full tests use CI.
+        type: choice
+        options: [sample, all, container]
+        default: sample
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
+
+# Stable tags share a queue so an older run can't race a newer release.
+# Never interrupt a publication. The image job rechecks the dev head.
+concurrency:
+  group: release-${{ startsWith(github.ref, 'refs/tags/') && 'stable' || github.run_id }}
+  queue: max
 
 jobs:
-  backend:
-    uses: ./.github/workflows/backend-ci.yml
+  preflight:
+    name: Verify push and find matching PR checks
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-  frontend:
-    uses: ./.github/workflows/frontend-ci.yml
+      actions: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+      image: ${{ steps.plan.outputs.image }}
+      stable: ${{ steps.plan.outputs.stable }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: plan
+        env:
+          PREFLIGHT: 'true'
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ci_plan.py
+
+  verify:
+    needs: preflight
+    if: needs.preflight.outputs.reuse == 'false'
+    uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-  browser:
-    uses: ./.github/workflows/e2e.yml
+      pull-requests: read
+      security-events: write
+    with:
+      full: ${{ needs.preflight.outputs.stable == 'true' }}
+
+  ready:
+    needs: [preflight, verify]
+    if: ${{ !cancelled() && github.event_name == 'push' && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a matching PR result or successful fresh checks
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          REUSED: ${{ needs.preflight.outputs.reuse }}
+          FRESH: ${{ needs.verify.result }}
+        run: |
+          test "$PREFLIGHT" = success
+          case "$REUSED/$FRESH" in
+            true/skipped|false/success) ;;
+            *) echo "::error::CI was not verified"; exit 1 ;;
+          esac
+
+  image:
+    needs: [preflight, ready]
+    if: |
+      !cancelled() && needs.ready.result == 'success' &&
+      (needs.preflight.outputs.stable == 'true' || needs.preflight.outputs.image == 'true')
+    uses: ./.github/workflows/docker-ci.yml
     permissions:
       contents: read
-  release:
-    needs: [backend, frontend, browser]
-    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.11
+      packages: write
+    with:
+      mode: ${{ needs.preflight.outputs.stable == 'true' && 'stable' || 'dev' }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  container-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.build == 'container'
+    uses: ./.github/workflows/docker-ci.yml
+
+  # Marcarr builds, smoke-tests and checksums the downloads. FansCut owns
+  # publication so no registry alias can move before the draft is verified.
+  downloads:
+    needs: ready
+    if: |
+      !cancelled() && (
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && needs.ready.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.build != 'container')
+      )
+    uses: jhd3197/marcarr/.github/workflows/release-reusable.yml@32783acce48dd69b6b44831dd4a473b5e44bef93 # v0.3.11
+    # The caller must allow the declared permissions even for Marcarr's
+    # skipped publisher jobs. No publishing input or secret is passed here.
     permissions:
       contents: write
       packages: write
@@ -61,47 +113,70 @@ jobs:
       python_module: fanscut
       version_path: fanscut/__init__.py
       extras: ""
-      image_name: fanscut
-      image_title: FansCut
-      image_description: "Fan cuts of the movies and shows you own, built locally"
+      dry_run: true
+      publish_ghcr: false
       publish_pypi: false
-      publish_ghcr: true
-      publish_dev_images: true
-      dev_branch: dev
-      # Dev pushes build only the GHCR :dev image (skip standalone, SUMS, PyPI,
-      # GitHub release). A workflow_dispatch dry run still runs the full matrix
-      # and publishes nothing, unless simulate_dev_push is set (image built,
-      # not pushed). Tag releases are unchanged.
-      dev_docker_only: true
-      # workflow_dispatch is the dry-run path. A tag or dev-branch push is not.
-      dry_run: ${{ github.event_name != 'push' }}
-      # Dispatch with simulate_dev_push is always a dry run, so the reusable
-      # workflow builds the dev image and never pushes it.
-      simulate_dev_push: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_dev_push }}
-      # "main" only for tag pushes; a push to dev must not name assets "main".
-      asset_branch: ${{ startsWith(github.ref, 'refs/tags/') && 'main' || github.ref_name }}
+      publish_dev_images: false
+      asset_branch: ${{ github.event_name == 'push' && 'main' || github.ref_name }}
       health_path: /healthz
       ui_path: ui
       ui_dir: fanscut/ui
       default_port: "6464"
       data_dir_env: FANSCUT_DATA_DIR
       smoke_imports: fanscut.server,numpy,PIL,prompture
-      # Builds two small cuts with every download's own Python and FFmpeg.
       smoke_script: scripts/release_smoke.py
       installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"
-      platforms: all
-    secrets:
-      PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      platforms: ${{ inputs.build == 'sample' && 'linux-x64,win-x64,osx-arm64' || 'all' }}
 
-  # The release is created with GITHUB_TOKEN, so a release event would not
-  # start another workflow. Wait for the actual tag publish instead.
-  winget:
-    needs: release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'jhd3197/FansCut'
+  publish:
+    needs: [image, downloads]
+    if: |
+      !cancelled() && needs.image.result == 'success' && needs.downloads.result == 'success' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-all
+          path: assets
+      - name: Verify all downloads and publish the completed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          python3 .github/scripts/publish_release.py assets
+
+  promote:
+    needs: [image, publish]
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Promote the smoke-tested digest
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: python3 .github/scripts/ci_images.py promote stable "$DIGEST"
+
+  winget:
+    needs: promote
+    if: ${{ !cancelled() && needs.promote.result == 'success' }}
     uses: ./.github/workflows/winget.yml
     secrets:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}

@@ -1,47 +1,64 @@
 # Releasing FansCut
 
-Releases follow the shared pipeline in [Marcarr's
-RELEASING.md](https://github.com/jhd3197/marcarr/blob/dev/docs/RELEASING.md):
-auto-generated notes, a `github-actions` publisher, standalone downloads with
-checksums, and a GHCR image. FansCut is not published to PyPI.
+Feature PRs target `dev`. Use a regular merge for the promotion from this
+repository's `dev` to `main`. Only a final version tag on that merge publishes
+a stable release. Never force-push, move a version tag or create a release by hand.
 
-Nothing goes to `main` except through this path. Feature work stays on `dev`.
-Do not force-push. `main` only accepts a regular merge of a `dev` → `main` PR
-from this repository (the Main Promotion check enforces that).
+## What runs when
+
+| Event | Checks and outputs |
+| --- | --- |
+| PR into dev | Quick CI runs Ruff, mypy, Python 3.11 without the FFmpeg group, UI lint, types, Vitest and the Node worker tests. Application changes add two short render tests. Render changes get the render module tests instead. UI and server changes add Playwright against a single UI build. Other checks cover relevant Docker, workflow, docs and CodeQL changes. |
+| Push to dev | Reuse the successful PR result for the same tree, otherwise run quick checks here. For image changes, publish a tested multi-platform dev image. Skip a new image for docs or tests alone if the preceding push already succeeded. |
+| PR from dev to main | Promotion CI runs on the proposed merge. It checks the final version and changelog, Python 3.11, 3.12 and 3.13 with FFmpeg and 85% coverage on each, UI and worker tests, Chromium, Docker startup, docs, links, actionlint and CodeQL. |
+| Merge to main | No new build. Tag the merge when ready. |
+| Push of vX.Y.Z | Verify the promotion and reuse its test result if the tree matches. Build and check all downloads and the registry image, publish the finished draft, promote the image digest and run WinGet. |
+
+The required `gitleaks` job still scans every PR. Its final step also checks
+that **Quick CI** or **Promotion CI** passed. A cancelled or unexpectedly
+skipped check fails the gate. **Require dev source** remains required on main.
+These names preserve the current GitHub rulesets.
+
+The test result records the **PR number and Git tree** of the checkout that
+passed. Release looks up the merged PR and its CI run on the same repository
+and head commit. Quick results cannot stand in for full results. Missing or
+stale evidence runs the appropriate suite again. A tag on the wrong commit or
+an unverified commit fails before any build starts.
 
 ## Cutting a release
 
-1. On `dev`, set `__version__` in `fanscut/__init__.py` to the final `X.Y.Z`
-   (not a `.dev0`) and turn the changelog's **Unreleased** section into
-   `## X.Y.Z`. Open a PR into `dev` and regular-merge it when CI is green.
-2. Open a `dev` → `main` PR. Regular-merge it when the push-to-`dev` CI for
-   that commit is green.
-3. Tag the merge commit on `main` and push the tag:
-   ```
-   git tag -a vX.Y.Z <main-sha>
+1. On a branch from `dev`, set `__version__` in `fanscut/__init__.py` to the
+   final `X.Y.Z`. Rename the first changelog section from `## Unreleased` to
+   `## X.Y.Z`. Regular-merge that PR into `dev` once green.
+2. Open a `dev` → `main` PR. Wait for **Promotion CI**, **gitleaks** and
+   **Require dev source**. Merge with a regular merge commit.
+3. Tag the GitHub-verified merge at the current tip of `main`.
+   ```bash
+   git fetch origin main
+   git tag -a vX.Y.Z origin/main -m "FansCut X.Y.Z"
    git push origin vX.Y.Z
    ```
-   Do **not** create the GitHub release by hand. The tag-push workflow, running
-   as `github-actions[bot]`, verifies the tag (it must be on `main` and the
-   commit must be GitHub-verified), builds every standalone asset, publishes
-   GHCR, and creates the GitHub release with generated notes and the assets
-   attached.
-4. Check the [release](https://github.com/jhd3197/FansCut/releases),
-   `ghcr.io/jhd3197/fanscut:X.Y.Z` (also `X.Y` and `latest`, same multi-arch
-   digest), and that each asset has a matching `.sha256` plus a combined
-   `SHA256SUMS`.
-5. Merge `main` back into `dev` with a regular PR, then set `__version__` on
-   `dev` to the next `.dev0` (for example `0.1.7.dev0`).
+4. Check the [release](https://github.com/jhd3197/FansCut/releases), the ten
+   downloads with individual checksums and `SHA256SUMS`. Confirm the version,
+   minor version, commit and `latest` image tags share the tested digest.
+5. Merge `main` back into `dev` with a regular PR. Start the next `.dev0`
+   version and a new `## Unreleased` section.
 
-A push to `dev` still publishes `ghcr.io/jhd3197/fanscut:dev`, a
-`:{next}.devN` tag, and `sha-<full 40-char commit SHA>` (see
-`publish_dev_images` below). With `dev_docker_only`, that run builds only the
-image: it skips the standalone matrix and does not create a GitHub release.
+## Recovering a failed publish
 
-0.1.5 and earlier were cut the old way: a merge into `main` auto-bumped the
-patch version and created the GitHub release. From the first release that
-includes this pipeline, a `vX.Y.Z` tag on `main` is what starts a stable
-publish, and the version in `fanscut/__init__.py` is the source of truth.
+In Actions, open the original tag run and choose **Re-run failed jobs**.
+Keep the same tag and successful build artifacts. The shared workflow retains
+`standalone-all` for seven days. A fresh build may produce different bytes.
+
+- If packaging fails, the tested Docker candidate has no public version or
+  moving tag. Resolve the build failure before publishing.
+- If an upload fails, the draft stays unpublished. A retry checks uploaded
+  sizes and SHA-256 digests and uploads only missing assets. Investigate any
+  conflict before retrying. Existing published files are never overwritten.
+- If registry promotion fails after GitHub publication, retry the promotion
+  job with its original digest. It checks the current release before moving
+  aliases. Do not rebuild the downloads or delete the GitHub release.
+- If WinGet fails, rerun that job separately.
 
 ## WinGet
 
@@ -75,30 +92,26 @@ the tag and assets in place. The `winget-manifest` artifact contains the
 files for manual submission if needed. Microsoft reviews each version before
 it becomes available through WinGet.
 
-## Dry-run (no publish)
+## Dry runs
 
-On the Actions tab, run **Release** with `workflow_dispatch`. That is always a
-dry run: it builds and smoke-tests the full standalone matrix from the branch
-you select, and uploads the artifacts (`standalone-all`, including
-`SHA256SUMS`). It does not create a tag, a GitHub release, or a GHCR publish.
+In Actions, use **CI** to run quick checks or select **Run all promotion
+checks** for the full test suite. Use **Release** to try packaging from any
+branch including `dev`. Manual runs never push images, tag commits, create
+releases or submit to WinGet.
 
-`dev` is the exception: with `dev_docker_only`, a dry run on `dev` builds only the
-container image, so no download is tested. To try the downloads before a release,
-run it on a branch that is at the same commit as `dev`.
+```bash
+gh workflow run ci.yml --ref dev -f full=false
+gh workflow run ci.yml --ref dev -f full=true
+gh workflow run release.yml --ref dev -f build=container
+gh workflow run release.yml --ref dev -f build=sample
+gh workflow run release.yml --ref dev -f build=all
+```
 
-To dry-run the docker-only dev-image path from a feature branch (the same
-path a push to `dev` uses), check **simulate_dev_push**. The reusable
-workflow builds the image and never logs in or pushes. That input is dry-run
-only: a run with `dry_run: false` fails fast. Until this input exists on
-`main`, dispatch it with the CLI against a branch that already has the field.
-
-From the CLI: `gh workflow run release.yml --ref your-branch -f dry_run=true`. Add
-`-f simulate_dev_push=true` for the docker-only path. Any other branch works once
-this workflow exists on the default branch (`main`). The branch part of
-asset names is sanitized to `[A-Za-z0-9._-]`.
-
-The heavy matrix does **not** run on pull requests. Everyday CI stays the
-existing unit tests, UI checks, Docker smoke, and secret scan.
+The sample builds Linux x64, Windows x64 and Apple Silicon downloads.
+The full run covers all seven platform targets. Download `standalone-all`
+from that run to check the files. The container preview runs a local amd64
+build and smoke test on the runner. New manual inputs become available when
+the workflows reach the default branch.
 
 ## Release notes and PR labels
 
@@ -116,40 +129,17 @@ you.
 
 ## How the workflow is wired
 
-`.github/workflows/release.yml` calls
-`jhd3197/marcarr/.github/workflows/release-reusable.yml@v0.3.11`.
-`pipeline_ref` is omitted so it defaults to that same tag.
+FansCut calls [Marcarr v0.3.11](https://github.com/jhd3197/marcarr/blob/v0.3.11/.github/workflows/release-reusable.yml)
+by commit SHA in dry-run mode only. Marcarr builds the packaged UI and wheel
+once for all downloads, runs `scripts/release_smoke.py` with each distribution's
+own Python and FFmpeg, and produces the combined checksums. FansCut checks
+the exact asset names and bytes locally and on the GitHub draft. FansCut
+does not publish to PyPI.
 
-A tagged `vX.Y.Z` release publishes GHCR as `latest`, `X.Y.Z`, `X.Y`, and
-`sha-<full 40-char commit SHA>`.
-
-FansCut-specific inputs:
-
-- `health_path: /healthz`
-- `publish_pypi: false`
-- `publish_ghcr: true`
-- `publish_dev_images: true`, `dev_branch: dev`, and `dev_docker_only: true`
-  (a push to `dev` publishes `:dev`, `:{next}.devN`, and `sha-<full SHA>`
-  only; skipped on a dry run)
-- `simulate_dev_push` (workflow_dispatch checkbox): dry-run the docker-only
-  dev-image path on the current branch; the image is built and not pushed
-- `extras: ""` (the wheel has no `all` extra)
-- `ui_path: ui` and `ui_dir: fanscut/ui`
-- `default_port: "6464"`
-- `data_dir_env: FANSCUT_DATA_DIR` (standalone launchers and the smoke
-  test; the app must create that folder)
-- `smoke_imports: fanscut.server,numpy,PIL,prompture`
-- `smoke_script: scripts/release_smoke.py`: every download builds two small cuts
-  with its own Python and FFmpeg, and a cut that comes out wrong stops the
-  release
-- `installer_app_id: "{2c5575b8-30aa-43e0-99d0-89fc3fa64f81}"`
-- `platforms: all`
-
-Pipeline scripts stay in the Marcarr repo. This repo does not copy
-`scripts/standalone`, `scripts/windows`, or `scripts/build-ui.sh`. The packaged
-UI still lands in `fanscut/ui` because `ui_dir()` and the wheel's package data
-look there.
-
-The calling workflow grants `contents: write` and `packages: write`. GHCR uses
-`GITHUB_TOKEN`. Docker Hub is also pushed when `DOCKERHUB_USERNAME` /
-`DOCKERHUB_TOKEN` are set.
+Docker builds Linux amd64 and arm64 together and stages the image by digest.
+The workflow checks both architectures and starts amd64 to verify the UI,
+health, version and source commit. After the GitHub release is live,
+FansCut promotes that digest to `X.Y.Z`, `X.Y`, `latest` and `sha-<commit>`.
+Dev builds use `dev`, `{next}.devN` and `sha-<commit>`, after verifying the
+current dev head. GHCR uses the workflow token. Docker Hub is optional and
+uses `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` when both are set.

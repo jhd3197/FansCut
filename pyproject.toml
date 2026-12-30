@@ -65,6 +65,7 @@ version = { attr = "fanscut.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["ffmpeg: runs real ffmpeg and ffprobe on synthetic media"]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient`",
 ]

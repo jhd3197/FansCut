@@ -7,7 +7,8 @@
 #   ./dev.sh lint           ruff + mypy
 #   ./dev.sh ui             UI dev server with live reload (http://127.0.0.1:5464,
 #                           proxies /api to a running `./dev.sh serve`)
-#   ./dev.sh validate       everything CI runs: ruff, mypy, pytest, UI lint, typecheck,
+#   ./dev.sh quick          validate without FFmpeg tests or the UI build
+#   ./dev.sh validate       ruff, mypy, pytest, UI lint, typecheck,
 #                           UI tests, the UI build and the community service's tests
 #   ./dev.sh check          same as validate
 #   ./dev.sh test-web       UI lint and UI tests (Vitest)
@@ -64,15 +65,21 @@ case "$cmd" in
         [ -d ui/node_modules ] || ui npm ci
         ui npm run dev -- "$@"
         ;;
-    validate|check)
+    quick|validate|check)
         step "ruff" "$PYTHON" -m ruff check .
         step "mypy" "$PYTHON" -m mypy fanscut/
-        step "pytest" "$PYTHON" -m pytest -q -n auto
+        if [ "$cmd" = quick ]; then
+            step "pytest (no FFmpeg)" "$PYTHON" -m pytest -q -n auto -m "not ffmpeg"
+        else
+            step "pytest" "$PYTHON" -m pytest -q -n auto
+        fi
         [ -d ui/node_modules ] || step "npm ci" ui npm ci
         step "ui lint" ui npm run lint
         step "ui typecheck" ui npm run typecheck
         step "ui test" ui npm test
-        step "ui build" ui npm run build
+        if [ "$cmd" != quick ]; then
+            step "ui build" ui npm run build
+        fi
         step "community test" node --test community/worker.test.mjs
         printf '\nall good\n'
         ;;
@@ -85,6 +92,6 @@ case "$cmd" in
         exec "$PYTHON" -m fanscut "$@"
         ;;
     *)
-        sed -n '2,17p' "$0"
+        sed -n '2,18p' "$0"
         ;;
 esac
