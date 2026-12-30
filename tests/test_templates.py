@@ -24,14 +24,14 @@ def _keys(client):
 
 
 def test_trilogy_merge_preview_and_create(client, took_library, tmp_path):  # noqa: F811
-    body = {"title": "Took", "movies": _keys(client)}
+    body = {"title": "Both Tides", "movies": _keys(client)}
     files = client.post("/api/templates/trilogy-merge/preview", json=body).json()["files"]
     assert set(files) == {"README.md", "fanscut.json", "outline.md"}
     doc = json.loads(files["fanscut.json"])
     assert len(doc["parts"]) == 1 and len(doc["parts"][0]["segments"]) == 3
     assert "No video, audio, subtitles" in files["README.md"]
     r = client.post("/api/templates/trilogy-merge/create", json=body).json()
-    assert client.get(f"/api/timelines/{r['id']}").json()["title"] == "Took"
+    assert client.get(f"/api/timelines/{r['id']}").json()["title"] == "Both Tides"
     assert sorted(r["files"]) == ["README.md", "fanscut.json", "outline.md"]
 
 
@@ -55,19 +55,19 @@ def test_canon_template_keeps_canon_and_mixed(matched):  # noqa: F811
 
 
 def test_push_needs_token_then_creates_private_repo(client, took_library):  # noqa: F811
-    body = {"movies": _keys(client), "push": {"name": "Took", "private": True}}
+    body = {"movies": _keys(client), "push": {"name": "Both Tides", "private": True}}
     r = client.post("/api/templates/trilogy-merge/create", json=body)
     assert r.status_code == 400 and "token" in r.json()["detail"]
     client.app_ref.state.core.cfg.community.github_token = "t"
     took_library.add(responses.POST, "https://api.github.com/user/repos",
-                     json={"full_name": "me/took"})
+                     json={"full_name": "me/both-tides"})
     for f in ("fanscut.json", "README.md", "outline.md"):
-        took_library.add(responses.PUT, f"https://api.github.com/repos/me/took/contents/{f}",
+        took_library.add(responses.PUT, f"https://api.github.com/repos/me/both-tides/contents/{f}",
                          json={"commit": {"sha": "c" * 40}})
     out = client.post("/api/templates/trilogy-merge/create", json=body).json()
-    assert out["repo"] == "https://github.com/me/took"
+    assert out["repo"] == "https://github.com/me/both-tides"
     sent = json.loads(took_library.calls[-4].request.body)  # the create-repo call
-    assert sent == {**sent, "name": "took", "private": True}
+    assert sent == {**sent, "name": "both-tides", "private": True}
 
 
 def test_unknown_template(client):
@@ -125,11 +125,11 @@ def test_schema_rejects_bad_definitions():
 
 
 def test_preview_includes_contents_and_estimated_length(client, took_library):  # noqa: F811
-    body = {"title": "Took", "movies": _keys(client)}
+    body = {"title": "Both Tides", "movies": _keys(client)}
     r = client.post("/api/templates/trilogy-merge/preview", json=body).json()
     assert set(r["files"]) == {"README.md", "fanscut.json", "outline.md"}
     prev = r["preview"]
-    assert prev["title"] == "Took"
+    assert prev["title"] == "Both Tides"
     assert prev["kind"] == "merge"
     assert prev["segment_count"] == 3 and prev["part_count"] == 1 and prev["source_count"] == 3
     assert prev["runtime_seconds"] > 0 and prev["runtime_label"]
@@ -140,20 +140,20 @@ def test_exported_fanscut_json_validates_against_community_recipe(
         client, took_library):  # noqa: F811
     """A template export (and a timeline's fanscut.json) is a schema-2 community recipe."""
     from fanscut.timeline import recipe as tl_recipe
-    from tests.test_community import TOOK
+    from tests.test_community import TIDES
 
-    body = {"title": "Took", "movies": _keys(client)}
+    body = {"title": "Both Tides", "movies": _keys(client)}
     created = client.post("/api/templates/trilogy-merge/create", json=body).json()
     files = client.post("/api/templates/trilogy-merge/preview", json=body).json()["files"]
     doc = json.loads(files["fanscut.json"])
     clean = tl_recipe.validate(doc)
     assert clean["schema"] == 2 and clean["kind"] == "timeline"
-    assert clean["title"] == "Took" and clean["parts"]
+    assert clean["title"] == "Both Tides" and clean["parts"]
     # The live timeline exposes the same recipe the repo would publish.
     live = client.get(f"/api/timelines/{created['id']}").json()["doc"]
-    assert tl_recipe.validate(live)["title"] == "Took"
-    # A published community cut (the Took fixture) also validates.
-    assert tl_recipe.validate(TOOK)["id"] == "jhd3197/took"
+    assert tl_recipe.validate(live)["title"] == "Both Tides"
+    # A published community cut (the TIDES fixture) also validates.
+    assert tl_recipe.validate(TIDES)["id"] == "somebody/both-tides"
 
 
 def test_runtime_label_wording():

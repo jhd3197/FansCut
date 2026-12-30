@@ -17,26 +17,26 @@ from fanscut.models import Segment
 
 SHA1 = "a" * 40
 SHA2 = "b" * 40
-API = "https://api.github.com/repos/jhd3197/took"
+API = "https://api.github.com/repos/somebody/both-tides"
 INDEX = "https://raw.githubusercontent.com/jhd3197/fanscut-community/main/index.json"
 STARS = "https://raw.githubusercontent.com/jhd3197/fanscut-community/stars/stars.json"
 
-TOOK = {"schema": 2, "kind": "timeline", "id": "jhd3197/took", "version": "0.1.0",
-        "title": "Took", "category": "Fantasy", "tagline": "The Hobbit, as one film",
-        "series": {"title": "Took"}, "poster": "https://example.org/took.jpg",
+TIDES = {"schema": 2, "kind": "timeline", "id": "somebody/both-tides", "version": "0.1.0",
+        "title": "Both Tides", "category": "Fantasy", "tagline": "Two films as one",
+        "series": {"title": "Both Tides"}, "poster": "https://example.org/tides.jpg",
         "sources": {"AUJ": {"kind": "movie", "tmdb": 555, "title": "Tide Pool"}},
-        "parts": [{"title": "Took", "segments": [{"src": "AUJ", "start": 1.0, "end": 9.0}]}],
-        "credits": {"author": "jhd3197", "license": "CC-BY-4.0"}}
+        "parts": [{"title": "Both Tides", "segments": [{"src": "AUJ", "start": 1.0, "end": 9.0}]}],
+        "credits": {"author": "somebody", "license": "CC-BY-4.0"}}
 
-ENTRY = {"name": "Took", "repo": "https://github.com/jhd3197/took", "kind": "merge",
-         "category": "Fantasy", "tagline": "The Hobbit, as one film",
+ENTRY = {"name": "Both Tides", "repo": "https://github.com/somebody/both-tides", "kind": "merge",
+         "category": "Fantasy", "tagline": "Two films as one",
          "sources": [{"tmdb": 555, "title": "Tide Pool"},
-                     {"tmdb": 120, "title": "The Fellowship of the Ring", "optional": True}],
-         "variants": ["Book cut", "Middle-earth cut"]}
+                     {"tmdb": 120, "title": "Tide Pool Two", "optional": True}],
+         "variants": ["Book cut", "Long cut"]}
 
 
 def test_parse_repo():
-    assert community.parse_repo("https://github.com/jhd3197/took.git").slug == "jhd3197/took"
+    assert community.parse_repo("https://github.com/somebody/both-tides.git").slug == "somebody/both-tides"
     for bad in ("http://github.com/a/b", "https://gitlab.com/a/b", "https://github.com/a",
                 "https://github.com/a/b/../c", "file:///etc/passwd"):
         with pytest.raises(community.CommunityError):
@@ -47,7 +47,7 @@ def test_index_drops_bad_entries_only():
     entries = community.validate_index({"schema": 1, "cuts": [
         ENTRY, {"name": "x", "repo": "https://evil.example/x"},
         {**ENTRY, "poster": "http://insecure/x.jpg"}]})
-    assert [e["name"] for e in entries] == ["Took"]
+    assert [e["name"] for e in entries] == ["Both Tides"]
     with pytest.raises(community.CommunityError):
         community.validate_index({"cuts": []})
 
@@ -60,29 +60,35 @@ def test_availability_names_missing_and_optional():
     assert "optional" in missing[1]["reason"]
 
 
+@pytest.fixture
+def app_cfg(app_cfg):
+    app_cfg.community.index_url = INDEX
+    return app_cfg
+
+
 def _core(client) -> Core:
     return client.app_ref.state.core
 
 
-def _mock_repo(rsps, sha=SHA1, doc=TOOK):
+def _mock_repo(rsps, sha=SHA1, doc=TIDES):
     rsps.add(responses.GET, API, json={"default_branch": "dev"})
     rsps.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": sha}})
     rsps.add(responses.GET, f"{API}/contents/fanscut.json?ref={sha}", body=json.dumps(doc))
-    rsps.add(responses.GET, "https://example.org/took.jpg", body=b"\xff\xd8jpeg",
+    rsps.add(responses.GET, "https://example.org/tides.jpg", body=b"\xff\xd8jpeg",
              content_type="image/jpeg")
 
 
 def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     core = _core(client)
     _mock_repo(sonarr_mock)
-    r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
+    r = client.post("/api/cuts/install", json={"url": "https://github.com/somebody/both-tides"})
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["sha"] == SHA1 and out["ref"] == "dev" and out["poster"]
     tl = client.get(f"/api/timelines/{out['id']}").json()
     assert tl["doc"]["sources"]["AUJ"]["note"] == "Tide Pool"
     row = core.db.one("SELECT * FROM installs WHERE timeline_id = ?", (out["id"],))
-    assert row["repo"] == "jhd3197/took" and row["poster"].endswith(".jpg")
+    assert row["repo"] == "somebody/both-tides" and row["poster"].endswith(".jpg")
 
     # same SHA: nothing changes
     sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA1}})
@@ -90,14 +96,14 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     assert ups[0]["update"] is False
 
     # the repo moved on: update pulls the new recipe into the same timeline
-    new = {**TOOK, "title": "Took (v2)",
-           "parts": [{"title": "Took", "segments": [{"src": "AUJ", "start": 2.0, "end": 9.0}]}]}
+    new = {**TIDES, "title": "Both Tides (v2)",
+           "parts": [{"title": "Both Tides", "segments": [{"src": "AUJ", "start": 2.0, "end": 9.0}]}]}
     sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA2}})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
                     body=json.dumps(new))
     ups = client.get("/api/cuts/updates").json()["installs"]
     assert ups[0]["update"] is True
-    assert ups[0]["summary"] == "1 film re-timed, renamed to “Took (v2)”"
+    assert ups[0]["summary"] == "1 film re-timed, renamed to “Both Tides (v2)”"
     up = client.post(f"/api/cuts/{out['id']}/update").json()
     assert up["id"] == out["id"] and up["changed"] and up["sha"] == SHA2
     assert up["summary"].startswith("1 film re-timed")
@@ -106,7 +112,7 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     # with "rebuild when the recipe changes" on, an update queues sync then render
     assert client.put(f"/api/timelines/{out['id']}/options",
                       json={"auto_rebuild": True}).json() == {"auto_rebuild": True}
-    newer = {**new, "parts": [{"title": "Took", "segments": [
+    newer = {**new, "parts": [{"title": "Both Tides", "segments": [
         {"src": "AUJ", "start": 3.0, "end": 9.0}]}]}
     sha3 = "c" * 40
     sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": sha3}})
@@ -116,34 +122,34 @@ def test_install_records_sha_poster_and_updates(client, sonarr_mock, tmp_path):
     kinds = [client.get(f"/api/jobs/{j}").json()["kind"] for j in up2["rebuild"]]
     assert kinds == ["timeline_sync", "timeline_render"]
     assert client.put("/api/timelines/nope/options", json={"auto_rebuild": True}).status_code == 404
-    assert client.get(f"/api/timelines/{out['id']}").json()["title"] == "Took (v2)"
+    assert client.get(f"/api/timelines/{out['id']}").json()["title"] == "Both Tides (v2)"
 
 
 def test_a_tag_is_no_branch_and_still_installs(client, sonarr_mock):
     sonarr_mock.add(responses.GET, f"{API}/branches/v1", status=404)
     sonarr_mock.add(responses.GET, f"{API}/commits/v1", json={"sha": SHA2})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
-                    body=json.dumps({k: v for k, v in TOOK.items() if k != "poster"}))
+                    body=json.dumps({k: v for k, v in TIDES.items() if k != "poster"}))
     r = client.post("/api/cuts/install",
-                    json={"url": "https://github.com/jhd3197/took", "ref": "v1"})
+                    json={"url": "https://github.com/somebody/both-tides", "ref": "v1"})
     assert r.status_code == 200 and r.json()["sha"] == SHA2
 
 
 def test_a_busy_github_says_to_wait(client, sonarr_mock):
     sonarr_mock.add(responses.GET, API, status=429)
-    r = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took"})
+    r = client.post("/api/cuts/make", json={"url": "https://github.com/somebody/both-tides"})
     assert r.status_code == 502 and "try again" in r.json()["detail"]
     assert client.get("/api/cuts").json()["cuts"] == []
 
 
 def test_a_look_says_what_it_takes_and_adds_nothing(client, sonarr_mock):
-    raw = "https://raw.githubusercontent.com/jhd3197/took/HEAD/fanscut.json"
-    doc = {**TOOK, "sources": {"AUJ": {**TOOK["sources"]["AUJ"], "duration": 100.0}}}
+    raw = "https://raw.githubusercontent.com/somebody/both-tides/HEAD/fanscut.json"
+    doc = {**TIDES, "sources": {"AUJ": {**TIDES["sources"]["AUJ"], "duration": 100.0}}}
     sonarr_mock.add(responses.GET, raw, body=json.dumps(doc))
     for _ in range(2):  # the second one is not asked again
-        out = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/took"}).json()
+        out = client.get("/api/cuts/look", params={"url": "https://github.com/somebody/both-tides"}).json()
     assert len([c for c in sonarr_mock.calls if c.request.url == raw]) == 1
-    assert out["title"] == "Took" and out["by"] == "jhd3197" and out["installed"] is None
+    assert out["title"] == "Both Tides" and out["by"] == "somebody" and out["installed"] is None
     film = out["films"][0]
     assert (film["kept"], film["length"], film["bands"]) == (8, 100, [[10.0, 90.0, 0.0]])
     assert client.get("/api/cuts").json()["cuts"] == []
@@ -155,28 +161,28 @@ def test_a_look_names_the_films_that_are_not_here(client, sonarr_mock):
 
     k = KNOWN_MOVIES[0]
     ids = {"ONE": k["tmdb"], "TWO": 902, "THREE": 903}
-    doc = {**TOOK, "sources": {s: {"kind": "movie", "tmdb": n} for s, n in ids.items()},
-           "parts": [{"title": "Took", "segments": [
+    doc = {**TIDES, "sources": {s: {"kind": "movie", "tmdb": n} for s, n in ids.items()},
+           "parts": [{"title": "Both Tides", "segments": [
                {"src": s, "start": 1.0, "end": 9.0} for s in ids]}]}
     sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [
         {**ENTRY, "sources": [{"tmdb": 902, "title": "Harbor Lights"}]}]})
-    sonarr_mock.add(responses.GET, "https://raw.githubusercontent.com/jhd3197/took/HEAD/"
+    sonarr_mock.add(responses.GET, "https://raw.githubusercontent.com/somebody/both-tides/HEAD/"
                     "fanscut.json", body=json.dumps(doc))
-    out = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/took"}).json()
+    out = client.get("/api/cuts/look", params={"url": "https://github.com/somebody/both-tides"}).json()
     assert [f["title"] for f in out["films"]] == [k["title"], "Harbor Lights", "THREE"]
 
 
 def test_a_look_finds_the_episodes_of_a_show(client, sonarr_mock):
     """Episodes are found by their show, and a cut that isn't added yet has to look it up."""
     def look(repo, series):
-        doc = {**TOOK, "id": f"jhd3197/{repo}", "series": {"title": series}, "sources": {
+        doc = {**TIDES, "id": f"somebody/{repo}", "series": {"title": series}, "sources": {
             "S01E01": {"duration": 1440.0}, "S01E02": {"duration": 1440.0}},
             "parts": [{"title": "One", "segments": [
                 {"src": "S01E01", "start": 0.0, "end": 60.0},
                 {"src": "S01E02", "start": 60.0, "end": 90.0}]}]}
-        sonarr_mock.add(responses.GET, f"https://raw.githubusercontent.com/jhd3197/{repo}/HEAD/"
+        sonarr_mock.add(responses.GET, f"https://raw.githubusercontent.com/somebody/{repo}/HEAD/"
                         "fanscut.json", body=json.dumps(doc))
-        r = client.get("/api/cuts/look", params={"url": f"https://github.com/jhd3197/{repo}"})
+        r = client.get("/api/cuts/look", params={"url": f"https://github.com/somebody/{repo}"})
         assert r.status_code == 200, r.text
         return [(f["src"], f["have"]) for f in r.json()["films"]]
 
@@ -185,7 +191,7 @@ def test_a_look_finds_the_episodes_of_a_show(client, sonarr_mock):
     assert look("other", "Another Show") == [("S01E01", False), ("S01E02", False)]
 
 
-SHOW_CUT = {**TOOK, "id": "jhd3197/tide", "series": {"title": "Tide, shorter", "tvdb_id": 4242},
+SHOW_CUT = {**TIDES, "id": "somebody/tide", "series": {"title": "Tide, shorter", "tvdb_id": 4242},
             "sources": {"S01E01": {"duration": 6.0}, "S01E02": {"duration": 6.0}},
             "parts": [{"title": "One", "segments": [{"src": "S01E01", "start": 0.0, "end": 4.0},
                                                     {"src": "S01E02", "start": 1.0, "end": 5.0}]}]}
@@ -205,9 +211,9 @@ def test_a_plain_folder_has_the_show_of_a_cut_that_only_says_its_number(
     info = {"duration": 6.0, "video": {"codec": "h264", "width": 160, "height": 120}}
     monkeypatch.setattr(type(core.prober), "__call__",
                         lambda _s, p: {**info, "audio_tracks": tracks[int(p[-5])]})
-    sonarr_mock.add(responses.GET, "https://raw.githubusercontent.com/jhd3197/tide/HEAD/"
+    sonarr_mock.add(responses.GET, "https://raw.githubusercontent.com/somebody/tide/HEAD/"
                     "fanscut.json", body=json.dumps(SHOW_CUT))
-    url = {"url": "https://github.com/jhd3197/tide"}
+    url = {"url": "https://github.com/somebody/tide"}
 
     # nobody can say what the show is called: it is missing, and that is asked once
     core.http_jikan.offline = False
@@ -239,7 +245,7 @@ def test_one_button_adds_it_and_makes_it_once(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()  # the jobs stay queued, to be looked at
     _mock_repo(sonarr_mock)
-    out = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took",
+    out = client.post("/api/cuts/make", json={"url": "https://github.com/somebody/both-tides",
                                               "to_plex": True}).json()
     jobs = [client.get(f"/api/jobs/{j}").json() for j in out["jobs"]]
     assert [j["kind"] for j in jobs] == ["timeline_sync", "timeline_render"]
@@ -247,17 +253,17 @@ def test_one_button_adds_it_and_makes_it_once(client, sonarr_mock):
     again = client.post("/api/cuts/make", json={"id": out["id"]}).json()
     assert sorted(again["jobs"]) == sorted(out["jobs"])
     films = client.get(f"/api/cuts/{out['id']}/films").json()
-    assert films["repo"] == "https://github.com/jhd3197/took" and films["films"][0]["src"] == "AUJ"
+    assert films["repo"] == "https://github.com/somebody/both-tides" and films["films"][0]["src"] == "AUJ"
     assert client.post("/api/cuts/make", json={"id": "nope"}).status_code == 404
     # nothing there is not the same as GitHub not answering
     _mock_repo_missing(sonarr_mock)
-    gone = client.get("/api/cuts/look", params={"url": "https://github.com/jhd3197/nothing"})
+    gone = client.get("/api/cuts/look", params={"url": "https://github.com/somebody/nothing"})
     assert gone.status_code == 404
 
 
 def _mock_repo_missing(rsps):
     rsps.add(responses.GET,
-             "https://raw.githubusercontent.com/jhd3197/nothing/HEAD/fanscut.json", status=404)
+             "https://raw.githubusercontent.com/somebody/nothing/HEAD/fanscut.json", status=404)
 
 
 def test_building_waits_until_the_films_are_lined_up(client, sonarr_mock):
@@ -265,7 +271,7 @@ def test_building_waits_until_the_films_are_lined_up(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()
     _mock_repo(sonarr_mock)
-    out = client.post("/api/cuts/make", json={"url": "https://github.com/jhd3197/took",
+    out = client.post("/api/cuts/make", json={"url": "https://github.com/somebody/both-tides",
                                               "to_plex": False}).json()
     sync, render = out["jobs"]
     ctx = JobContext(core.jobs, render, threading.Event())
@@ -288,39 +294,39 @@ def test_install_rejects_non_github(client):
 
 def test_private_repo_names_the_token(client, sonarr_mock):
     sonarr_mock.add(responses.GET, API, status=404)
-    r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
+    r = client.post("/api/cuts/install", json={"url": "https://github.com/somebody/both-tides"})
     assert r.status_code == 404 and "GitHub token" in r.json()["detail"]
 
 
 def test_catalogue_rates_entries(client, sonarr_mock):
     sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY]})
     cuts = client.get("/api/catalogue").json()["cuts"]
-    assert cuts[0]["id"] == "repo:jhd3197/took" and cuts[0]["status"] == "missing"
+    assert cuts[0]["id"] == "repo:somebody/both-tides" and cuts[0]["status"] == "missing"
     assert cuts[0]["missing"][0]["src"] == "Tide Pool"
 
 
 def test_stars_are_the_votes(client, sonarr_mock):
-    other = {**ENTRY, "name": "Low Water", "repo": "https://github.com/jhd3197/Low-Water"}
+    other = {**ENTRY, "name": "Low Water", "repo": "https://github.com/somebody/Low-Water"}
     sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY, other]})
     sonarr_mock.add(responses.GET, STARS, json={"schema": 1, "stars": {
-        "jhd3197/low-water": 12, "jhd3197/took": "many", "x/y": True}})
+        "somebody/low-water": 12, "somebody/both-tides": "many", "x/y": True}})
     cuts = client.get("/api/catalogue").json()["cuts"]
-    assert [(c["name"], c["stars"]) for c in cuts] == [("Low Water", 12), ("Took", 0)]
+    assert [(c["name"], c["stars"]) for c in cuts] == [("Low Water", 12), ("Both Tides", 0)]
 
 
 def test_only_a_tag_needs_the_throttled_question(client, sonarr_mock):
     sonarr_mock.add(responses.GET, f"{API}/branches/v1", status=404)
     sonarr_mock.add(responses.GET, f"{API}/commits/v1", json={"sha": SHA2})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
-                    body=json.dumps({k: v for k, v in TOOK.items() if k != "poster"}))
+                    body=json.dumps({k: v for k, v in TIDES.items() if k != "poster"}))
     r = client.post("/api/cuts/install",
-                    json={"url": "https://github.com/jhd3197/took", "ref": "v1"})
+                    json={"url": "https://github.com/somebody/both-tides", "ref": "v1"})
     assert r.status_code == 200 and r.json()["sha"] == SHA2
 
 
 def test_adding_a_cut_while_github_is_busy_says_to_wait(client, sonarr_mock):
     sonarr_mock.add(responses.GET, API, status=429)
-    r = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"})
+    r = client.post("/api/cuts/install", json={"url": "https://github.com/somebody/both-tides"})
     assert r.status_code == 502 and "try again" in r.json()["detail"]
     assert client.get("/api/cuts").json()["cuts"] == []
 
@@ -366,7 +372,7 @@ def test_index_can_be_a_local_file(client, tmp_path):
         core.cfg.community.index_url = url
         core._index_cache = None
         cuts = client.get("/api/catalogue").json()["cuts"]
-        assert [c["id"] for c in cuts] == ["repo:jhd3197/took"], url
+        assert [c["id"] for c in cuts] == ["repo:somebody/both-tides"], url
     assert community.local_index_path(INDEX) is None
 
 
@@ -386,10 +392,10 @@ def test_index_season_field_is_kept_or_dropped():
 def test_catalogue_includes_sources_and_kind(client, sonarr_mock):
     sonarr_mock.add(responses.GET, INDEX, json={"schema": 1, "cuts": [ENTRY]})
     cut = client.get("/api/catalogue").json()["cuts"][0]
-    assert cut["name"] == "Took" and cut["source"] == "jhd3197/took"
+    assert cut["name"] == "Both Tides" and cut["source"] == "somebody/both-tides"
     assert cut["poster_kind"] == "merge"
     assert [s["title"] for s in cut["sources"]] == [
-        "Tide Pool", "The Fellowship of the Ring"]
+        "Tide Pool", "Tide Pool Two"]
     assert cut["sources"][1]["optional"] is True
 
 
@@ -404,7 +410,7 @@ def test_index_keeps_optional_tag_rules():
     # a typo in tag_rules must not hide the rest of the entry
     bad = community.validate_index({"schema": 1, "cuts": [
         {**ENTRY, "tag_rules": "nope"}]})[0]
-    assert bad["name"] == "Took" and "tag_rules" not in bad
+    assert bad["name"] == "Both Tides" and "tag_rules" not in bad
 
 
 def test_a_cut_that_only_says_film_1_is_named():
@@ -413,13 +419,13 @@ def test_a_cut_that_only_says_film_1_is_named():
     from fanscut.timeline import recipe
 
     k = KNOWN_MOVIES[0]
-    entry = {"name": "Took", "repo": "https://github.com/me/took",
+    entry = {"name": "Both Tides", "repo": "https://github.com/me/both-tides",
              "sources": [{"tmdb": k["tmdb"], "title": "Film 1"}, {"tmdb": 901, "title": "Film 2"}]}
     [cut] = community.validate_index({"schema": 1, "cuts": [entry]})
     assert [s["title"] for s in cut["sources"]] == [k["title"], "Film 2"]
-    doc = recipe.validate({"schema": 2, "kind": "timeline", "title": "Took", "series": {"title": "Took"},
+    doc = recipe.validate({"schema": 2, "kind": "timeline", "title": "Both Tides", "series": {"title": "Both Tides"},
                            "sources": {"FILM1": {"kind": "movie", "tmdb": k["tmdb"]}},
-                           "parts": [{"title": "Took", "segments": [
+                           "parts": [{"title": "Both Tides", "segments": [
                                {"src": "FILM1", "start": 1.0, "end": 2.0}]}]})
     assert recipe.missing_sources(doc, set())[0]["note"] == k["title"]
 
@@ -453,7 +459,7 @@ def test_catalogue_says_which_of_the_films_are_here(client, sonarr_mock, monkeyp
 def test_a_cut_shows_the_poster_it_came_with(client, sonarr_mock):
     """Until another one is picked, and again once that one is dropped."""
     _mock_repo(sonarr_mock)
-    tid = client.post("/api/cuts/install", json={"url": "https://github.com/jhd3197/took"}
+    tid = client.post("/api/cuts/install", json={"url": "https://github.com/somebody/both-tides"}
                       ).json()["id"]
     r = client.get(f"/api/timelines/{tid}/poster")
     assert r.content == b"\xff\xd8jpeg" and r.headers["content-type"] == "image/jpeg"
@@ -483,23 +489,23 @@ def _pick(client, tid):
         "kind": "frame", "image": base64.b64encode(out.getvalue()).decode()}).json()
 
 
-RAW = "https://raw.githubusercontent.com/jhd3197/took/HEAD"
+RAW = "https://raw.githubusercontent.com/somebody/both-tides/HEAD"
 SONG = "cuts/first-song.cut.json"
 TRAILER = "cuts/trailer.cut.json"
 
 
 def _short(title, kind, **more):
-    return {**{k: v for k, v in TOOK.items() if k not in ("poster", "category", "tagline")},
-            "id": f"jhd3197/took-{kind}", "title": title, "type": kind, "parts": [
+    return {**{k: v for k, v in TIDES.items() if k not in ("poster", "category", "tagline")},
+            "id": f"somebody/both-tides-{kind}", "title": title, "type": kind, "parts": [
                 {"title": title, "segments": [{"src": "AUJ", "start": 1.0, "end": 3.0}]}], **more}
 
 
 def _mock_extras(rsps, sha=SHA1, **docs):
-    main = {**TOOK, "extras": [TRAILER, SONG, "cuts/gone.cut.json"]}
+    main = {**TIDES, "extras": [TRAILER, SONG, "cuts/gone.cut.json"]}
     _mock_repo(rsps, sha, main)
     rsps.add(responses.GET, f"{RAW}/fanscut.json", body=json.dumps(main))
-    for path, doc in ((TRAILER, docs.get("trailer") or _short("Took trailer", "trailer")),
-                      (SONG, _short("Took song", "song"))):
+    for path, doc in ((TRAILER, docs.get("trailer") or _short("Both Tides trailer", "trailer")),
+                      (SONG, _short("Both Tides song", "song"))):
         rsps.add(responses.GET, f"{RAW}/{path}", body=json.dumps(doc))
         rsps.add(responses.GET, f"{API}/contents/{path}?ref={sha}", body=json.dumps(doc))
     rsps.add(responses.GET, f"{RAW}/cuts/gone.cut.json", status=404)
@@ -509,29 +515,29 @@ def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_m
     core = _core(client)
     core.worker.stop()
     slow = {"src": "AUJ", "start": 1.0, "end": 3.0, "speed": 0.5, "hold": 1}
-    _mock_extras(sonarr_mock, trailer=_short("Took trailer", "trailer", parts=[
-        {"title": "Took trailer", "segments": [slow]}]))
-    url = "https://github.com/jhd3197/took"
+    _mock_extras(sonarr_mock, trailer=_short("Both Tides trailer", "trailer", parts=[
+        {"title": "Both Tides trailer", "segments": [slow]}]))
+    url = "https://github.com/somebody/both-tides"
     assert client.get("/api/cuts/look", params={"url": url}).json()["extras"] == 3
     # one that is listed but not there is left out, and looking adds nothing
     seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
     assert [(e["title"], e["type"], e["runtime"], e["installed"]) for e in seen] == [
-        ("Took trailer", "trailer", 5, None), ("Took song", "song", 2, None)]
+        ("Both Tides trailer", "trailer", 5, None), ("Both Tides song", "song", 2, None)]
     assert client.get("/api/cuts").json()["cuts"] == []
 
     # an extra without its main cut
     made = client.post("/api/cuts/make", json={"url": url, "extra": SONG}).json()
-    assert made["title"] == "Took song"
+    assert made["title"] == "Both Tides song"
     cuts = client.get("/api/cuts").json()["cuts"]
-    assert [(c["title"], c["type"], c["repo"]) for c in cuts] == [("Took song", "song", url)]
+    assert [(c["title"], c["type"], c["repo"]) for c in cuts] == [("Both Tides song", "song", url)]
     films = client.get(f"/api/cuts/{made['id']}/films").json()
-    assert films["extra_of"] == {"id": None, "title": "took"} and films["waits"]
+    assert films["extra_of"] == {"id": None, "title": "both-tides"} and films["waits"]
     assert client.get("/api/cuts/look", params={"url": url}).json()["installed"] is None
 
     main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
     assert main != made["id"] and len(client.get("/api/cuts").json()["cuts"]) == 2
     films = client.get(f"/api/cuts/{made['id']}/films").json()
-    assert films["extra_of"] == {"id": main, "title": "Took"}
+    assert films["extra_of"] == {"id": main, "title": "Both Tides"}
     seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
     assert [e["installed"] for e in seen] == [None, made["id"]]
     assert core.extras_of(main)[0][0] == made["id"]
@@ -541,9 +547,9 @@ def test_all_extras_are_made_with_one_press(client, sonarr_mock, monkeypatch, tm
     core = _core(client)
     core.worker.stop()
     long = {"src": "AUJ", "start": 1.0, "end": 9.0}
-    _mock_extras(sonarr_mock, trailer=_short("Took trailer", "trailer", parts=[
-        {"title": "Took trailer", "segments": [long]}]))
-    url = "https://github.com/jhd3197/took"
+    _mock_extras(sonarr_mock, trailer=_short("Both Tides trailer", "trailer", parts=[
+        {"title": "Both Tides trailer", "segments": [long]}]))
+    url = "https://github.com/somebody/both-tides"
 
     def press() -> tuple[list[str], list[dict[str, str]]]:
         r = client.post("/api/cuts/extras", json={"url": url, "to_plex": True})
@@ -556,7 +562,7 @@ def test_all_extras_are_made_with_one_press(client, sonarr_mock, monkeypatch, tm
     film.write_bytes(b"x")
     monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
     asked = len([c for c in sonarr_mock.calls if c.request.url.startswith(API)])
-    assert press() == (["Took song", "Took trailer"], [])  # the shortest first
+    assert press() == (["Both Tides song", "Both Tides trailer"], [])  # the shortest first
     asked = len([c for c in sonarr_mock.calls if c.request.url.startswith(API)]) - asked
     assert asked == 4  # which version is the newest (2), then each file
     kinds = [j["kind"] for j in core.jobs.list(20)]
@@ -566,11 +572,11 @@ def test_all_extras_are_made_with_one_press(client, sonarr_mock, monkeypatch, tm
     core.db.execute("UPDATE jobs SET status = 'failed'")
     room = core.timeline_no_room
     trailer = next(c["id"] for c in client.get("/api/cuts").json()["cuts"]
-                   if c["title"] == "Took trailer")
+                   if c["title"] == "Both Tides trailer")
     monkeypatch.setattr(core, "timeline_no_room",
                         lambda t, *a, **k: "It needs 9 GB." if t == trailer else room(t, *a, **k))
     started, failed = press()
-    assert started == ["Took song"] and [f["title"] for f in failed] == ["Took trailer"]
+    assert started == ["Both Tides song"] and [f["title"] for f in failed] == ["Both Tides trailer"]
     assert "It needs 9 GB." in failed[0]["why"]
 
 
@@ -578,14 +584,14 @@ def test_another_movie_in_the_repo_has_a_page_of_its_own(client, sonarr_mock, mo
                                                         tmp_path):
     core = _core(client)
     core.worker.stop()
-    _mock_extras(sonarr_mock, trailer=_short("Took II", "movie"))
+    _mock_extras(sonarr_mock, trailer=_short("Both Tides II", "movie"))
     film = tmp_path / "film.mkv"
     film.write_bytes(b"x")
     monkeypatch.setattr(core, "_source_files", lambda key, doc: {"AUJ": (str(film), 100.0)})
-    url = "https://github.com/jhd3197/took"
+    url = "https://github.com/somebody/both-tides"
     seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
-    assert (seen["title"], seen["type"], seen["runtime"]) == ("Took II", "movie", 2)
-    assert seen["extra_of"] == {"id": None, "title": "Took"}  # as its cut file says
+    assert (seen["title"], seen["type"], seen["runtime"]) == ("Both Tides II", "movie", 2)
+    assert seen["extra_of"] == {"id": None, "title": "Both Tides"}  # as its cut file says
     assert seen["installed"] is None and not seen["waits"]  # a movie doesn't wait for another
     assert client.get("/api/cuts/look", params={"url": url}).json()["extra_of"] is None
     bad = client.get("/api/cuts/look", params={"url": url, "extra": "../../else/where.json"})
@@ -593,22 +599,22 @@ def test_another_movie_in_the_repo_has_a_page_of_its_own(client, sonarr_mock, mo
 
     # hours of work are not what "make all" is pressed for
     r = client.post("/api/cuts/extras", json={"url": url}).json()
-    assert [c["title"] for c in client.get("/api/cuts").json()["cuts"]] == ["Took song"]
+    assert [c["title"] for c in client.get("/api/cuts").json()["cuts"]] == ["Both Tides song"]
     assert len(r["started"]) == 1 and r["failed"] == []
     main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
     two = client.post("/api/cuts/make", json={"url": url, "extra": TRAILER}).json()["id"]
     seen = client.get("/api/cuts/look", params={"url": url, "extra": TRAILER}).json()
-    assert seen["installed"] == two and seen["extra_of"] == {"id": main, "title": "Took"}
+    assert seen["installed"] == two and seen["extra_of"] == {"id": main, "title": "Both Tides"}
 
 
 def test_an_address_is_the_same_with_and_without_capitals(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()
     _mock_extras(sonarr_mock)
-    big = "https://github.com/jhd3197/Took"
+    big = "https://github.com/somebody/Both-Tides"
     for r in sonarr_mock.registered():  # GitHub answers both
-        if "jhd3197/took" in r.url:
-            sonarr_mock.add(responses.GET, r.url.replace("jhd3197/took", "jhd3197/Took"),
+        if "somebody/both-tides" in r.url:
+            sonarr_mock.add(responses.GET, r.url.replace("somebody/both-tides", "somebody/Both-Tides"),
                             body=r.body, status=r.status)
     tid = client.post("/api/cuts/install", json={"url": big.lower()}).json()["id"]
     song = client.post("/api/cuts/install", json={"url": big.lower(), "extra": SONG}).json()["id"]
@@ -623,17 +629,17 @@ def test_extras_follow_the_main_cut(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()
     _mock_extras(sonarr_mock)
-    url = "https://github.com/jhd3197/took"
+    url = "https://github.com/somebody/both-tides"
     tid = client.post("/api/cuts/install", json={"url": url, "extra": TRAILER}).json()["id"]
     sonarr_mock.add(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA1}})
     ups = client.get("/api/cuts/updates").json()["installs"]
     assert [(u["id"], u["update"]) for u in ups] == [(tid, False)]
     main = client.post("/api/cuts/install", json={"url": url}).json()["id"]
 
-    new = _short("Took trailer", "trailer", version="0.2.0")
+    new = _short("Both Tides trailer", "trailer", version="0.2.0")
     sonarr_mock.replace(responses.GET, f"{API}/branches/dev", json={"commit": {"sha": SHA2}})
     sonarr_mock.add(responses.GET, f"{API}/contents/fanscut.json?ref={SHA2}",
-                    body=json.dumps(TOOK))
+                    body=json.dumps(TIDES))
     sonarr_mock.add(responses.GET, f"{API}/contents/{TRAILER}?ref={SHA2}", body=json.dumps(new))
     ups = client.get("/api/cuts/updates").json()["installs"]
     assert [(u["id"], u["update"]) for u in ups] == [(main, True)]  # said once
@@ -648,22 +654,22 @@ def test_only_cut_files_in_the_cuts_folder_are_extras(client):
     for bad in ("song.json", "cuts/song.json", "cuts/../x.cut.json", "cuts/A.cut.json",
                 "/cuts/a.cut.json", "https://example.org/cuts/a.cut.json", 3):
         with pytest.raises(recipe.TimelineError, match="extras"):
-            recipe.validate({**TOOK, "extras": [bad]})
+            recipe.validate({**TIDES, "extras": [bad]})
         r = client.post("/api/cuts/make", json={"url": "https://github.com/a/b", "extra": bad})
         assert r.status_code == 422
-    assert recipe.validate({**TOOK, "type": "teaser"})["type"] == "trailer"
+    assert recipe.validate({**TIDES, "type": "teaser"})["type"] == "trailer"
     with pytest.raises(recipe.TimelineError, match="movie | trailer | song"):
-        recipe.validate({**TOOK, "type": "podcast"})
-    assert recipe.cut_type(TOOK) == "movie"
-    assert recipe.cut_type({**TOOK, "category": "Teaser"}) == "trailer"  # up to 0.1.14
-    assert recipe.cut_type({**TOOK, "category": "Teaser", "type": "movie"}) == "movie"
+        recipe.validate({**TIDES, "type": "podcast"})
+    assert recipe.cut_type(TIDES) == "movie"
+    assert recipe.cut_type({**TIDES, "category": "Teaser"}) == "trailer"  # up to 0.1.14
+    assert recipe.cut_type({**TIDES, "category": "Teaser", "type": "movie"}) == "movie"
 
 
 def test_whose_extra_it_is_comes_from_the_repo():
-    raw = json.dumps(_short("Took trailer", "trailer", extra_of="someone/else", extras=[SONG]))
-    repo = community.Repo("jhd3197", "took")
+    raw = json.dumps(_short("Both Tides trailer", "trailer", extra_of="someone/else", extras=[SONG]))
+    repo = community.Repo("somebody", "both-tides")
     doc = community.read_cut(raw.encode(), repo, TRAILER, lambda d: d)
-    assert doc["extra_of"] == "jhd3197/took" and "extras" not in doc
+    assert doc["extra_of"] == "somebody/both-tides" and "extras" not in doc
     main = community.read_cut(raw.encode(), repo, community.MAIN, lambda d: d)
     assert "extra_of" not in main and main["extras"] == [SONG]
-    assert "1 extra added" in community.change_summary(TOOK, {**TOOK, "extras": [SONG]})
+    assert "1 extra added" in community.change_summary(TIDES, {**TIDES, "extras": [SONG]})

@@ -40,7 +40,7 @@ class NewBody(BaseModel):
 
 class CutBody(BaseModel):
     cut: dict[str, Any] = Field(default_factory=dict)  # a cut file's content
-    ready: str = Field(default="", max_length=80)  # or one that comes with FansCut, by id
+    ready: str = Field(default="", max_length=80)  # or a ready-made one, by id
     series: str = Field(default="", max_length=300)  # the show it is of; "" = found by its name
 
 
@@ -102,7 +102,7 @@ def create_from_cut(core: CoreDep, body: CutBody) -> dict[str, Any]:
 
 @router.get("/virtual/ready")
 def list_ready_made(core: CoreDep) -> dict[str, Any]:
-    """The cuts that come with FansCut and that this library has films or episodes for."""
+    """The ready-made cuts that this library has films or episodes for."""
     return {"ready": core.virtual.ready_made()}
 
 

@@ -192,6 +192,7 @@ class VirtualService:
         self.converted = converting.Copies(core)
         self.soundtracks = soundtracks.Soundtracks(core)
         self.sharper = Sharper(core)
+        self.readymade = readymade.ReadyMade(lambda: core.community_list()[1], core.community_file)
 
     # -- saved choices ----------------------------------------------------------------
     def _row(self, vid: str) -> dict[str, Any]:
@@ -599,8 +600,8 @@ class VirtualService:
         return bool(can) and can == {p["film"] for p in built["problems"]}
 
     def mend(self, vid: str) -> bool:
-        """Make the copies that one that comes with FansCut needs, without asking: it is meant
-        to be whole. False = it needs none, can't have them, or the user put it together."""
+        """Make the copies that a ready-made one needs, without asking: it is meant to be whole.
+        False = it needs none, can't have them, or the user put it together."""
         row = self._row(vid)
         if not row["doc"].get("ready") or not self._fixable(row["built"]):
             return False
@@ -874,8 +875,7 @@ class VirtualService:
         shows = [s["src"] for s in segments if sources[s["src"]].get("kind") != "movie"]
         library: dict[str, Any] = {}
         if shows:
-            series = series or self.core._timeline_key(
-                {**cut, "series": readymade.show(cut["series"])})
+            series = series or self.core._timeline_key(cut)
             library |= self._show(series)
         if len(shows) < len(segments):
             library |= {f"M{tmdb}": m for tmdb, m in finder.by_tmdb(
@@ -886,9 +886,9 @@ class VirtualService:
                 [m if m is not None and m.file else None for m in found])
 
     def _ready_here(self) -> Iterator[tuple[str, dict[str, Any], str, list[Any]]]:
-        """The cuts that come with FansCut and that this library has something for: (id, what
-        is known of it, its show, the library's entry for each segment)."""
-        for rid, x in readymade.known().items():
+        """The ready-made cuts that this library has something for: (id, what is known of it, its
+        show, the library's entry for each segment)."""
+        for rid, x in self.readymade.known().items():
             try:
                 series, here = self._of_cut(x["cut"])
             except AppError:  # not that show, or its app is away: other cuts may be there
@@ -907,8 +907,8 @@ class VirtualService:
                 if m is not None], sharing.all_cards(cut)
 
     def ready_made(self) -> list[dict[str, Any]]:
-        """The cuts that come with FansCut and that this library has something for. `copies`:
-        what has to be converted for one, once that was looked at in the background."""
+        """The ready-made cuts that this library has something for. `copies`: what has to be
+        converted for one, once that was looked at in the background."""
         movies = [(json.loads(r["doc"]), {"id": r["id"], "title": r["title"]})
                   for r in self.core.db.query(
                       "SELECT id, title, doc FROM virtuals ORDER BY updated_at DESC")]
@@ -930,15 +930,16 @@ class VirtualService:
                 "missing": [_called(cut, s["src"])
                             for s, m in zip(segments, here, strict=True) if m is None],
                 "checked": bool(seen), "copies": seen.get("copies"),
-                "joined": next((v for doc, v in movies if readymade.made(doc, rid, series)), None)})
+                "joined": next((v for doc, v in movies
+                                if self.readymade.made(doc, rid, series)), None)})
         return out
 
     def create_from_cut(self, raw: Any, series: str = "", ready: str = "") -> dict[str, Any]:
         """The movie a cut file describes, of what this library has. Its starts and ends are
-        looked for in the user's files first; then it is prepared. `ready`: one that comes
-        with FansCut, in place of a file."""
+        looked for in the user's files first; then it is prepared. `ready`: a ready-made one, in
+        place of a file."""
         if ready:
-            raw = readymade.cut(ready)
+            raw = self.readymade.cut(ready)
         if len(dumps(raw)) > recipe.MAX_BYTES:
             raise AppError("this cut file is over the 2 MB limit")
         cut = sharing.read(raw)
@@ -1035,7 +1036,7 @@ class VirtualService:
                         f["length"] = at_["length"]
             self.core.db.execute("UPDATE virtuals SET doc = ?, points = ? WHERE id = ?",
                                  (dumps(doc), dumps(places), vid))
-        # one that comes with FansCut is meant to be whole
+        # a ready-made one is meant to be whole
         self.submit(vid, copies=bool(doc.get("ready")))
         sure_of = sum(1 for p in places.values() if not p["look"])
         return {"message": f"Found the places of {sure_of} of {len(places)} in your files",

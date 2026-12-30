@@ -7,13 +7,16 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import responses
 from fastapi.testclient import TestClient
+from marcarr.common.errors import NotFoundError
 
-from fanscut.library.service import same_show
-from fanscut.models import Series
+from fanscut import community
+from fanscut.core import Core
 from fanscut.server import create_app
 from fanscut.timeline import recipe
-from fanscut.virtual import finder, readymade, sharing
+from fanscut.virtual import finder, sharing
+from fanscut.virtual.readymade import ReadyMade
 from tests.conftest import needs_ffmpeg
 from tests.test_virtual_show import path_of, view
 
@@ -276,49 +279,77 @@ def test_a_join_is_a_plain_cut_when_a_cut_file_is_built():
             recipe.validate(cut)
 
 
-def test_the_cuts_that_come_with_fanscut_are_good():
-    known = readymade.known()
-    assert {"thaw", "stag", "hike"} <= set(known)
-    for rid, x in known.items():
-        segments = x["cut"]["parts"][0]["segments"]
-        assert x["cut"]["title"].lower() == rid
-        for s in x["cut"]["sources"].values():  # by id, and no titles of what they play
-            assert "note" not in s and (s.get("tmdb") or x["cut"]["series"].get("tvdb_id"))
-        assert x["about"].endswith(".") and len(segments) > 1
-        assert all(x["cut"]["sources"][s["src"]]["duration"] for s in segments)
-        for seg in segments:  # a fingerprint wherever something is cut
-            assert set(sharing.cuts(x["cut"], seg)) == set(seg.get("anchors", {})), seg["src"]
-    stag = known["stag"]["cut"]
-    assert sharing.all_cards(stag) and len(stag["sources"]) == 8
-    assert all(finder.title_of(s["tmdb"]) for s in stag["sources"].values())
-    show = Series(key="plex:1", source="plex", title="Under any title", tvdb_id=74852)
-    assert same_show([show], known["thaw"]["cut"]["series"]) is show
+def joined_list(folder: Path, **cuts: dict) -> str:
+    """A community list on disk with these joined movies. Returns where it is."""
+    (folder / "joined").mkdir(parents=True, exist_ok=True)
+    for rid, cut in cuts.items():
+        (folder / "joined" / f"{rid}.json").write_text(json.dumps(cut), "utf-8")
+    (folder / "index.json").write_text(json.dumps({"schema": 1, "cuts": [], "joined": [
+        {"file": f"joined/{rid}.json", "about": f"All of {rid}."} for rid in cuts]}), "utf-8")
+    return str(folder / "index.json")
 
 
-def test_the_show_of_a_ready_made_cut_is_known_in_a_plain_folder():
-    """A folder has no TVDB ids, and the cut has a name of its own."""
-    about = readymade.known()["thaw"]["cut"]["series"]
-    title, year = readymade.SHOWS[about["tvdb_id"]]
-    folder = Series(key="folder:1", source="folder", title=title.replace(": ", " - "), year=year)
-    later = Series(key="folder:2", source="folder", title=folder.title, year=year + 19)
-    assert same_show([later, folder], about) is None
-    assert same_show([later, folder], readymade.show(about)) is folder
-    assert same_show([later], readymade.show(about)) is None  # another show of that name
-    other = {"title": "Harbor Lights", "year": 2001}
-    assert readymade.show(other) == other
+def test_ready_made_cuts_come_from_the_community_list(cfg, db, tmp_path):
+    """FansCut has none of its own. A file that can't be read hides none of the others."""
+    assert Core(cfg, db).virtual.readymade.known() == {}  # no list
+    cfg.community.index_url = joined_list(tmp_path / "list", tides=cut_of(), broken={"no": "cut"})
+    core = Core(cfg, db)
+    known = core.virtual.readymade.known()
+    assert list(known) == ["tides"] and known["tides"]["about"] == "All of tides."
+    assert core.virtual.readymade.known() is known  # not read again for every page
+    assert core.virtual.readymade.cut("tides")["title"] == cut_of()["title"]
+    with pytest.raises(NotFoundError):
+        core.virtual.readymade.cut("broken")
+    core.cfg.community.offline = True
+    assert core.virtual.readymade.known() == {}
+
+
+def test_ready_made_cuts_stay_when_nobody_answers(cfg, db):
+    """The list and its files are kept in the database, so they are there after a restart."""
+    cfg.community.index_url = "https://list.test/main/index.json"
+    listed = {"schema": 1, "cuts": [], "joined": [{"file": "joined/tides.json", "about": "All."}]}
+    with responses.RequestsMock() as web:
+        web.add(responses.GET, "https://list.test/main/index.json", json=listed)
+        web.add(responses.GET, "https://list.test/main/joined/tides.json", json=cut_of())
+        assert list(Core(cfg, db).virtual.readymade.known()) == ["tides"]
+    db.execute("UPDATE http_cache SET fetched_at = 0")
+    with responses.RequestsMock() as web:
+        web.add(responses.GET, "https://list.test/main/index.json", status=500)
+        web.add(responses.GET, "https://list.test/main/joined/tides.json", status=500)
+        assert list(Core(cfg, db).virtual.readymade.known()) == ["tides"]
+
+
+@pytest.mark.parametrize("raw", [
+    None, "joined", [None], [{}], [{"file": 3}], [{"file": "joined/../../x.json"}],
+    [{"file": "https://other.test/x.json"}], [{"file": "joined/a.json", "about": ["x"]}],
+])
+def test_a_bad_entry_of_the_list_is_left_out(raw):
+    good = {"file": "joined/both-tides.json", "about": "Both."}
+    assert community.validate_joined({"joined": raw}) == []
+    if isinstance(raw, list):
+        assert community.validate_joined({"joined": [*raw, good]}) == [{"id": "both-tides", **good}]
 
 
 def test_a_movie_made_before_a_ready_made_cut_was_renamed_still_belongs_to_it():
+    films = {f"M{n}": {"kind": "movie", "tmdb": n, "duration": 40} for n in (901, 902)}
+    lights = {f"S01E0{n}": {"duration": 40} for n in (1, 2)}
+    files = {rid: cut_of(sources=s, parts=[{"title": "All", "segments": [
+        {"src": k, "start": 0, "end": 40} for k in s]}]) for rid, s in (
+            ("lights", lights), ("tides", films), ("other", {"M903": films["M901"] | {"tmdb": 903},
+                                                             "M901": films["M901"]}))}
+    ready = ReadyMade(lambda: listed, lambda name: files[name])
+    listed = [{"id": rid, "file": rid, "about": ""} for rid in files]
+
     def of(doc: dict) -> list[str]:
-        return [rid for rid, show in (("thaw", "plex:9"), ("stag", ""), ("hike", ""))
-                if readymade.made(doc, rid, show)]
-    films = [{"key": f"plex:{n}", "tmdb": n} for n in (671, 672)]
+        return [rid for rid, show in (("lights", "plex:9"), ("tides", ""), ("other", ""))
+                if ready.made(doc, rid, show)]
+    two = [{"key": f"plex:{n}", "tmdb": n} for n in (901, 902)]
     episodes = [{"key": "plex:9", "tmdb": None, "episode": f"S01E0{n}"} for n in (1, 2)]
-    assert of({"ready": "old", "films": films}) == ["stag"]
-    assert of({"ready": "old", "series": "plex:9", "films": episodes}) == ["thaw"]
+    assert of({"ready": "old", "films": two}) == ["tides"]
+    assert of({"ready": "old", "series": "plex:9", "films": episodes}) == ["lights"]
     assert of({"ready": "old", "series": "plex:8", "films": episodes}) == []  # another show
-    assert of({"ready": "hike", "films": films}) == ["hike"]
-    assert of({"films": films}) == []  # joined by hand
+    assert of({"ready": "other", "films": two}) == ["other"]
+    assert of({"films": two}) == []  # joined by hand
 
 
 def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch):
@@ -329,7 +360,7 @@ def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch)
                                               for n in episodes]}])
     cuts = {"harbor": cut("Harbor Lights", 1, 2, 4), "other": cut("Not Here", 1, 2),
             "one": cut("Harbor Lights", 1, 9)}
-    monkeypatch.setattr(readymade, "known", lambda: {
+    monkeypatch.setattr(ReadyMade, "known", lambda self: {
         k: {"about": "All of it.", "cut": sharing.read(c)} for k, c in cuts.items()})
     with client_of(cfg, files[1], tmp_path / "b") as b:
         b.core = b.app.state.core
@@ -351,7 +382,7 @@ def test_a_ready_made_cut_is_offered_and_made(cfg, files, tmp_path, monkeypatch)
         cuts.clear()
         cuts["lamp"] = cut("Lamp", 1, 2) | {"series": {"title": "Lamp", "tvdb_id": 7}}
         assert b.get("/api/virtual/ready").json()["ready"] == []
-        monkeypatch.setitem(readymade.SHOWS, 7, ("Harbor Lights", None))
+        monkeypatch.setattr(b.core, "show_called", lambda doc: {"title": "Harbor Lights"})
         [row] = b.get("/api/virtual/ready").json()["ready"]
         assert (row["title"], row["of"], row["have"]) == ("Lamp", ["Harbor Lights"], 2)
         r = b.post("/api/virtual/from-cut", json={"ready": "lamp"})

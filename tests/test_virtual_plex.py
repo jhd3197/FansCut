@@ -17,9 +17,10 @@ from fastapi.testclient import TestClient
 from marcarr.common.errors import AppError, JobCancelled
 
 from fanscut.server import create_app
-from fanscut.virtual import copies, finder, readymade, service, sharing
+from fanscut.virtual import copies, finder, service, sharing
 from fanscut.virtual import drive as drives
 from fanscut.virtual import plex as plexes
+from fanscut.virtual.readymade import ReadyMade
 from tests.conftest import PLEX, needs_ffmpeg
 from tests.test_virtual import film
 
@@ -195,7 +196,7 @@ def test_one_button_when_a_film_needs_a_copy(client, plex, movies):
 
 @pytest.fixture
 def ready_made(monkeypatch):
-    """A cut that comes with FansCut, of the two films in the library."""
+    """A ready-made cut of the two films in the library. Returns the cut."""
     ids = {"M901": 901, "M902": 902}
     monkeypatch.setattr(finder, "_titles", lambda: {
         "tide pool": [(2001, 901)], "tide pool two": [(2003, 902)]})
@@ -203,7 +204,8 @@ def ready_made(monkeypatch):
         "schema": 2, "kind": "timeline", "title": "Both Tides", "series": {"title": "Both Tides"},
         "sources": {k: {"kind": "movie", "tmdb": n, "duration": 4} for k, n in ids.items()},
         "parts": [{"title": "All", "segments": [{"src": k, "start": 0, "end": 4} for k in ids]}]})
-    monkeypatch.setattr(readymade, "known", lambda: {"tides": {"about": "", "cut": cut}})
+    monkeypatch.setattr(ReadyMade, "known", lambda self: {"tides": {"about": "", "cut": cut}})
+    return cut
 
 
 @pytest.fixture
@@ -239,14 +241,15 @@ def test_one_button_for_a_ready_made_cut(client, plex, ready_made):
 def test_one_button_for_all_of_them(client, plex, ready_made, monkeypatch):
     """Each is made and added. The ones without copies go first, one the library has only
     some films of is left out, and one that can't be made holds up none of the others."""
-    cut = readymade.known()["tides"]["cut"]
+    cut = ready_made
     part = {**cut, "title": "Three Tides", "sources": {
         **cut["sources"], "M903": {"kind": "movie", "tmdb": 903, "duration": 4}}, "parts": [
             {**cut["parts"][0], "segments": [*cut["parts"][0]["segments"],
                                              {"src": "M903", "start": 0, "end": 4}]}]}
     all_of = {n: {"about": "", "cut": {**cut, "title": n}}
               for n in ("Big", "Broken", "New", "Tides")}
-    monkeypatch.setattr(readymade, "known", lambda: {**all_of, "part": {"about": "", "cut": part}})
+    monkeypatch.setattr(ReadyMade, "known",
+                        lambda self: {**all_of, "part": {"about": "", "cut": part}})
     looked = {"Big": {"copies": {"films": ["x"], "size": 9, "duration": 8}},
               "Broken": {"copies": None}, "Tides": {"copies": None}}  # nobody has at New yet
     monkeypatch.setattr(client.core.virtual_sets, "known", lambda sid, films: looked.get(

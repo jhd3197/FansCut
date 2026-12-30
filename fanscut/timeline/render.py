@@ -103,7 +103,7 @@ def part_cut(doc: dict[str, Any], pi: int, files: dict[str, tuple[str | None, fl
 
 
 def with_variant(show: str, label: str) -> str:
-    """The variant name goes into the output name: "Took (Film Cut) - Book Order"."""
+    """The variant name goes into the output name: "Both Tides (Film Cut) - Book Order"."""
     return safe_name(f"{show} - {label}") if label else show
 
 

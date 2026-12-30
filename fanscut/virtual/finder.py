@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ..core import Core
 
 KIND = "virtual_find"
-READY = "ready:"  # before the id of a cut that comes with FansCut, in virtual_sets
+READY = "ready:"  # before the id of a ready-made cut, in virtual_sets
 CHECK_VERSION = 4  # raise when the checks change: every set is looked at again
 Entry = tuple[int | None, str, int | None]  # TMDB id, title, year
 
@@ -212,7 +212,7 @@ class SetFinder:
         sets = sorted(find(movies), key=lambda f: sum(
             not str(m.file).lower().endswith((".mkv", ".mp4", ".m4v"))
             for m in f.movies) / len(f.movies))
-        # the cuts that come with FansCut go first: what one takes is said before it is made
+        # the ready-made cuts go first: what one takes is said before it is made
         todo: list[tuple[str, str, list[tuple[str, Any, str]], bool | None]] = [
             (READY + rid, title, films, card)
             for rid, title, films, card in self.core.virtual.ready_films(movies)]

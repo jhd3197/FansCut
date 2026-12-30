@@ -6,7 +6,7 @@
     canon           a series without filler (canon and mixed episodes, whole)
     winter-edition  accepted Christmas or snow scenes of the films you pick
 
-The output is the same repo shape as published cuts (jhd3197/took): the
+The output is the same repo shape as published cuts: the
 recipe at the root, a README for people and an outline for the editor. It
 holds no media: sources are TMDB ids / episode keys with the user's own
 durations, ready to refine in the editor and share.

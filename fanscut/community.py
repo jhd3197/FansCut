@@ -1,14 +1,16 @@
-"""Community catalogue: an index of cut repos, install by repo URL, pull updates.
+"""Community catalogue: an index of cut repos, install by repo URL, pull updates. FansCut has no
+cuts of its own: every one it offers comes from this list.
 
 The index (index.json in the fanscut-community repo) only links to repos:
 
     {"schema": 1, "cuts": [{
-        "name": "Took", "repo": "https://github.com/jhd3197/took",
+        "name": "Both Tides", "repo": "https://github.com/somebody/both-tides",
         "kind": "merge", "category": "Fantasy", "tagline": "Three films as one",
         "sources": [{"tmdb": 901, "title": "Tide Pool", "edition": "Extended"},
                     {"tmdb": 902, "title": "Tide Pool Two", "optional": true}],
         "variants": ["Book cut", "Long cut"],
-        "poster": "https://…/poster.jpg"}]}
+        "poster": "https://…/poster.jpg"}],
+     "joined": [{"file": "joined/tides.json", "about": "Both films with an intermission."}]}
 
 It stores no media. A cut repo holds fanscut.json (a schema-2 timeline) at
 its root; installing fetches it at a pinned commit and records the SHA so a
@@ -17,6 +19,9 @@ later update can tell whether anything changed.
 A repo can hold more cuts that go with it, such as a trailer, a song or a short. Each is a cut
 file of its own, cuts/<name>.cut.json, whose `type` says what it is; fanscut.json lists
 them under `extras`. They are offered on the page of the main cut and never added unasked.
+
+`joined` are movies that play whole films or episodes one after the other (virtual/readymade.py).
+Each is one small cut file next to the list.
 """
 
 from __future__ import annotations
@@ -27,12 +32,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import requests
 from marcarr.common.clients import read_capped as _read_capped
 from marcarr.common.errors import AppError, ClientError, NotFoundError
 
+from .catalogues.http import CachedHttp
 from .library import known
 
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
@@ -42,6 +48,8 @@ MAX_INDEX = 2_000_000
 MAX_RECIPE = 2_000_000
 MAX_POSTER = 10_000_000
 MAX_CUTS = 2_000
+MAX_JOINED = 50
+JOINED_RE = re.compile(r"joined/([a-z0-9][a-z0-9-]{0,39})\.json")
 # Hosts that may see the GitHub token. Anything else (a cut's poster URL) gets no auth.
 TOKEN_HOSTS = {"api.github.com", "raw.githubusercontent.com"}
 KINDS = {"merge", "supercut", "order", "canon", "character", "chronological", "cut"}
@@ -116,6 +124,24 @@ def local_index_path(url: str) -> Path | None:
     return Path(url).expanduser()
 
 
+def listed(index_url: str, http: CachedHttp, name: str = "", ttl: float = 600) -> Any:
+    """The list, or a file next to it, as JSON. `ttl`: seconds until it is asked for again; what
+    was read last stays when nobody answers."""
+    local = local_index_path(index_url)
+    if local is None:
+        return http.request("GET", urljoin(index_url, name), ttl=ttl, transform=_fits)
+    file = local.parent / name if name else local  # a draft on disk
+    if file.stat().st_size > MAX_INDEX:
+        raise CommunityError(f"{file.name} is too large")
+    return json.loads(file.read_text(encoding="utf-8"))
+
+
+def _fits(doc: Any) -> Any:
+    if len(json.dumps(doc)) > MAX_INDEX:
+        raise ClientError("the file is too large")
+    return doc
+
+
 def stars_url(index_url: str) -> str | None:
     """Where the stars of the listed cuts are counted: on the `stars` branch of the list's own
     GitHub repository. None for a list that is somewhere else."""
@@ -140,6 +166,20 @@ def validate_index(doc: Any) -> list[dict[str, Any]]:
         try:
             out.append(_entry(raw))
         except (CommunityError, TypeError, ValueError):
+            continue
+    return out
+
+
+def validate_joined(doc: Any) -> list[dict[str, str]]:
+    """The joined movies of the list: {"id", "file", "about"} each. A bad entry is dropped."""
+    out = []
+    listed_here = doc.get("joined")
+    for raw in (listed_here if isinstance(listed_here, list) else [])[:MAX_JOINED]:
+        try:
+            m = JOINED_RE.fullmatch(raw["file"])
+            if m:
+                out.append({"id": m[1], "file": m[0], "about": _text(raw.get("about", ""), 200)})
+        except (CommunityError, KeyError, TypeError):
             continue
     return out
 
