@@ -1,8 +1,16 @@
 # Contributing
 
+## While you work
+
+Run `./dev.sh quick` or `.\dev.ps1 quick` for Ruff, mypy, Python tests that
+don't require FFmpeg, UI lint, types, unit tests and the community worker tests.
+For one Python file, use `./dev.sh test tests/test_planner.py`. To run only the
+media cases, use `python -m pytest -m ffmpeg` with FFmpeg and ffprobe installed.
+Use the shared `needs_ffmpeg` decorator for any test that requires them.
+
 ## Before every commit
 
-Run what CI runs, from the repo root:
+Run the complete local checks from the repo root (`.\dev.ps1 validate` on Windows).
 
 ```bash
 ./dev.sh validate
@@ -32,13 +40,19 @@ gitleaks on each commit.
 - `main` only takes pull requests from this repo's `dev`. The Main Promotion
   check fails any other source. Merge with a regular merge commit, not a
   squash.
-- Releases follow the shared Marcarr pipeline (see [docs/RELEASING.md](docs/RELEASING.md)).
+- Feature PRs get **Quick CI**, with focused render, browser, container,
+  documentation and analysis jobs as needed. The **CI** workflow can also
+  run the full checks on demand. **Promotion CI** tests the proposed merge
+  into `main` on all three supported Python versions with FFmpeg, coverage,
+  Playwright, Docker, docs and CodeQL. The required `gitleaks` check scans
+  every PR and enforces the result of the applicable CI suite.
+- Releases use Marcarr to build the downloads (see [docs/RELEASING.md](docs/RELEASING.md)).
   On `dev`, set `__version__` in `fanscut/__init__.py` to the final `X.Y.Z` and
   regular-merge that PR. Open a `dev` → `main` PR and regular-merge it when the
-  push-to-`dev` CI is green. Tag the merge commit on `main` (`vX.Y.Z`) and push
+  promotion checks are green. Tag the merge commit on `main` (`vX.Y.Z`) and push
   the tag; do not create the GitHub release by hand. The tag workflow publishes
   the standalone assets, the GitHub release, and `ghcr.io/jhd3197/fanscut`
-  (`X.Y.Z`, `X.Y`, `latest`, and the git SHA). A push to `dev` also publishes
+  (`X.Y.Z`, `X.Y`, `latest`, and the git SHA). Changes to the app on `dev` publish
   `:dev` and a `:{next}.devN` image; it does not create a GitHub release.
 - Label PRs so the generated notes group them: `feature` / `enhancement`,
   `fix` / `bug`, or leave them unlabelled (Other). `dependencies`,

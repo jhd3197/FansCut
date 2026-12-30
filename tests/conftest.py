@@ -17,7 +17,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 SONARR = "http://sonarr.test:8989"
 PLEX = "http://plex.test:32400"
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
-needs_ffmpeg = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg/ffprobe not installed")
+needs_ffmpeg = pytest.mark.ffmpeg
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if not HAVE_FFMPEG:
+        missing = pytest.mark.skip(reason="ffmpeg/ffprobe not installed")
+        for item in items:
+            if item.get_closest_marker("ffmpeg"):
+                item.add_marker(missing)
 
 
 def _has_prompture_video() -> bool:

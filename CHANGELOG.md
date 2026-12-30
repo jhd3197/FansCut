@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Docker's `latest` now waits for the new downloads and their checksums to be
+verified. Development builds get quicker checks, and the complete test suite
+runs before a release enters `main`. Contributors can run `./dev.sh quick`
+or `.\dev.ps1 quick` while working.
+
 Ready-made joined movies now come from the community list,
 like every other cut, so new ones appear without a new FansCut. FansCut keeps the ones it read last for
 when you are offline. Movies you already made from them stay as they are.
