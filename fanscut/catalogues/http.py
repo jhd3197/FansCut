@@ -16,6 +16,32 @@ from typing import Any
 import requests
 from marcarr.common.db import Database
 from marcarr.common.errors import ClientError
+from requests.adapters import HTTPAdapter
+from urllib3.exceptions import ProtocolError
+
+
+class _OnceMore(HTTPAdapter):
+    """A connection kept open from before can be gone when the next question goes out, and that
+    question then fails although the site is fine. Asks it once more over a new connection.
+    Only what changes nothing: something sent may have arrived before the connection broke."""
+
+    def send(self, request: requests.PreparedRequest, *args: Any, **kwargs: Any
+             ) -> requests.Response:
+        try:
+            return super().send(request, *args, **kwargs)
+        except requests.ConnectionError as exc:
+            broke = bool(exc.args) and isinstance(exc.args[0], ProtocolError)
+            if not broke or request.method not in ("GET", "HEAD"):
+                raise
+            self.poolmanager.clear()  # the others kept open are as old
+            return super().send(request, *args, **kwargs)
+
+
+def new_session() -> requests.Session:
+    session = requests.Session()
+    for scheme in ("https://", "http://"):
+        session.mount(scheme, _OnceMore())
+    return session
 
 
 class RateLimiter:
@@ -42,7 +68,7 @@ class CachedHttp:
         self.db = db
         self.ttl = ttl_days * 86400
         self.offline = offline
-        self.session = session or requests.Session()
+        self.session = session or new_session()
         self.limiter = limiter or RateLimiter(min_interval)
 
     @staticmethod

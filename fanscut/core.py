@@ -33,7 +33,7 @@ from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
 from .catalogues import tvmaze
-from .catalogues.http import CachedHttp
+from .catalogues.http import CachedHttp, new_session
 from .config import Config
 from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
@@ -114,7 +114,7 @@ class Core:
     def __init__(self, cfg: Config, db: Database, session: requests.Session | None = None):
         self.db = db
         self._own_session = session is None
-        self.session = session or requests.Session()
+        self.session = session or new_session()
         self.jobs = schema.job_store(db)
         self._hdr: dict[str, tuple[tuple[int, int], str]] = {}  # see _hdr_params
         self.renders = RenderStore(db)

@@ -1,3 +1,6 @@
+import socket
+import threading
+
 import pytest
 import requests
 import responses
@@ -5,7 +8,7 @@ from marcarr.common.errors import ClientError
 
 from fanscut.catalogues import anilist, jikan, tvmaze
 from fanscut.catalogues import match as cmatch
-from fanscut.catalogues.http import CachedHttp, RateLimiter
+from fanscut.catalogues.http import CachedHttp, RateLimiter, new_session
 from fanscut.models import Series
 
 URL = "https://example.test/api"
@@ -170,3 +173,56 @@ def test_score_uses_alt_titles_and_penalises_year():
     assert cmatch.score(alt, cand) > cmatch.score(plain, cand)
     assert cmatch.score(Series("k", "s", "Minato no Akari", year=2010), cand) < cmatch.score(
         Series("k", "s", "Minato no Akari", year=2020), cand)
+
+
+@pytest.fixture
+def forgetful():
+    """A site that answers once on each connection and hangs up at the second question."""
+    asked = []
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:  # closed at the end of the test
+                return
+            with conn:
+                asked.append(conn.recv(4096).split(b" ")[0].decode())
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                if again := conn.recv(4096):
+                    asked.append(again.split(b" ")[0].decode())
+
+    threading.Thread(target=serve, daemon=True).start()
+    yield f"http://127.0.0.1:{server.getsockname()[1]}/", asked
+    server.close()
+
+
+def test_a_connection_that_is_gone_is_made_again(forgetful):
+    url, asked = forgetful
+    with new_session() as s:
+        assert s.get(url, timeout=5).text == "ok"
+        assert s.get(url, timeout=5).text == "ok"
+    assert asked == ["GET", "GET", "GET"]  # the second one had no answer
+
+
+def test_what_was_sent_is_not_sent_twice(forgetful):
+    url, asked = forgetful
+    with new_session() as s:
+        assert s.get(url, timeout=5).text == "ok"
+        with pytest.raises(requests.ConnectionError):
+            s.post(url, data=b"x", timeout=5)
+    assert asked == ["GET", "POST"]
+
+
+def test_a_site_that_is_not_there_is_asked_once(monkeypatch):
+    from requests.adapters import HTTPAdapter
+
+    tries = []
+    real = HTTPAdapter.send
+    monkeypatch.setattr(HTTPAdapter, "send", lambda self, r, *a, **kw: tries.append(r.url) or real(self, r, *a, **kw))
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+    with new_session() as s, pytest.raises(requests.ConnectionError):
+        s.get(f"http://127.0.0.1:{port}/", timeout=5)
+    assert len(tries) == 1

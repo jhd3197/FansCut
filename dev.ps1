@@ -5,7 +5,7 @@
 #   .\dev.ps1 ui             UI dev server with live reload (http://127.0.0.1:5464)
 #   .\dev.ps1 test           pytest, in parallel
 #   .\dev.ps1 lint           ruff + mypy
-#   .\dev.ps1 validate       everything CI runs: ruff, mypy, pytest, UI lint, typecheck, UI tests, UI build
+#   .\dev.ps1 validate       everything CI runs: ruff, mypy, pytest, UI lint, typecheck, UI tests, UI build, community tests
 #   .\dev.ps1 check          same as validate
 #   .\dev.ps1 test-web       UI lint and UI tests (Vitest)
 #   .\dev.ps1 cli <args...>  pass through to the fanscut CLI
@@ -68,6 +68,7 @@ switch ($Command) {
         Step "ui typecheck" { Ui { npm run typecheck } }
         Step "ui test" { Ui { npm test } }
         Step "ui build" { Ui { npm run build } }
+        Step "community test" { node --test community/worker.test.mjs }
         Write-Host "`nall good" -ForegroundColor Green
     }
     "test-web" {
