@@ -1,28 +1,20 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router';
 import { api, AUTH_EVENT } from './lib/api.js';
 import { cheerFor } from './lib/crowd.js';
 import { usePoll } from './lib/hooks.js';
 import { GOING } from './lib/jobs.js';
 import { sourceSummary } from './lib/labels.js';
+import { useApi } from './lib/store.js';
 import { CrowdMoment } from './components/Crowd.jsx';
 import { Menu, PhoneMenu } from './components/Menu.jsx';
 import { First } from './pages/First.jsx';
 import { Home } from './pages/Home.jsx';
-import { CutPage, OfferPage } from './pages/Make.jsx';
 import { Discover } from './pages/Discover.jsx';
 import { LibraryPage } from './pages/LibraryPage.jsx';
 import { CollectionPage } from './pages/Collection.jsx';
-import { MovieCastRedirect, MoviePage } from './pages/Movie.jsx';
-import { ScenesPage } from './pages/Scenes.jsx';
 import { SetDetail, Sets } from './pages/Sets.jsx';
 import { CollectionScenesPage } from './pages/CollectionScenes.jsx';
-import { ShowPage } from './pages/Show.jsx';
-import { SeasonPage } from './pages/Season.jsx';
-import { EpisodePage } from './pages/Episode.jsx';
-import { CutDetail, CutPosterRedirect } from './pages/CutDetail.jsx';
-import { CutScenes } from './pages/CutScenes.jsx';
-import { EffectCraftPage } from './pages/EffectCraft.jsx';
 import { LibraryTag, LibraryTags } from './pages/LibraryTags.jsx';
 import { AskAI } from './pages/AskAI.jsx';
 import { NewCutPage } from './pages/NewCut.jsx';
@@ -31,13 +23,25 @@ import { MyCuts } from './pages/MyCuts.jsx';
 import { Community, CommunityCut, SharePage } from './pages/Community.jsx';
 import { Jobs } from './pages/Jobs.jsx';
 import { Health } from './pages/Health.jsx';
-import { SettingsPage } from './pages/SettingsHome.jsx';
 import { Empty, Loading } from './components/ui.jsx';
 import { ErrorBoundary, LoadingBar, StatusChecker, Toasts } from './components/shell.jsx';
 import { Logs } from './pages/Logs.jsx';
 import { t } from './i18n/index.js';
 
-// The two editors are the heaviest pages: load them only when opened.
+// Keep the editors, detail pages and settings out of the initial download.
+const CutPage = lazy(() => import('./pages/Make.jsx').then((m) => ({ default: m.CutPage })));
+const OfferPage = lazy(() => import('./pages/Make.jsx').then((m) => ({ default: m.OfferPage })));
+const MovieCastRedirect = lazy(() => import('./pages/Movie.jsx').then((m) => ({ default: m.MovieCastRedirect })));
+const MoviePage = lazy(() => import('./pages/Movie.jsx').then((m) => ({ default: m.MoviePage })));
+const ScenesPage = lazy(() => import('./pages/Scenes.jsx').then((m) => ({ default: m.ScenesPage })));
+const ShowPage = lazy(() => import('./pages/Show.jsx').then((m) => ({ default: m.ShowPage })));
+const SeasonPage = lazy(() => import('./pages/Season.jsx').then((m) => ({ default: m.SeasonPage })));
+const EpisodePage = lazy(() => import('./pages/Episode.jsx').then((m) => ({ default: m.EpisodePage })));
+const CutDetail = lazy(() => import('./pages/CutDetail.jsx').then((m) => ({ default: m.CutDetail })));
+const CutPosterRedirect = lazy(() => import('./pages/CutDetail.jsx').then((m) => ({ default: m.CutPosterRedirect })));
+const CutScenes = lazy(() => import('./pages/CutScenes.jsx').then((m) => ({ default: m.CutScenes })));
+const EffectCraftPage = lazy(() => import('./pages/EffectCraft.jsx').then((m) => ({ default: m.EffectCraftPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsHome.jsx').then((m) => ({ default: m.SettingsPage })));
 const Build = lazy(() => import('./pages/Build.jsx').then((m) => ({ default: m.Build })));
 const Arrange = lazy(() => import('./pages/Arrange.jsx').then((m) => ({ default: m.Arrange })));
 const TimelineEdit = lazy(() => import('./pages/TimelineEdit.jsx').then((m) => ({ default: m.TimelineEdit })));
@@ -56,7 +60,6 @@ const CategoryPoster = lazy(() => import('./pages/PosterPage.jsx').then((m) => (
 const Categories = lazy(() => import('./pages/Categories.jsx').then((m) => ({ default: m.Categories })));
 const CategoryPage = lazy(() => import('./pages/Categories.jsx').then((m) => ({ default: m.CategoryPage })));
 const Find = lazy(() => import('./pages/Find.jsx').then((m) => ({ default: m.Find })));
-import { useApi } from './lib/store.js';
 
 // How much is being made, for the menu. The crowd cheers for what got done, whoever started it.
 function useRunning() {
@@ -126,7 +129,21 @@ function KeyGate() {
   );
 }
 
+// New pages start at the top. Leave filters, history and links into a page alone.
+function usePageScroll() {
+  const { pathname, search, hash } = useLocation();
+  const navigation = useNavigationType();
+  const section = pathname === '/settings' ? search : new URLSearchParams(search).get('extra');
+  const page = `${pathname}:${section || ''}`;
+  const previous = useRef(page);
+  useLayoutEffect(() => {
+    if (previous.current !== page && !hash && navigation !== 'POP') window.scrollTo(0, 0);
+    previous.current = page;
+  }, [page, navigation, hash]);
+}
+
 export function App() {
+  usePageScroll();
   const [locked, setLocked] = useState(false);
   useEffect(() => {
     const on = () => setLocked(true);

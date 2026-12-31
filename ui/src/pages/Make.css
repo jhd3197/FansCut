@@ -64,10 +64,24 @@
 .make-from-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; margin-bottom: 8px; }
 .make-more .make-from-head h2 { margin: 0; }
 .make-all { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 18px; font-size: 15px; color: var(--dim); }
-.make-kind + .make-kind { margin-top: 24px; }
+/* With several kinds of extras, give each kind a column when there is room. */
+.make-more:has(.make-kinds) { grid-template-columns: minmax(0, 1fr); }
+.make-more:has(.make-kinds) .make-films, .make-kinds {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 32px;
+}
+.make-kinds { row-gap: 24px; }
+.make-kind { min-width: 0; }
 .make-kind h3 { margin: 0 0 8px; }
-.make-extra > div { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
-.make-extra > div span { display: block; font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
+.make-extra { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; padding-block: 9px; }
+.make-extra > div { line-height: 1.35; overflow-wrap: anywhere; }
+.make-extra .pst-drawn::after { content: none; }
+.make-extra > div span { display: block; font-size: 14px; color: var(--dim); }
+.make-extra .btn { height: 44px; padding-inline: 14px; }
+@container (max-width: 480px) {
+  .make-all { justify-content: space-between; }
+  .make-extra .make-film-art, .make-extra img { width: 40px; }
+  .make-extra img { height: 60px; }
+}
 
 .make-none { max-width: 760px; gap: 18px; font-size: 17px; }
 .make-none p { margin: 0; }

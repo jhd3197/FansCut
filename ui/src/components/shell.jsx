@@ -1,8 +1,7 @@
 // App-wide pieces: error boundary, top progress bar, new-version banner and toasts.
-import { Component, useEffect, useRef, useState } from 'react';
-import { api } from '../lib/api.js';
+import { Component, useEffect, useState } from 'react';
 import { usePoll } from '../lib/hooks.js';
-import { useBusy } from '../lib/store.js';
+import { useApi, useBusy } from '../lib/store.js';
 import { dismiss, subscribeToasts } from '../lib/toast.js';
 import { t } from '../i18n/index.js';
 
@@ -59,18 +58,14 @@ export function LoadingBar() {
 const buildOf = (s) => `${s.version}|${s.commit}|${s.started_at}`;
 
 export function StatusChecker() {
-  const first = useRef(null);
-  const [st, setSt] = useState(null);
+  const { data: st, reload } = useApi('/status', { quiet: true });
+  usePoll(reload, 60000, true);
+  const [first, setFirst] = useState(null);
   const [hidden, setHidden] = useState(false);
-  const check = () => api('/status').then((s) => {
-    if (first.current == null) first.current = buildOf(s);
-    setSt({ ...s, changed: first.current !== buildOf(s) });
-  }).catch(() => {});
-  useEffect(() => { check(); }, []);
-  usePoll(check, 60000, true);
   if (!st || hidden) return null;
-  const changed = st.changed;
-  if (changed) {
+  const build = buildOf(st);
+  if (first == null) setFirst(build);
+  if (first != null && first !== build) {
     return (
       <div className="banner" role="status">
         <span>{t('shell.updated')}</span>

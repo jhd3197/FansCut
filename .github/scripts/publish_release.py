@@ -91,19 +91,45 @@ def missing(release: dict, files: dict) -> list[str]:
     return sorted(files.keys() - uploaded)
 
 
+def read_back(repo: str, tag: str, sha: str, *, release_id: int | None = None,
+              files: dict | None = None) -> dict:
+    """GitHub's release list can lag a successful create or upload by a few seconds."""
+    last_error = None
+    for delay in (0, 2, 4, 8, 16, 30):
+        if delay:
+            print(f"Waiting {delay}s for GitHub to show the changes to {tag}")
+            time.sleep(delay)
+        # Once a write succeeds, retry only reads, even if the CLI loses a response.
+        try:
+            release, _ = current(repo, tag, sha)
+        except subprocess.SubprocessError as exc:
+            last_error = exc
+            continue
+        last_error = None
+        if release is None:
+            continue
+        if release_id is not None and release["id"] != release_id:
+            raise ValueError(f"Release changed during upload for {tag}")
+        if files is None or not missing(release, files):
+            return release
+    what = "uploads" if files is not None else "draft"
+    raise RuntimeError(f"GitHub did not confirm the {what} for {tag}") from last_error
+
+
 def publish(folder: Path, repo: str, tag: str, sha: str) -> None:
     files = validate(folder, tag)
+    create_attempted = False
     # After a timeout, read back the server state before repeating any mutation.
     for attempt in range(3):
         try:
             release, previous = current(repo, tag, sha)
-            if release is None:
+            if release is None and not create_attempted:
                 start = ["--notes-start-tag", previous] if previous else []
+                create_attempted = True
                 gh("release", "create", tag, "--repo", repo, "--draft", "--verify-tag",
                    "--target", sha, "--title", f"FansCut {tag[1:]}", "--generate-notes", *start)
-                release, _ = current(repo, tag, sha)
             if release is None:
-                raise RuntimeError(f"Could not find the draft for {tag}")
+                release = read_back(repo, tag, sha)
             if not release["draft"]:
                 if missing(release, files):
                     raise ValueError(f"Published release {tag} is incomplete")
@@ -117,9 +143,7 @@ def publish(folder: Path, repo: str, tag: str, sha: str) -> None:
             pending = missing(release, files)
             if pending:
                 gh("release", "upload", tag, "--repo", repo, *(str(folder / n) for n in pending))
-            final, _ = current(repo, tag, sha)
-            if not final or final["id"] != release["id"] or missing(final, files):
-                raise RuntimeError(f"Could not verify the complete release for {tag}")
+            final = read_back(repo, tag, sha, release_id=release["id"], files=files)
             if final["draft"]:
                 gh("api", f"repos/{repo}/releases/{final['id']}", "-X", "PATCH",
                    "-F", "draft=false", "-f", "make_latest=true",

@@ -7,4 +7,4 @@
 .pick-n { position: absolute; top: 8px; left: 8px; min-width: 34px; padding: 6px 8px; border-radius: 8px; background: var(--sky); color: var(--on-sky); font: 700 18px/1.2 var(--display); text-align: center; }
 .pick-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 24px; padding: 14px 0; background: var(--page); border-top: 1px solid var(--border); }
 .pick-bar .cta { flex: 0 1 340px; }
-@media (max-width: 760px) { .pick-bar { bottom: calc(61px + env(safe-area-inset-bottom)); } }
+@media (max-width: 760px) { .pick-bar { bottom: var(--tabbar-height); } }
