@@ -16,7 +16,9 @@ additional space in FansCut. Plex maintains its own cache.
 
 Use a local Plex server and a folder with one finished file per volume.
 Keep the folder on the same file system as FansCut's output so hard links
-work. On the FansCut computer, from the normal working directory, run
+work. On Linux and macOS, give Plex access to the media group if it runs
+as a separate user. Artwork and NFO files allow group reads when the
+umask permits them. On the FansCut computer, from the normal working directory, run
 
 ```sh
 fanscut chapters add "Harbor Lights"

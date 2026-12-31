@@ -34,7 +34,7 @@ FULL = "Full Volumes"
 
 def _write(p: Path, b: bytes) -> None:
     if not p.is_file() or p.read_bytes() != b:
-        save(p, b, public=p.suffix in {".jpg", ".nfo"})
+        save(p, b, media=p.suffix in {".jpg", ".nfo"})
 
 
 def _cover(source: Path | None, dest: Path) -> None:

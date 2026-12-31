@@ -65,13 +65,13 @@ def store(cfg: Config) -> Path:
     return cfg.data_dir / "chapter-shows"
 
 
-def save(path: Path, content: bytes, *, public: bool = False) -> None:
+def save(path: Path, content: bytes, *, media: bool = False) -> None:
     """Readers, including an active mount, see only complete files."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Plex may run as another user. Allow read access under the umask,
+    # Plex may run in a shared media group. Allow group reads under the umask,
     # keeping recipes and drive manifests private regardless of that mask.
     tmp = path.parent / f".{secrets.token_hex(16)}.tmp"
-    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644 if public else 0o600)
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o640 if media else 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(content)

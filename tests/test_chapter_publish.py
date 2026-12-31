@@ -207,7 +207,7 @@ def test_sidecars_follow_media_permissions_but_records_are_private(local, tmp_pa
     root = synced[0][1]
     reference = tmp_path / "normal.jpg"
     reference.write_bytes(b"normal")
-    expected = stat.S_IMODE(reference.stat().st_mode) & 0o644
+    expected = stat.S_IMODE(reference.stat().st_mode) & 0o640
     for path in (root / "tvshow.nfo", root / "poster.jpg", root / "Season 00" / "season.nfo"):
         assert stat.S_IMODE(path.stat().st_mode) == expected
     for path in shows.store(core.cfg).rglob("*.json"):

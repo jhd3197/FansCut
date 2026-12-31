@@ -115,6 +115,10 @@ class Drive:
         self._proc: subprocess.Popen[bytes] | None = None
         self._stop: threading.Event | None = None  # of the thread that keeps it running
 
+    def chapters(self) -> ChapterDrive:
+        """Give the TV mount the same server endpoint as this movie drive."""
+        return ChapterDrive(self)
+
     # -- what is saved ----------------------------------------------------------------
     @property
     def _file(self) -> Path:
@@ -375,8 +379,9 @@ class Drive:
 class ChapterDrive(Drive):
     """A second read-only mount keeps TV episodes out of the movie scanner."""
 
-    def __init__(self, core: Core):
-        super().__init__(core)
+    def __init__(self, movies: Drive):
+        super().__init__(movies.core)
+        self.movies = movies
         self.publish_lock = threading.Lock()
 
     @property
@@ -392,7 +397,7 @@ class ChapterDrive(Drive):
         return store(self.core.cfg) / "drive"
 
     def address(self) -> str:
-        self.listening = self.core.in_plex.drive.listening
+        self.listening = self.movies.listening
         return super().address().removesuffix("virtual/drive/") + "chapter-files/"
 
     def available(self) -> list[str]:

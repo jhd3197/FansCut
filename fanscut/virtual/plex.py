@@ -25,7 +25,7 @@ from marcarr.common.errors import AppError, ClientError
 
 from ..categories.shelves import send_poster
 from ..library.paths import tail
-from .drive import WINDOWS, ChapterDrive, Drive
+from .drive import WINDOWS, Drive
 from .service import KIND as PREPARE
 from .service import POINTS
 
@@ -104,7 +104,7 @@ class InPlex:
     def __init__(self, core: Core):
         self.core = core
         self.drive = Drive(core)
-        self.chapter_drive = ChapterDrive(core)
+        self.chapter_drive = self.drive.chapters()
         self._here: tuple[str, bool] = ("", False)
         self._adding = threading.Lock()
 
