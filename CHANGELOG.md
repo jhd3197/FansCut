@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+FansCut downloads less when you open it. Editors, settings and detail pages
+load when you visit them. If the app fails to load, you can retry from the
+same page.
+
+The main menu stays in view on long pages. On short screens you can scroll
+the menu on its own. On a phone, **Settings → All** keeps the current section
+in a picker at the top, and the bottom menu leaves room for the Save button.
+
+Trailers, songs and shorts show their creator’s artwork before you add them.
+Their buttons sit beside their titles on phones. On wide screens, longer
+lists of extras appear in columns.
+
 ## 0.1.20
 
 Docker's `latest` now waits for the new downloads and their checksums to be

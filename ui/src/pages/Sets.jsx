@@ -9,7 +9,7 @@ import { Empty, ErrorBox, Loading } from '../components/ui.jsx';
 import { Section, enc } from '../components/kit.jsx';
 import { Top } from '../components/Top.jsx';
 import { TagChips, isShownTag, tagName, tagTo, useTagNames } from '../components/TagChip.jsx';
-import { frameUrl } from './Scenes.jsx';
+import { sceneFrameUrl as frameUrl } from '../components/ScenePlayer.jsx';
 import './Sets.css';
 
 // -- shared with Movie, MovieCast, Collection and Discover -------------------------------------

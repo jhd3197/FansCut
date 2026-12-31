@@ -372,7 +372,7 @@ export function Make({ url, extra, tid: given }) {
         {view && (
           <section aria-labelledby="make-from">
             <h2 id="make-from">What it takes from each {kindOf(view)}</h2>
-            <ul className={view.show ? 'is-episodes' : undefined}>{inOrder(view).map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} episode={Boolean(view.show)} />)}</ul>
+            <ul className={view.show ? 'is-episodes' : 'make-films'}>{inOrder(view).map((f, i) => <Film key={f.src} film={f} i={i} runtime={view.runtime} made={made} episode={Boolean(view.show)} />)}</ul>
           </section>
         )}
         {view?.extras > 0 && view.repo && <Extras url={view.repo} title={title} jobs={jobsQ.data?.jobs || []} onChange={reloadJobs} />}

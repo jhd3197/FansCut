@@ -26,6 +26,11 @@ LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
 GOING = ("queued", "running")
 
 
+def _recipe_poster(doc: dict[str, Any]) -> str:
+    poster = str(doc.get("poster") or "")
+    return poster if poster.startswith("https://") else ""
+
+
 class OneClick:
     def __init__(self, core: Core):
         self.core = core
@@ -41,14 +46,13 @@ class OneClick:
         doc, key = self._newest(repo, path)
         row = self._added(repo, path)
         seen = self._view(doc, key)
-        poster = str(doc.get("poster") or "")
         return {**seen, **self._how_long(doc, key, seen["runtime"]),
                 "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
                 "sound": self._sound(doc, key),
                 "repo": repo.url, "installed": row, "updated": "",
                 "extra_of": self._came_with(repo) if extra else None,
                 "waits": self.core.built_in_plex.trailers.waits(doc),
-                "poster": poster if poster.startswith("https://") else ""}
+                "poster": _recipe_poster(doc)}
 
     def _newest(self, repo: community.Repo, path: str) -> tuple[dict[str, Any], str]:
         """(a cut file of the repo as it is now, the key of its show or film here)."""
@@ -99,6 +103,7 @@ class OneClick:
             out.append({**{k: seen[k] for k in ("title", "tagline", "type", "made", "runtime",
                                             "show")},
                         "file": path, "installed": tid,
+                        "poster": "" if tid else _recipe_poster(doc),
                         "updated": when["updated_at"] if when else "",
                         "seconds": self._how_long(doc, key, seen["runtime"])["seconds"],
                         "films": [{k: f[k] for k in ("src", "title", "have", "optional")}

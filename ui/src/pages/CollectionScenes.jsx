@@ -7,7 +7,7 @@ import { Empty, ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { Top } from '../components/Top.jsx';
 import { Section, enc } from '../components/kit.jsx';
 import { isShownTag, tagName, useTagNames } from '../components/TagChip.jsx';
-import { frameUrl } from './Scenes.jsx';
+import { sceneFrameUrl as frameUrl } from '../components/ScenePlayer.jsx';
 
 // Every tagged scene across a collection, film by film; a tag's accepted scenes become a cut.
 export function CollectionScenesPage() {
