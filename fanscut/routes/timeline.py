@@ -10,7 +10,7 @@ from marcarr.common.errors import AppError, NotFoundError
 from pydantic import BaseModel, Field
 
 from ..security import on_this_computer, rate_limit
-from ..timeline import effectcraft
+from ..timeline import effectcraft, flashes
 from . import CoreDep
 
 router = APIRouter(prefix="/api", tags=["timelines"])
@@ -240,6 +240,15 @@ def broken_lines(core: CoreDep, tid: str) -> dict[str, Any]:
     from ..timeline.joins import broken_lines as find
 
     return find(core, tid)
+
+
+@router.post("/timelines/{tid}/flashes")
+def look_for_flashes(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Queues a look at every scene edge for a blink of something else, such as the start of the
+    end credits after the picture went black. The job's `result` has them, each with `better`,
+    the time to put that edge instead."""
+    title = core.get_timeline(tid)["title"]
+    return core.worker.submit(flashes.KIND, f"Look for flashes in {title}", {"timeline_id": tid})
 
 
 @router.get("/timelines/{tid}/estimate")

@@ -102,6 +102,16 @@ def part_cut(doc: dict[str, Any], pi: int, files: dict[str, tuple[str | None, fl
     return CutPlan(segments, kept, [], 0.0, total, CutOptions()), warnings
 
 
+def shown_as(doc: dict[str, Any], show: str, name: str) -> str:
+    """What Plex and Jellyfin call the finished film. `show` is show_name() of the cut and `name`
+    that of its file. A title that starts with its series says enough by itself: "Harbor II: Low
+    Tide" and not "Harbor (II Low Tide)"."""
+    title, series = str(doc["title"]), str(doc["series"].get("title") or "")
+    if not series or not title.lower().startswith(series.lower()):
+        return name
+    return title + (name[len(show):] if name.startswith(show) else "")
+
+
 def with_variant(show: str, label: str) -> str:
     """The variant name goes into the output name: "Both Tides (Film Cut) - Book Order"."""
     return safe_name(f"{show} - {label}") if label else show
@@ -123,6 +133,7 @@ def nfo_episode(title: str, ep_number: int, season: int = 1) -> str:
             f"</episodedetails>\n")
 
 
-def nfo_movie(title: str) -> str:
+def nfo_movie(title: str, tagline: str = "") -> str:
+    plot = f"  <plot>{html.escape(tagline)}</plot>\n" if tagline else ""
     return (f'<?xml version="1.0" encoding="UTF-8"?>\n<movie>\n'
-            f"  <title>{html.escape(title)}</title>\n</movie>\n")
+            f"  <title>{html.escape(title)}</title>\n{plot}</movie>\n")

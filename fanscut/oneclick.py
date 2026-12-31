@@ -23,6 +23,7 @@ from .timeline import recipe as tl_recipe
 from .virtual.check import LANGUAGES, language_code
 
 LOOK_AGAIN = 900  # seconds a cut read from GitHub is kept
+LONG_MOVIE = 3600.0  # seconds; a longer one can take hours to make, so it is asked for by itself
 GOING = ("queued", "running")
 
 
@@ -104,6 +105,7 @@ class OneClick:
                                             "show")},
                         "file": path, "installed": tid,
                         "poster": "" if tid else _recipe_poster(doc),
+                        "own_page": seen["type"] == "movie" and seen["runtime"] > LONG_MOVIE,
                         "updated": when["updated_at"] if when else "",
                         "seconds": self._how_long(doc, key, seen["runtime"])["seconds"],
                         "films": [{k: f[k] for k in ("src", "title", "have", "optional")}
@@ -274,16 +276,16 @@ class OneClick:
         return {"id": tid, "title": row["title"], "jobs": jobs, "made": False}
 
     def make_extras(self, url: str, to_plex: bool) -> dict[str, Any]:
-        """The same for all the shorts, songs and trailers in the repo of a cut that aren't made
-        yet, the shortest first. One that can't be made doesn't hold up the others. Another movie
-        takes hours, so that one is only made from its own page."""
+        """The same for all the other cuts in the repo of a cut that aren't made yet, the shortest
+        first. One that can't be made doesn't hold up the others. A long movie is only made from
+        its own page."""
         core, repo = self.core, community.parse_repo(url)
         started: list[str] = []
         failed: list[dict[str, str]] = []
         branch = sha = ""
         for e in sorted(self.extras(url), key=lambda e: e["runtime"]):
             tid = e["installed"]
-            if (e["type"] == "movie" or (tid and (e["made"] or self.going(tid)))
+            if (e["own_page"] or (tid and (e["made"] or self.going(tid)))
                     or any(not f["have"] and not f["optional"] for f in e["films"])):
                 continue
             try:

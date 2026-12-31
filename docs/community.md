@@ -56,10 +56,11 @@ the same places in it.
 A trailer you add goes [under its film in Plex](timelines.md#trailers-songs-and-shorts-go-under-their-film)
 once you built it.
 
-If the cut comes with shorts, songs or trailers, its page lists them under **More from** and its name.
-**Make it** makes that one and nothing else. **Make all** makes the ones that aren't made yet, the
-shortest first, and says how long that takes. In Plex they go under the cut. From five on, each kind
-has a heading.
+If the cut comes with shorts, songs, trailers or other movies, its page lists them under **More from**
+and its name. **Make it** makes that one and nothing else. **Make all** makes the ones that aren't
+made yet, the shortest first, and says how long that takes. A movie of more than an hour is only made
+from its own page, and the button then says **Make the 2 short ones**. In Plex, another movie stands
+next to the cut, and the rest goes under it. From five on, each kind has a heading.
 
 ## Shorts, songs and trailers in the same repository
 
@@ -87,7 +88,7 @@ The main cut lists them, in the order people see them:
   | `"short"` | One side of the story, up to about an hour. People watch it next to the movie |
   | `"song"` | Scenes over a song or a speech from the film |
   | `"trailer"` | A trailer or a teaser |
-  | `"movie"`, or none | Another movie, such as the second part of a long story. It has a page of its own, with the same choices as the main cut. **Make all** leaves it out |
+  | `"movie"`, or none | Another movie, such as the second part of a long story. It has a page of its own, with the same choices as the main cut. **Make all** leaves it out if it is longer than an hour |
 
 - **Everything else is as in any [cut file](timelines.md).** Each has its own title, films and
   fingerprints. An extra can't have extras.
@@ -121,7 +122,7 @@ more when you open a link to a cut it doesn't know yet. The service is in this r
 | `POST /api/community/{id}/add` | Make it from your files |
 | `GET /api/cuts/look?url=` | What a cut in a repository takes from your files, and how long it takes to make. With `&extra=cuts/trailer.cut.json`, another cut there |
 | `GET /api/cuts/extras?url=` | The other cuts in the repository of a cut |
-| `POST /api/cuts/extras` | Make all the shorts, songs and trailers that aren't made yet: `{"url": "", "to_plex": true}`. Answers with the ones that `started` and that `failed` |
+| `POST /api/cuts/extras` | Make all of these that aren't made yet, but no movie of more than an hour: `{"url": "", "to_plex": true}`. Answers with the ones that `started` and that `failed` |
 | `POST /api/cuts/make` | Make a cut from a repository: `{"url": ""}`, and `"extra": "cuts/trailer.cut.json"` for one of those |
 | `DELETE /api/community/{id}` | Take your own one down |
 | `GET /api/community/mine/{kind}/{id}` | What sharing your cut would send. `kind` is `virtual` or `timeline` |

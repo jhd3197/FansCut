@@ -244,7 +244,7 @@ class InPlex:
         section = item["detail"].get("section")
         if section and self.set_up():
             with contextlib.suppress(ClientError):  # Plex is off: it finds out later
-                self._plex.refresh_section(section)
+                self.scan(section)
 
     # -- the job ----------------------------------------------------------------------
     def add(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
@@ -384,9 +384,11 @@ class InPlex:
                            "choose Add to Plex again in a minute")
         return item
 
-    def scan(self, section: str, folder: str) -> None:
+    def scan(self, section: str, folder: str = "") -> None:
+        """Has Plex look for new files, in one folder or the whole library. It takes only GET for
+        this: marcarr's refresh_section() sends PUT, and Plex 1.43 answers that with a 404."""
         self._plex.request("GET", f"/library/sections/{section}/refresh",
-                           params={"path": folder}, expect="none")
+                           params={"path": folder} if folder else None, expect="none")
 
     def find(self, section: dict[str, Any], folder: str, want: str,
              ctx: JobContext) -> str | None:
@@ -409,6 +411,43 @@ class InPlex:
         return next((str(m["ratingKey"]) for m in self._plex.movies(section)
                      for media in m.get("Media") or [] for p in media.get("Part") or []
                      if tail(str(p.get("file", ""))) == want), None)
+
+    def call(self, section: str, item: str, path: str, want: dict[str, str],
+             gave: dict[str, str]) -> dict[str, str]:
+        """Gives a film in Plex its title and the line about it (`summary`). Plex has only the
+        name of the file. What somebody wrote there stays: `gave` is what this wrote before.
+        Answers what is from here now."""
+        now = self._plex.metadata(item)
+        parts = [p for m in now.get("Media") or [] for p in m.get("Part") or []]
+        if (str(now.get("ratingKey")) != str(item)
+                or str(now.get("librarySectionID", section)) != str(section)
+                or len(parts) != 1
+                or str(parts[0].get("file") or "").replace("\\", "/") != path.replace("\\", "/")):
+            raise AppError("Plex did not return this cut's file. Check the library and try again")
+        locked = {f.get("name") for f in now.get("Field") or [] if f.get("locked")}
+        ours = {k: v for k, v in gave.items() if now.get(k) == v}
+        new: dict[str, str] = {}
+
+        def change(key: str, value: str, *defaults: str) -> None:
+            current = str(now.get(key) or "")
+            untouched = key not in locked and key not in gave and current in ("", *defaults)
+            if value and value != current and (key in ours or untouched):
+                new[key] = value
+
+        def sort_title(title: str) -> str:
+            return re.sub(r"^(the|an?)\s+", "", title, flags=re.I)
+
+        change("title", want["title"], Path(path.replace("\\", "/")).stem)
+        change("summary", want["summary"])
+        if "title" in new:
+            title = str(now.get("title") or "")
+            change("titleSort", sort_title(new["title"]), title, sort_title(title))
+        if new:
+            fields = {f"{k}.{at}": x for k, v in new.items()
+                      for at, x in (("value", v), ("locked", 1))}
+            self._plex.request("PUT", f"/library/sections/{section}/all", expect="none",
+                               params={"type": 1, "id": item, **fields})
+        return {**ours, **new}
 
     def sees(self, root: str) -> bool | None:
         """Whether Plex can open that folder and something is in it (None: it does not say).
