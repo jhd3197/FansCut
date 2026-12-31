@@ -463,6 +463,7 @@ def test_a_share_that_took_long_still_arrives(people):
         assert not fake.cuts
 
 
+@needs_ffmpeg
 def test_turned_off(people):
     ana = people("ana", url="")
     assert ana.get("/api/community").json() == {"up": False, "on": False, "cuts": [], "asks": []}
@@ -484,6 +485,7 @@ def test_a_bad_entry_does_not_hide_the_others():
             read_list(doc)
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize(("sources", "status", "needs"), [
     ([{"tmdb": 901, "title": "Tide Pool"}, {"tmdb": 5, "title": "Reef"}], "partly",
      "You don't have Reef"),

@@ -192,6 +192,7 @@ def test_a_build_waits_its_turn_when_another_one_fills_the_disk(films, monkeypat
     assert films.post(f"/api/timelines/{tid}/render", json={}).status_code == 200
 
 
+@needs_ffmpeg
 def test_a_small_film_grows_when_it_is_encoded_again(films, cfg):
     def mbit(rate: float, height: int = 1080, codec: str = "h264") -> float:
         video = {"width": height * 16 // 9, "height": height}
