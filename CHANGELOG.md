@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.21
 
 If you build FansCut from source, `npm ci` in `ui` now installs security fixes
 for the tools that check and test the interface.
