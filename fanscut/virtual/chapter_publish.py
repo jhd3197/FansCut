@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import time
@@ -27,6 +28,7 @@ from .chapter_shows import (
 if TYPE_CHECKING:
     from ..core import Core
 
+log = logging.getLogger(__name__)
 FULL = "Full Volumes"
 
 
@@ -119,7 +121,7 @@ def _connect(core: Core, show: Show, root: Path, files: dict[str, dict[str, Any]
     original = manifest.read_bytes() if manifest.exists() else None
     _write(manifest, json.dumps(files).encode())
     try:
-        mount = Path(core.chapter_drive.start()) / show.id
+        mount = Path(core.in_plex.chapter_drive.start()) / show.id
         # A conflict in a later season must not leave earlier junctions dangling.
         for name in files:
             _linked(mount / name, root / name)
@@ -157,7 +159,7 @@ def _publish(core: Core, show: Show) -> str:
             raise AppError("The chapter show's output folder changed")
     elif root.exists() and any(root.iterdir()):
         raise AppError("A show already uses this folder. Choose a different show title")
-    choices = plan(cfg, show, core.chapter_drive.problem())
+    choices = plan(cfg, show, core.in_plex.chapter_drive.problem())
     available = [c for c in choices if c.mode != "missing"]
     if not available:
         raise AppError("There are no volumes available to publish")
@@ -174,10 +176,11 @@ def _publish(core: Core, show: Show) -> str:
     if mapping:
         try:
             _connect(core, show, root, mapping)
-        except (AppError, OSError) as exc:
+        except (AppError, OSError):
             if previous.exists():
                 raise
-            warning = f" Chapters are unavailable. {exc}"
+            log.exception("Unable to mount chapters for %s", show.id)
+            warning = " Chapters are unavailable. Check the chapter drive and try again."
             mapping = {}
     titles = {0: FULL}
     if mapping:
@@ -192,11 +195,11 @@ def _publish(core: Core, show: Show) -> str:
 
 
 def publish(core: Core, name: str) -> str:
-    if not core.chapter_drive.publish_lock.acquire(blocking=False):
+    if not core.in_plex.chapter_drive.publish_lock.acquire(blocking=False):
         raise AppError("A chapter show is already being published")
     try:
         return _publish(core, recipe(core.cfg, name))
     except OSError as exc:
-        raise AppError(f"Could not publish this show: {exc.strerror or exc}") from exc
+        raise AppError("Could not publish this show. Check file access and free space.") from exc
     finally:
-        core.chapter_drive.publish_lock.release()
+        core.in_plex.chapter_drive.publish_lock.release()

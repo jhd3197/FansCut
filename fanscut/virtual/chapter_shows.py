@@ -6,11 +6,10 @@ import json
 import os
 import re
 import secrets
-import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from xml.etree import ElementTree as ET
 
 from marcarr.common.errors import AppError, FFmpegError, NotFoundError
@@ -20,10 +19,6 @@ from ..config import Config
 from ..render.ffmpeg import run_capture
 from ..render.plan import safe_name
 from .chapters import chapter
-from .drive import Drive
-
-if TYPE_CHECKING:
-    from ..core import Core
 
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 MOVIES = {".mp4", ".mov", ".mkv", ".m4v"}
@@ -73,10 +68,10 @@ def store(cfg: Config) -> Path:
 def save(path: Path, content: bytes, *, public: bool = False) -> None:
     """Readers, including an active mount, see only complete files."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Plex may run as another user. Apply the normal umask to media sidecars,
+    # Plex may run as another user. Allow read access under the umask,
     # keeping recipes and drive manifests private regardless of that mask.
     tmp = path.parent / f".{secrets.token_hex(16)}.tmp"
-    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666 if public else 0o600)
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644 if public else 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(content)
@@ -261,60 +256,3 @@ def directory(show: Show, choices: list[Choice]) -> dict[str, dict[str, Any]]:
                     and not pic.is_symlink()):
                 files[stem + ".jpg"] = {"image": str(pic)}
     return result
-
-
-class ChapterDrive(Drive):
-    """A second read-only mount keeps TV episodes out of the movie scanner."""
-
-    def __init__(self, core: Core):
-        super().__init__(core)
-        self.publish_lock = threading.Lock()
-
-    @property
-    def _file(self) -> Path:
-        return store(self.core.cfg) / "mount" / "drive.json"
-
-    @property
-    def _log(self) -> Path:
-        return self._file.with_suffix(".log")
-
-    @property
-    def _mount_dir(self) -> Path:
-        return store(self.core.cfg) / "drive"
-
-    def address(self) -> str:
-        self.listening = self.core.in_plex.drive.listening
-        return super().address().removesuffix("virtual/drive/") + "chapter-files/"
-
-    def available(self) -> list[str]:
-        return sorted(p.stem for p in (store(self.core.cfg) / "active").glob("*.json")
-                      if IDENTIFIER.fullmatch(p.stem))
-
-    def ours(self, at: str) -> bool:
-        return self.running() and bool(at) and bool(self.names(at) & set(self.available()))
-
-    def revive(self) -> None:
-        saved = self.saved()
-        if saved["on"] and saved["at"] and self.available() and not self.missing():
-            threading.Thread(target=self._again, args=(saved["at"],), daemon=True,
-                             name="fanscut-chapter-drive").start()
-
-    def problem(self) -> str:
-        missing = self.missing()
-        if missing:
-            return "Missing " + " and ".join(m["name"] for m in missing)
-        if self.shut_out():
-            return "Plex cannot read this virtual drive"
-        return ""
-
-    def overview(self) -> dict[str, Any]:
-        cfg, plex = self.core.cfg, self.core.in_plex
-        shows = []
-        for path in sorted(store(cfg).glob("*.json")):
-            show = recipe(cfg, path.stem)
-            choices = plan(cfg, show, self.problem())
-            shows.append({"id": show.id, "title": show.title,
-                          "volumes": [c.view() for c in choices],
-                          "published": (store(cfg) / "published" / path.name).is_file()})
-        return {"shows": shows, "drive": self.running(),
-                "plex": plex.set_up() and plex.here()}

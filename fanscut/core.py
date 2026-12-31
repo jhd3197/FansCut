@@ -118,7 +118,6 @@ class Core:
         self.jobs = schema.job_store(db)
         self._hdr: dict[str, tuple[tuple[int, int], str]] = {}  # see _hdr_params
         self.renders = RenderStore(db)
-        from .virtual.chapter_shows import ChapterDrive
         from .virtual.finder import SetFinder
         from .virtual.plex import InPlex
         from .virtual.service import VirtualService
@@ -126,7 +125,6 @@ class Core:
         self.virtual = VirtualService(self)
         self.virtual_sets = SetFinder(self)
         self.in_plex = InPlex(self)
-        self.chapter_drive = ChapterDrive(self)
         from .timeline.plex import BuiltInPlex
 
         self.built_in_plex = BuiltInPlex(self)

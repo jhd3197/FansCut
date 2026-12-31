@@ -44,7 +44,7 @@ def local(client, tmp_path, monkeypatch):
     synced = []
     monkeypatch.setattr(chapter_plex, "library", lambda core: "17")
     monkeypatch.setattr(chapter_plex, "sync", lambda *args: synced.append(args[1:]))
-    monkeypatch.setattr(core.chapter_drive, "problem", lambda: "The drive is offline")
+    monkeypatch.setattr(core.in_plex.chapter_drive, "problem", lambda: "The drive is offline")
     return core, show, synced
 
 
@@ -72,7 +72,7 @@ def test_full_only_then_add_a_missing_volume(local, client):
 
 def test_refuses_unmanaged_show_and_busy_publisher(local):
     core, show, synced = local
-    with core.chapter_drive.publish_lock, pytest.raises(AppError, match="already being"):
+    with core.in_plex.chapter_drive.publish_lock, pytest.raises(AppError, match="already being"):
         publish.publish(core, show.id)
     root = core.cfg.output_dir / "FansCut shows" / show.title
     root.mkdir(parents=True)
@@ -85,15 +85,16 @@ def test_refuses_unmanaged_show_and_busy_publisher(local):
 
 def test_mount_failure_leaves_only_full_playback(local, monkeypatch):
     core, show, synced = local
-    monkeypatch.setattr(core.chapter_drive, "problem", lambda: "")
+    monkeypatch.setattr(core.in_plex.chapter_drive, "problem", lambda: "")
     monkeypatch.setattr(shows, "_probe", lambda *a: (shows.Episode("A", 0, 1000),
                                                     shows.Episode("B", 1000, 2000)))
 
     def fail():
         raise AppError("No drive letter")
 
-    monkeypatch.setattr(core.chapter_drive, "start", fail)
-    assert "No drive letter" in publish.publish(core, show.id)
+    monkeypatch.setattr(core.in_plex.chapter_drive, "start", fail)
+    message = publish.publish(core, show.id)
+    assert "Check the chapter drive" in message and "No drive letter" not in message
     assert synced[0][2] == {0: "Full Volumes"}
     assert not shows.active(core.cfg, show.id).exists()
 
@@ -111,15 +112,15 @@ def test_second_publish_keeps_working_links(local, monkeypatch, tmp_path):
                 (season / fname).write_bytes(b"\x1aE\xdf\xa3")
         return str(drive)
 
-    monkeypatch.setattr(core.chapter_drive, "start", start)
-    monkeypatch.setattr(core.chapter_drive, "problem", lambda: "")
+    monkeypatch.setattr(core.in_plex.chapter_drive, "start", start)
+    monkeypatch.setattr(core.in_plex.chapter_drive, "problem", lambda: "")
     monkeypatch.setattr(shows, "_probe", lambda *a: (shows.Episode("A", 0, 1000),
                                                     shows.Episode("B", 1000, 2000)))
     publish.publish(core, show.id)
     publish.publish(core, show.id)
     assert synced[1][2] == {0: "Full Volumes", 2: "Dawn"}
     assert Path(synced[1][1], "Season 02").samefile(drive / "harbor/Season 02")
-    monkeypatch.setattr(core.chapter_drive, "problem", lambda: "Offline")
+    monkeypatch.setattr(core.in_plex.chapter_drive, "problem", lambda: "Offline")
     with pytest.raises(AppError, match="left alone"):
         publish.publish(core, show.id)
     assert len(synced) == 2
@@ -179,7 +180,7 @@ def test_check_all_junctions_before_creating_any(local, tmp_path, monkeypatch):
     core, show, _ = local
     root = tmp_path / "new"
     (root / "Season 02").mkdir(parents=True)
-    monkeypatch.setattr(core.chapter_drive, "start", lambda: str(tmp_path / "mount"))
+    monkeypatch.setattr(core.in_plex.chapter_drive, "start", lambda: str(tmp_path / "mount"))
     monkeypatch.setattr(publish, "_link", lambda *args: pytest.fail("created a link"))
     with pytest.raises(AppError, match="Season 02 already exists"):
         publish._connect(core, show, root, {"Season 01": {}, "Season 02": {}})
@@ -194,8 +195,8 @@ def test_chapter_drive_uses_its_own_accessible_mount(local, tmp_path, monkeypatc
     monkeypatch.setattr(drive, "_others_may_look", lambda: True)
     monkeypatch.setattr(drive, "open_to_all", lambda path: False)
     monkeypatch.setattr(drive.Drive, "_open_place", lambda self, path: tmp_path / path.parent.name)
-    assert core.chapter_drive._free_place() == str(tmp_path / "chapter-shows")
-    assert core.in_plex.drive._free_place() != core.chapter_drive._free_place()
+    assert core.in_plex.chapter_drive._free_place() == str(tmp_path / "chapter-shows")
+    assert core.in_plex.drive._free_place() != core.in_plex.chapter_drive._free_place()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file permissions")
@@ -206,7 +207,7 @@ def test_sidecars_follow_media_permissions_but_records_are_private(local, tmp_pa
     root = synced[0][1]
     reference = tmp_path / "normal.jpg"
     reference.write_bytes(b"normal")
-    expected = stat.S_IMODE(reference.stat().st_mode)
+    expected = stat.S_IMODE(reference.stat().st_mode) & 0o644
     for path in (root / "tvshow.nfo", root / "poster.jpg", root / "Season 00" / "season.nfo"):
         assert stat.S_IMODE(path.stat().st_mode) == expected
     for path in shows.store(core.cfg).rglob("*.json"):

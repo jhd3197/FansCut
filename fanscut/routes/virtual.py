@@ -170,7 +170,7 @@ def _span(header: str, size: int) -> tuple[int, int] | None:
 @router.get("/chapter-shows")
 def chapter_shows(core: CoreDep) -> dict[str, Any]:
     """What can play as episodes and what can only play as a full volume."""
-    return core.chapter_drive.overview()
+    return core.in_plex.chapter_drive.overview()
 
 
 @router.post("/chapter-shows/{name}/publish")
@@ -186,7 +186,7 @@ def publish_chapters(core: CoreDep, name: str) -> dict[str, str]:
 def chapter_file(core: CoreDep, request: Request, path: str) -> Response:
     """List only published files and serve seekable chapter ranges to the drive."""
     if not path:
-        return _listing([n + "/" for n in core.chapter_drive.available()])
+        return _listing([n + "/" for n in core.in_plex.chapter_drive.available()])
     name, _, remaining = path.partition("/")
     manifest = active(core.cfg, name)
     if not manifest.is_file():

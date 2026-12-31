@@ -110,7 +110,7 @@ def test_only_published_names_are_visible_and_seeks_are_bounded(client, tmp_path
     show.stills.mkdir()
     (show.stills / "S02E01.jpg").write_bytes(b"still")
     show.volumes[1].poster.write_bytes(b"poster")
-    monkeypatch.setattr(core.chapter_drive, "problem", lambda: "")
+    monkeypatch.setattr(core.in_plex.chapter_drive, "problem", lambda: "")
     monkeypatch.setattr(shows, "run_capture", lambda *a, **kw: json.dumps(
         {"format": {"duration": "3"}, "chapters": markers()}))
 
