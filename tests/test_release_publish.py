@@ -100,6 +100,40 @@ def test_lost_publish_response_is_safe_to_retry(tmp_path, assets, gh):
     assert all(c.args[0] == "api" for c in gh.call_args_list)
 
 
+@pytest.mark.parametrize("create", ["draft", subprocess.TimeoutExpired("gh", 30)])
+def test_delayed_draft_and_assets_only_repeat_reads(tmp_path, assets, gh, create):
+    gh.side_effect = [
+        *snapshot(), create, *snapshot(), *snapshot(), *snapshot([]), "uploaded",
+        *snapshot([]), subprocess.TimeoutExpired("gh", 30),
+        *snapshot(assets[:-1]), *snapshot(assets), "live",
+    ]
+    publisher.publish(tmp_path, REPO, TAG, SHA)
+    assert [c.args[1] for c in gh.call_args_list if c.args[0] == "release"] == ["create", "upload"]
+    assert sum("PATCH" in c.args for c in gh.call_args_list) == 1
+    assert "PATCH" in gh.call_args_list[-1].args
+
+
+@pytest.mark.parametrize("draft_visible", [False, True])
+def test_stale_reads_time_out_without_duplicate_writes(tmp_path, assets, gh, draft_visible):
+    first = [*snapshot([]), "uploaded"] if draft_visible else [*snapshot(), "draft"]
+    stale = snapshot(assets[:-1]) if draft_visible else snapshot()
+    gh.side_effect = first + stale * 6
+    with pytest.raises(RuntimeError, match="did not confirm"):
+        publisher.publish(tmp_path, REPO, TAG, SHA)
+    assert sum(c.args[0] == "release" for c in gh.call_args_list) == 1
+    assert not any("PATCH" in c.args for c in gh.call_args_list)
+
+
+def test_replaced_draft_is_not_published(tmp_path, assets, gh):
+    listing, sha = snapshot(assets)
+    changed = json.loads(listing)
+    changed[0][0]["id"] = 9
+    gh.side_effect = [*snapshot([]), "uploaded", json.dumps(changed), sha]
+    with pytest.raises(ValueError, match="changed during upload"):
+        publisher.publish(tmp_path, REPO, TAG, SHA)
+    assert not any("PATCH" in c.args for c in gh.call_args_list)
+
+
 @pytest.mark.parametrize("bad", [{"digest": "sha256:wrong"}, {"size": 1}, {"state": "starter"}])
 @pytest.mark.parametrize("published", [False, True])
 def test_bad_remote_file_is_never_published_or_overwritten(tmp_path, assets, gh, bad, published):

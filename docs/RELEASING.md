@@ -55,6 +55,9 @@ Keep the same tag and successful build artifacts. The shared workflow retains
 - If an upload fails, the draft stays unpublished. A retry checks uploaded
   sizes and SHA-256 digests and uploads only missing assets. Investigate any
   conflict before retrying. Existing published files are never overwritten.
+- GitHub can take a few seconds to show a new draft or its files. The publisher
+  waits up to a minute for them to appear. If it still cannot confirm them,
+  check the draft on GitHub and rerun the failed job with the original artifacts.
 - If registry promotion fails after GitHub publication, retry the promotion
   job with its original digest. It checks the current release before moving
   aliases. Do not rebuild the downloads or delete the GitHub release.
