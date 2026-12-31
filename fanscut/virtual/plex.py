@@ -104,6 +104,7 @@ class InPlex:
     def __init__(self, core: Core):
         self.core = core
         self.drive = Drive(core)
+        self.chapter_drive = self.drive.chapters()
         self._here: tuple[str, bool] = ("", False)
         self._adding = threading.Lock()
 

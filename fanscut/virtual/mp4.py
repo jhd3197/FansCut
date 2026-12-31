@@ -237,7 +237,7 @@ def _picture(kind: bytes, entry: bytes, matrix: bytes) -> tuple[bytes, bytes, by
 
 # -- where the frames are --------------------------------------------------------------------
 @dataclass
-class _Track:
+class Track:
     number: int
     kind: int
     raw: bytes  # as an MKV describes it
@@ -328,7 +328,7 @@ def _name(trak: bytes) -> str:
     return said.decode("utf-8", "replace")
 
 
-def _track(trak: bytes, number: int, movie: int, end: int, mark: int) -> _Track | None:
+def _track(trak: bytes, number: int, movie: int, end: int, mark: int) -> Track | None:
     """A track as an MKV has it. None = nothing a player needs, such as chapter names."""
     kind = {b"vide": VIDEO, b"soun": AUDIO, b"sbtl": SUBTITLE, b"text": SUBTITLE,
             b"subt": SUBTITLE}.get(_need(trak, b"mdia", b"hdlr")[8:12])
@@ -369,26 +369,33 @@ def _track(trak: bytes, number: int, movie: int, end: int, mark: int) -> _Track 
                  + (master(0x63A2, settings) if settings else b"")
                  + (uint(0x23E383, round(usual * 1e6)) if usual and kind != SUBTITLE else b"")
                  + more)
-    return _Track(number, kind, raw, ms[real], at[real], sizes[real], keys[real],
-                  lasts[real])
+    return Track(number, kind, raw, ms[real], at[real], sizes[real], keys[real], lasts[real])
 
 
 # -- the film as an MKV ------------------------------------------------------------------------
 class Film:
     """The MKV an MP4 could have been: what is where in it."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, tracks: list[Track] | None = None):
         self.path = path
-        end = os.path.getsize(path)
-        with open(path, "rb") as f:
-            moov = _moov(f, end)
         try:
-            self._lay(self._tracks(moov, end, zlib.crc32(moov)))
+            self._lay(tracks if tracks is not None else self.read_tracks(path))
         except (ArithmeticError, IndexError, ValueError, struct.error) as exc:
             raise MkvError(DAMAGED) from exc
 
     @staticmethod
-    def _tracks(moov: bytes, end: int, mark: int) -> list[_Track]:
+    def read_tracks(path: str) -> list[Track]:
+        """The sample tables, before the frames are grouped into MKV clusters."""
+        end = os.path.getsize(path)
+        with open(path, "rb") as f:
+            moov = _moov(f, end)
+        try:
+            return Film._tracks(moov, end, zlib.crc32(moov))
+        except (ArithmeticError, IndexError, ValueError, struct.error) as exc:
+            raise MkvError(DAMAGED) from exc
+
+    @staticmethod
+    def _tracks(moov: bytes, end: int, mark: int) -> list[Track]:
         if _box(moov, b"mvex") is not None:
             raise MkvError("it is an MP4 in pieces, as made for streaming")
         b = _need(moov, b"mvhd")
@@ -398,7 +405,7 @@ class Film:
         for trak in traks:
             names = _box(trak, b"tref", b"chap") or b""
             chapters |= {num(names[k:k + 4]) for k in range(0, len(names), 4)}
-        out: list[_Track] = []
+        out: list[Track] = []
         for trak in traks:
             b = _need(trak, b"tkhd")
             if num(b[20:24] if b[0] == 1 else b[12:16]) not in chapters:
@@ -408,7 +415,7 @@ class Film:
                     out.append(found)
         return sorted(out, key=lambda t: t.number)
 
-    def _lay(self, tracks: list[_Track]) -> None:
+    def _lay(self, tracks: list[Track]) -> None:
         """Put the frames in clusters: one from each keyframe, and in between one a second."""
         video = next((t for t in tracks if t.kind == VIDEO), None)
         if video is None:
@@ -466,9 +473,9 @@ class Film:
         shown = np.flatnonzero(self._keys & (self._numbers == video.number))
         body = int(self._begin[-1])
         opened = self._begin[self._clusters[self._which[shown]]]
-        self.head = header([t.raw for t in tracks], video.number, float(max(
-            int((t.ms + t.lasts).max()) for t in tracks if t.kind != SUBTITLE)), "", [],
-            list(zip(ms[shown].tolist(), opened.tolist(), strict=True)), body)
+        self.duration = max(int((t.ms + t.lasts).max()) for t in tracks if t.kind != SUBTITLE)
+        self.head = header([t.raw for t in tracks], video.number, float(self.duration), "", [],
+                           list(zip(ms[shown].tolist(), opened.tolist(), strict=True)), body)
         self.size = len(self.head) + body
 
     # -- what `mkv.py` would find by looking for it

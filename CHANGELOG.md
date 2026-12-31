@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.22
+
+FansCut can show the chapters of a finished volume as individual Plex episodes.
+The full volumes stay together in a separate season and playlist. Both views
+read the same video files. In **Settings → All → Add to Plex**, you can check
+which volumes support chapter playback and which files are missing.
 
 **Cuts have their real title in Plex.** Plex showed the name of the file, like "Harbor Lights (II Low
 Tide)". Newly added cuts show "Harbor Lights II: Low Tide", with the cut's tagline below it.

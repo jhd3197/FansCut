@@ -1,5 +1,8 @@
 # Virtual movies
 
+If you already have a finished film and want an episode for each chapter,
+see [Chapters as episodes](chapter-shows.md).
+
 A virtual movie plays several films as one: all of a series back to back, with a
 short intermission between them. A [whole show](#a-whole-show) can be one too.
 Nothing is rendered and nothing is copied. A
