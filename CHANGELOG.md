@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.20
 
 Docker's `latest` now waits for the new downloads and their checksums to be
 verified. Development builds get quicker checks, and the complete test suite
