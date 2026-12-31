@@ -7,7 +7,7 @@
 @keyframes star-in { from { opacity: 0; transform: translateY(12px); } }
 
 @media (max-width: 760px) {
-  .star-ask { right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .star-ask { right: 12px; bottom: calc(var(--tabbar-height) + 15px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .star-ask { animation: none; }

@@ -23,20 +23,6 @@ const len = (x) => Math.max(0, x.end - x.start);
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const shotNote = (n, secs) => `${plural(n, 'shot')} · ${fmtTime(secs)}`;
 
-// A new trailer for one film: a blank recipe with the film as its only source. Opens on
-// /cuts/:id/find. `film` is a row of /scenes/films (key, title, tmdb_id, duration, franchises).
-export async function createTrailer(film, title = '') {
-  const src = `M${film.tmdb_id}`;
-  const doc = {
-    schema: 2, kind: 'timeline', type: 'trailer',
-    title: (title || `${film.title} trailer`).slice(0, 200),
-    series: { title: film.franchises?.[0] || film.title },
-    sources: { [src]: { kind: 'movie', tmdb: film.tmdb_id, note: film.title, ...(film.duration ? { duration: Math.round(film.duration * 1000) / 1000 } : {}) } },
-    parts: [],
-  };
-  return api(`/series/${enc(`movie:${film.tmdb_id}`)}/timelines`, { method: 'POST', body: doc });
-}
-
 // The trailer's film: its first movie source, the indexed library copy first.
 function trailerFilm(doc, films) {
   const s = Object.values(doc?.sources || {}).find((x) => x?.kind === 'movie');

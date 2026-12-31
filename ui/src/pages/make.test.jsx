@@ -194,6 +194,20 @@ it('tells the short settings page from all of them', () => {
 
 const extra = (more) => ({ file: 'cuts/first-song.cut.json', title: 'Tide song', tagline: '', type: 'song', runtime: 83, made: '', installed: null, updated: '', films: [{ title: 'Tide Pool', have: true, optional: false }], ...more });
 
+it('shows the maker’s art for an extra, prefers installed art and falls back if either fails', async () => {
+  const poster = 'https://example.org/tide.webp';
+  answers['/api/cuts/look'] = [200, { ...look, extras: 2 }];
+  answers['/api/cuts/extras'] = [200, { extras: [
+    extra({ poster }),
+    extra({ file: 'cuts/second.cut.json', title: 'Second tide', poster, installed: 's2' }),
+  ] }];
+  await open();
+  const images = [...box.querySelectorAll('.make-extra img')];
+  expect(images.map((img) => img.getAttribute('src'))).toEqual([poster, '/api/timelines/s2/poster?w=160']);
+  await act(async () => { for (const img of images) img.dispatchEvent(new Event('error')); });
+  expect(box.querySelectorAll('.make-extra .pst-drawn')).toHaveLength(2);
+});
+
 it('offers what else the repo has, and makes only the one that is pressed', async () => {
   answers['/api/cuts/look'] = [200, { ...look, type: 'movie', extras: 2 }];
   answers['/api/cuts/extras'] = [200, { extras: [extra(), extra({ file: 'cuts/trailer.cut.json', title: 'Tide trailer', type: 'trailer', runtime: 110, films: [{ title: 'Tide Pool Two', have: false, optional: false }] })] }];

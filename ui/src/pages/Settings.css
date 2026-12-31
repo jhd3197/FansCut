@@ -15,6 +15,14 @@
 
 /* the menu beside it says which section this is: its title is for screen readers */
 .page.fcs-page { max-width: 1120px; }
+.fcs-page .msk-main { width: 100%; overflow-wrap: anywhere; }
+/* Leave room for the tabs above and the sticky Save bar below. */
+.fcs-page .msk-nav { max-height: calc(100dvh - 170px); overflow-y: auto; scrollbar-width: thin; }
+.fcs-page .msk-nav button { min-height: 30px; }
+.fcs-page .msk-nav button:focus-visible { outline-offset: -2px; }
+.fcs-sections { display: none; }
+.msk-dialog-backdrop { z-index: 55; overflow-y: auto; align-items: safe center; }
+:root:has(.fcs-page) { --save-space: 70px; }
 .fcs-page .msk-mono { font-family: inherit; }
 .fcs-page .msk-header h1 { display: none; }
 .fcs-page .msk-header:has(> h1:only-child) { display: none; }
@@ -27,7 +35,7 @@
 .fcs-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .fcs-check input { accent-color: var(--accent); margin: 0; width: 15px; height: 15px; }
 .fcs-radios { display: flex; flex-direction: column; gap: 8px; }
-.fcs-range { accent-color: var(--accent); flex: 1 1 200px; max-width: 320px; }
+.fcs-range { accent-color: var(--accent); flex: 1 1 200px; min-width: 0; max-width: 320px; }
 .fcs-sliders { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; max-width: 420px; }
 .fcs-sliders label { display: grid; grid-template-columns: 90px 1fr 32px; gap: 12px; align-items: center; font-size: 13px; }
 .fcs-sliders output { text-align: right; }
@@ -58,9 +66,17 @@ button.fcs-tg:hover { border-color: var(--faint); color: var(--text); }
 .fcs-program .tool-get { margin-top: 4px; }
 .fcs-made { display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; }
 
+/* A single picker keeps all sections reachable on phones and short windows. */
+@media (max-width: 940px), (max-height: 460px) {
+  .fcs-page .msk-nav { display: none; }
+  .page.fcs-page { gap: 12px; }
+  .fcs-sections { display: block; position: sticky; top: 0; z-index: 6; padding: 8px 0; background: var(--page); }
+  .fcs-sections select { width: 100%; height: 44px; font-size: 16px; font-weight: 600; }
+  :root:has(.fcs-page) { scroll-padding-top: 60px; }
+}
 @media (max-width: 760px) {
   /* clear the phone tab bar (fixed at the bottom of the shell) */
-  .fcs-page .msk-save { bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .fcs-page .msk-save { bottom: calc(var(--tabbar-height) + 5px); }
 }
 
 .fcs-picker { position: relative; flex: 1 1 260px; max-width: 520px; min-width: 0; }

@@ -3,7 +3,7 @@
 // One draft for the whole page; Save sends only the config sections that changed.
 // Secrets come back as "••••" and go back unchanged unless a new one was typed
 // or Clear set the field to "".
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
   AboutPanel,
@@ -98,6 +98,13 @@ export function Settings({ top }) {
   // ?section= is same-page, so wrapNavigate lets it through.
   const pick = (id) => go({ search: searchWithSection(search, id), hash: '' }, { replace: true });
   const updates = useCheckUpdates();
+  const page = useRef(null);
+  const ready = Boolean(draft && saved);
+  useLayoutEffect(() => {
+    // A link can open a section near the end of the scrollable list.
+    const current = page.current?.querySelector('.msk-nav [aria-current="page"]');
+    current?.scrollIntoView?.({ block: 'nearest', container: 'nearest' });
+  }, [active, ready]);
 
   // useDraft already warns before unload. FansCut uses BrowserRouter, which
   // has no useBlocker, so in-app <Link> clicks go through this capture-phase
@@ -153,7 +160,7 @@ export function Settings({ top }) {
   }, [saved]);
 
   if (loaded.error && !loaded.data) return <div className="page">{top}<ErrorBox error={loaded.error} onRetry={loaded.reload} /></div>;
-  if (!draft || !saved) return <div className="page">{top}<Loading /></div>;
+  if (!ready) return <div className="page">{top}<Loading /></div>;
 
   const get = (path) => getPath(draft, path);
   const put = (path, v) => setDraft((d) => setPath(d, path, v));
@@ -252,8 +259,13 @@ export function Settings({ top }) {
   );
 
   return (
-    <div className="page fcs-page">
+    <div className="page fcs-page" ref={page}>
       {top}
+      <div className="fcs-sections">
+        <select className="msk-select" aria-label="Settings section" value={active} onChange={(e) => pick(e.target.value)}>
+          {SECTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </div>
       <SettingsShell sections={SECTIONS} active={active} onSelect={pick} dirty={dirty} saving={saving}
         onSave={save} onDiscard={onDiscard} restartRequired={restartRequired}
         error={saveError}>
