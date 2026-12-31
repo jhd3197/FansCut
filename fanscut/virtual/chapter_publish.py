@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -33,8 +34,25 @@ FULL = "Full Volumes"
 
 
 def _write(p: Path, b: bytes) -> None:
-    if not p.is_file() or p.read_bytes() != b:
-        save(p, b, media=p.suffix in {".jpg", ".nfo"})
+    if p.is_file() and p.read_bytes() == b:
+        return
+    if p.suffix not in {".jpg", ".nfo"}:
+        save(p, b)
+        return
+    # Artwork and NFOs belong to the media library. Inherit its normal file
+    # permissions, then remove all other access and any group write permission.
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{secrets.token_hex(16)}.tmp")
+    stream = tmp.open("xb")
+    try:
+        with stream:
+            if sys.platform != "win32":
+                fd = stream.fileno()
+                os.fchmod(fd, os.fstat(fd).st_mode & 0o640)
+            stream.write(b)
+        tmp.replace(p)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _cover(source: Path | None, dest: Path) -> None:
