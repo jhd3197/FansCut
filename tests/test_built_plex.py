@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from fanscut.config import PathMapping
 from fanscut.library.paths import map_path, remote_path
 from fanscut.server import create_app
+from fanscut.timeline.render import shown_as
 from fanscut.virtual import plex as plexes
 from tests.conftest import PLEX, needs_ffmpeg
 from tests.test_virtual import film
@@ -23,7 +24,7 @@ class FolderPlex(FakePlex):
 
     def __init__(self):
         super().__init__("")
-        self.scanned = []
+        self.said = {}  # item -> what somebody wrote there: title, titleSort, summary
 
     def answer(self, method, path, q, body):
         if path == "/library/sections" and method == "POST":
@@ -41,8 +42,15 @@ class FolderPlex(FakePlex):
                      "File": [p.name for p in inside if p.is_file()
                               and q.get("includeFiles") == "1"]}
             return {"size": sum(map(len, found.values())), **{k: v for k, v in found.items() if v}}
+        if path.endswith("/refresh") and method != "GET":
+            return None  # as Plex itself
         if m := re.fullmatch(r"/library/sections/(\d+)/(refresh|all)", path):
             folders = [at["path"] for at in self.sections[int(m[1]) - 1]["Location"]]
+            if method == "PUT":
+                assert q["type"] == "1"
+                self.said.setdefault(q["id"], {}).update(
+                    {k.removesuffix(".value"): v for k, v in q.items() if k.endswith(".value")})
+                return {}
             if m[2] == "refresh":
                 self.scanned.append((m[1], q.get("path", "")))
                 for f in sorted(f for at in folders for f in Path(at).rglob("*.mkv")):
@@ -51,6 +59,11 @@ class FolderPlex(FakePlex):
                                   "Media": [{"Part": [{"file": f}]}]}
                                  for f, k in self.items.items()
                                  if any(plexes.below(at, f) for at in folders)]}
+        if m := re.fullmatch(r"/library/metadata/(\d+)", path):
+            stem = next(Path(f).stem for f, k in self.items.items() if k == m[1])
+            said = self.said.get(m[1], {})
+            return {"Metadata": [{"ratingKey": m[1], "title": stem, **said,
+                                  "Field": [{"locked": True, "name": k} for k in said]}]}
         return super().answer(method, path, q, body)
 
 
@@ -84,13 +97,14 @@ def client(cfg, tmp_path, movies, plex, monkeypatch):
         yield c
 
 
-def cut(client, parts=1, built=True) -> str:
+def cut(client, parts=1, built=True, **more) -> str:
     """The first seconds of both films as one cut, matched and built."""
     key = client.get("/api/library/movies").json()["movies"][0]["key"]
     segs = [{"src": "M901", "start": 1, "end": 3}, {"src": "M902", "start": 2, "end": 4}]
     doc = {"schema": 2, "kind": "timeline", "title": "Low Tide", "series": {"title": "Tide Pool"},
            "sources": {f"M{t}": {"kind": "movie", "tmdb": t, "duration": 6} for t in (901, 902)},
-           "parts": [{"title": f"Part {n + 1}", "segments": segs} for n in range(parts)]}
+           "parts": [{"title": f"Part {n + 1}", "segments": segs} for n in range(parts)],
+           **more}
     made = client.post(f"/api/series/{key}/timelines", json=doc)
     assert made.status_code == 201, made.text
     tid: str = made.json()["id"]
@@ -163,6 +177,69 @@ def test_a_first_built_cut_makes_the_library(client, plex):
     made = plex.sections[1]
     assert (made["agent"], made["scanner"]) == NEW
     assert [at["path"] for at in made["Location"]] == [seen["folder"]]
+
+
+@needs_ffmpeg
+def test_after_a_build_plex_looks_for_new_files(client, plex):
+    made = build(client, cut(client, built=False))
+    assert made["plex"].startswith("plex refreshed 1 section(s)")
+    assert plex.scanned == [("1", "")]
+
+
+def in_plex_as(client, plex, tid) -> tuple[str, dict]:
+    item = client.get(f"/api/cuts/{tid}/plex").json()["url"].rsplit("%2F", 1)[1]
+    return item, plex.said.get(item, {})
+
+
+@needs_ffmpeg
+def test_a_cut_has_its_own_title_in_plex_and_not_that_of_its_file(client, plex):
+    tid = cut(client, title="Tide Pool II: Low Tide", tagline="The way back to the shore")
+    folder = Path(add(client, tid)["folder"])
+    assert folder.name == "Tide Pool (II Low Tide)"
+    item, said = in_plex_as(client, plex, tid)
+    assert said == {"title": "Tide Pool II: Low Tide", "titleSort": "Tide Pool II: Low Tide",
+                    "summary": "The way back to the shore"}
+    nfo = next(folder.glob("*.nfo")).read_text(encoding="utf-8")
+    assert "<title>Tide Pool II: Low Tide</title>" in nfo
+    assert "<plot>The way back to the shore</plot>" in nfo
+
+    # what somebody wrote in Plex stays, and the rest follows the cut
+    said["title"] = "My tides"
+    doc = client.get(f"/api/timelines/{tid}").json()["doc"] | {"tagline": "Back to the shore"}
+    client.put(f"/api/timelines/{tid}", json=doc).raise_for_status()
+    assert add(client, tid)["job"]["status"] == "done"
+    assert in_plex_as(client, plex, tid) == (item, {
+        "title": "My tides", "titleSort": "Tide Pool II: Low Tide",
+        "summary": "Back to the shore"})
+
+
+@needs_ffmpeg
+def test_a_cut_that_was_in_plex_before_gets_its_title_once(client, plex):
+    tid = cut(client, title="Tide Pool II: Low Tide")
+    add(client, tid)
+    item, _said = in_plex_as(client, plex, tid)
+    had = client.core.plex_items("cut")[0]
+    old = {k: v for k, v in had["detail"].items() if k != "called"}  # as up to 0.1.20
+    client.core._remember_plex("cut", tid, item, had["title"], old)
+    client.core._remember_plex("cut", "gone", "5", "A deleted cut", old)
+    plex.said.clear()
+    client.core.built_in_plex.mend()
+    assert plex.said == {item: {"title": "Tide Pool II: Low Tide",
+                                "titleSort": "Tide Pool II: Low Tide"}}
+    plex.said.clear()  # somebody took it back
+    client.core.built_in_plex.mend()
+    assert not plex.said
+
+
+def test_the_name_of_a_finished_film():
+    def named(title, name="Tide Pool (x)", series="Tide Pool"):
+        return shown_as({"title": title, "series": {"title": series}}, "Tide Pool (x)", name)
+
+    assert named("Tide Pool II: Low Tide") == "Tide Pool II: Low Tide"
+    assert named("Tide Pool II", "Tide Pool (x) - Book Order") == "Tide Pool II - Book Order"
+    assert named("tide pool, short", "Another file") == "tide pool, short"
+    assert named("Low Tide") == "Tide Pool (x)"  # which tide would not be clear
+    assert named("Low Tide", series="") == "Tide Pool (x)"
 
 
 @needs_ffmpeg
@@ -246,6 +323,7 @@ def test_a_movie_somebody_added_by_hand_is_known(client, plex):
     seen = client.get(f"/api/cuts/{tid}/in-plex").json()
     assert seen["added"] == {"library": "Cuts"} and not seen["old"]
     assert client.get(f"/api/cuts/{tid}/plex").json()["url"].endswith("%2F777")
+    client.core.built_in_plex.mend()
     assert not plex.calls  # nothing is changed in Plex for that
     # it is no film of its own any more, and a new build shows up there by itself
     assert len(client.get("/api/library/movies").json()["movies"]) == 2

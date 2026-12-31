@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Cuts have their real title in Plex.** Plex showed the name of the file, like "Harbor Lights (II Low
+Tide)". Now it is "Harbor Lights II: Low Tide", with the cut's tagline below it. Cuts that are in Plex
+already get theirs by themselves. A title you changed in Plex stays.
+
+**Plex looks for new files again.** After a build, and after you deleted a joined movie, FansCut asked
+Plex to look, but Plex refused the way it asked. **Add to Plex** wasn't affected.
+
 **Make all** on a cut's page now makes its other movies too, if they are no longer than an hour. A
 cut in five short volumes no longer needs a visit to each one's page. The list also shows the poster
 each of them has.

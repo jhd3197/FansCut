@@ -19,6 +19,7 @@ from ..categories.shelves import send_poster
 from ..library.paths import remote_path, tail
 from ..virtual.plex import below, folders
 from . import teaser
+from .render import shown_as
 
 if TYPE_CHECKING:
     from marcarr.common.jobs import JobContext
@@ -71,15 +72,40 @@ class BuiltInPlex:
         with contextlib.suppress(AppError, ClientError):
             folder, section = self.place(files[0].parent)
             found = section and self.core.in_plex.listed(section["key"], tail(str(files[0])))
-            if section and found:
-                self._remember(tid, found, files[0], folder, section)
+            if section and found:  # its name there is up to whoever added it
+                self._remember(tid, found, files[0], folder, section, {})
         return self._item(tid)
 
     def _remember(self, tid: str, item: str, film: Path, folder: str,
-                  section: dict[str, Any]) -> None:
+                  section: dict[str, Any], called: dict[str, str] | None) -> None:
         self.core._remember_plex(ITEM, tid, item, film.stem, {
             "section": section["key"], "library": section["title"], "file": str(film),
-            "folder": folder})
+            "folder": folder, **({} if called is None else {"called": called})})
+
+    def _call(self, tid: str, item: str, film: Path, section: str,
+              gave: dict[str, str]) -> dict[str, str] | None:
+        """Gives the cut its own title in Plex, and its tagline. None: Plex didn't take it."""
+        with contextlib.suppress(AppError, ClientError):
+            doc, key, _report = self.core._timeline_ctx(tid)
+            want = {"title": shown_as(doc, self.core._timeline_name(key, doc), film.stem),
+                    "summary": str(doc.get("tagline") or "")}
+            return self.core.in_plex.call(section, item, want, gave)
+        return None
+
+    def mend(self) -> None:
+        """Up to 0.1.20 a cut had the name of its file in Plex. One that Plex didn't take the
+        name of is here again, too."""
+        if not self.core.in_plex.set_up():
+            return
+        for item in self.core.plex_items(ITEM):
+            at = item["detail"]
+            if "called" in at or at.get("copy") or not at.get("section"):
+                continue
+            called = self._call(item["ref"], item["rating_key"], Path(at["file"]),
+                                at["section"], {})
+            if called is not None:
+                self.core._remember_plex(ITEM, item["ref"], item["rating_key"], item["title"],
+                                         {**at, "called": called})
 
     def view(self, tid: str) -> dict[str, Any]:
         """Where the cut stands with Plex. Never waits for a Plex that is off."""
@@ -179,7 +205,9 @@ class BuiltInPlex:
                            "choose Add to Plex again in a minute")
         ctx.phase(3, 3, "Sending the cover")
         self._cover(tid, film, item)
-        self._remember(tid, item, film, folder, section)
+        called = self._call(tid, item, film, section["key"],
+                            (before["detail"] if before else {}).get("called") or {})
+        self._remember(tid, item, film, folder, section, called)
         self._with_it(tid, film.parent)
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}
 

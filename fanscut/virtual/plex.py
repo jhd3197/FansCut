@@ -244,7 +244,7 @@ class InPlex:
         section = item["detail"].get("section")
         if section and self.set_up():
             with contextlib.suppress(ClientError):  # Plex is off: it finds out later
-                self._plex.refresh_section(section)
+                self.scan(section)
 
     # -- the job ----------------------------------------------------------------------
     def add(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
@@ -384,9 +384,11 @@ class InPlex:
                            "choose Add to Plex again in a minute")
         return item
 
-    def scan(self, section: str, folder: str) -> None:
+    def scan(self, section: str, folder: str = "") -> None:
+        """Has Plex look for new files, in one folder or the whole library. It takes only GET for
+        this: marcarr's refresh_section() sends PUT, and Plex 1.43 answers that with a 404."""
         self._plex.request("GET", f"/library/sections/{section}/refresh",
-                           params={"path": folder}, expect="none")
+                           params={"path": folder} if folder else None, expect="none")
 
     def find(self, section: dict[str, Any], folder: str, want: str,
              ctx: JobContext) -> str | None:
@@ -409,6 +411,25 @@ class InPlex:
         return next((str(m["ratingKey"]) for m in self._plex.movies(section)
                      for media in m.get("Media") or [] for p in media.get("Part") or []
                      if tail(str(p.get("file", ""))) == want), None)
+
+    def call(self, section: str, item: str, want: dict[str, str],
+             gave: dict[str, str]) -> dict[str, str]:
+        """Gives a film in Plex its title and the line about it (`summary`). Plex has only the
+        name of the file. What somebody wrote there stays: `gave` is what this wrote before.
+        Answers what is from here now."""
+        now = self._plex.metadata(item)
+        locked = {f.get("name") for f in now.get("Field") or [] if f.get("locked")}
+        ours = {k: v for k, v in want.items()
+                if v and (k not in locked or str(now.get(k) or "") == gave.get(k))}
+        new = {k: v for k, v in ours.items() if str(now.get(k) or "") != v}
+        if "title" in new and ("titleSort" not in locked or gave.get("title")):
+            new["titleSort"] = re.sub(r"^(the|an?)\s+", "", new["title"], flags=re.I)
+        if new:
+            fields = {f"{k}.{at}": x for k, v in new.items()
+                      for at, x in (("value", v), ("locked", 1))}
+            self._plex.request("PUT", f"/library/sections/{section}/all", expect="none",
+                               params={"type": 1, "id": item, **fields})
+        return ours
 
     def sees(self, root: str) -> bool | None:
         """Whether Plex can open that folder and something is in it (None: it does not say).
