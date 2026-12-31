@@ -40,6 +40,7 @@ import {
   SECTIONS, connectionTestBody, getPath, moduleRows, pickSection, registrationText, saveBody, setPath, settingsOf, allSettings,
 } from './settings/model.js';
 import { AiModels } from './settings/AiModels.jsx';
+import { ChapterShows } from './settings/ChapterShows.jsx';
 import {
   CachePanel, NotifyTargets, PlexSignIn, ProgramRows, Schedules, TagsBody, WebhookUrl, useCheckUpdates,
 } from './settings/parts.jsx';
@@ -406,6 +407,7 @@ export function Settings({ top }) {
             {toggle('render.plex_refresh', 'Rescan', 'Plex sees a new movie right away')}
             {text('render.plex_collection', 'Collection', 'Empty is none.', { placeholder: 'FansCut', mono: false })}
             {toggle('render.poster', 'Poster', 'Put a poster next to each movie')}
+            <ChapterShows />
           </SettingsSection>
         )}
 

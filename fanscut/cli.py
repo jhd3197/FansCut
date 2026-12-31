@@ -148,6 +148,21 @@ def _mcp(args: argparse.Namespace, cfg: config.Config) -> int:
     return 0
 
 
+def _chapters(args: argparse.Namespace, cfg: config.Config) -> int:
+    from .virtual.chapter_shows import plan, register
+
+    try:
+        show = register(cfg, Path(args.file))
+        print(show.title)
+        for choice in plan(cfg, show):
+            detail = choice.reason or f"{len(choice.episodes)} episodes"
+            print(f"  {choice.number}. {choice.volume.title}: {choice.mode} ({detail})")
+    except (OSError, ValueError) as exc:
+        raise AppError(f"Cannot read chapter show: {exc}") from exc
+    print("Review in Settings > All > Add to Plex. Nothing has been published.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fanscut", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -165,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("action", choices=["refresh"])
     f.set_defaults(fn=_fillers)
     sub.add_parser("scan", help="list series from the configured sources").set_defaults(fn=_scan)
+    c = sub.add_parser("chapters", help="register a local chapter show for Plex")
+    c.add_argument("action", choices=["add"])
+    c.add_argument("file", help="a local show folder or trusted JSON listing its volumes")
+    c.set_defaults(fn=_chapters)
     r = sub.add_parser("recipe", help="cut recipes")
     r.add_argument("action", choices=["ai", "validate"])
     r.add_argument("--series", help="series key, e.g. sonarr:12 (for ai)")

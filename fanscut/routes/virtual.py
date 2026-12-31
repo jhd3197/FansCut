@@ -6,10 +6,13 @@ show it as a drive for Plex, and players that open links can use a movie's addre
 from __future__ import annotations
 
 import html
+import json
 import re
 import uuid
 from collections.abc import Callable, Iterator
 from email.utils import formatdate
+from hashlib import sha256
+from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
@@ -20,6 +23,8 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..virtual import drawings
+from ..virtual.chapter_shows import active
+from ..virtual.chapters import chapter
 from ..virtual.service import MAX_FILMS
 from . import MAX_COVER, CoreDep, body_of, save_body
 from .library import FRAME_LIMIT
@@ -160,6 +165,62 @@ def _span(header: str, size: int) -> tuple[int, int] | None:
     if first > last:
         raise ValueError("range")
     return first, last
+
+
+@router.get("/chapter-shows")
+def chapter_shows(core: CoreDep) -> dict[str, Any]:
+    """What can play as episodes and what can only play as a full volume."""
+    return core.chapter_drive.overview()
+
+
+@router.post("/chapter-shows/{name}/publish")
+def publish_chapters(core: CoreDep, name: str) -> dict[str, str]:
+    """Publish a show registered locally by the owner."""
+    from ..virtual.chapter_publish import publish
+
+    return {"message": publish(core, name)}
+
+
+@router.head("/chapter-files/{path:path}", response_model=None, include_in_schema=False)
+@router.get("/chapter-files/{path:path}", response_model=None)
+def chapter_file(core: CoreDep, request: Request, path: str) -> Response:
+    """List only published files and serve seekable chapter ranges to the drive."""
+    if not path:
+        return _listing([n + "/" for n in core.chapter_drive.available()])
+    name, _, remaining = path.partition("/")
+    manifest = active(core.cfg, name)
+    if not manifest.is_file():
+        raise NotFoundError("Unknown chapter show")
+    folders = json.loads(manifest.read_bytes())
+    if not remaining:
+        return _listing([n + "/" for n in folders])
+    season, _, filename = remaining.partition("/")
+    if season not in folders:
+        raise NotFoundError("Unknown season")
+    if not filename:
+        return _listing(list(folders[season]))
+    item = folders[season].get(filename)
+    if not item:
+        raise NotFoundError("Unknown episode")
+    stamp = manifest.stat().st_mtime
+    headers = {"Last-Modified": formatdate(stamp, usegmt=True),
+               "ETag": '"' + sha256(json.dumps(item).encode()).hexdigest() + '"'}
+    if "file" in item:
+        source = Path(item["file"])
+        if not source.is_file():
+            raise NotFoundError("This volume is offline")
+        st = source.stat()
+        if (st.st_size, st.st_mtime_ns) != (item["size"], item["modified"]):
+            raise AppError("This volume changed. Check it and publish the show again.")
+        clip = chapter(source, item["start"], item["end"])
+        return _send(request, clip.size, clip.read, "video/x-matroska", headers)
+    if "image" in item:
+        if not Path(item["image"]).is_file():
+            raise NotFoundError("This picture is offline")
+        return FileResponse(item["image"], media_type="image/jpeg")
+    data = item["xml"].encode()
+    return _send(request, len(data), lambda at, n: iter([data[at:at + n]]),
+                 "application/xml", headers)
 
 
 @router.head("/virtual/drive/{path:path}", response_model=None, include_in_schema=False)

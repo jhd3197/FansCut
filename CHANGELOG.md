@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.22
+
+FansCut can show the chapters of a finished volume as individual Plex episodes.
+The full volumes stay together in a separate season and playlist. Both views
+read the same video files. In **Settings → All → Add to Plex**, you can check
+which volumes support chapter playback and which files are missing.
+
 ## 0.1.21
 
 If you build FansCut from source, `npm ci` in `ui` now installs security fixes

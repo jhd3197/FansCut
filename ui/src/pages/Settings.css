@@ -65,6 +65,12 @@ button.fcs-tg:hover { border-color: var(--faint); color: var(--text); }
 .fcs-program { display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; min-width: 0; padding: 4px 0 6px; font-size: 13px; }
 .fcs-program .tool-get { margin-top: 4px; }
 .fcs-made { display: flex; flex-direction: column; gap: 6px; flex: 1 1 320px; }
+.fcs-drive { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.fcs-chapters { flex: 1 1 100%; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.45; }
+.fcs-chapters li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 4px 0; }
+.fcs-chapters li > span:nth-child(3) { grid-column: 1 / -1; }
+.fcs-chapters .fcs-missing { color: var(--warn); }
+.fcs-example { margin: 10px 0; padding: 12px; border-radius: 8px; background: var(--well); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
 
 /* A single picker keeps all sections reachable on phones and short windows. */
 @media (max-width: 940px), (max-height: 460px) {

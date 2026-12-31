@@ -173,9 +173,13 @@ class Drive:
     def running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    @property
+    def _mount_dir(self) -> Path:
+        return self.core.cfg.data_dir / "drive"
+
     def _free_place(self) -> str:
         if not WINDOWS:
-            place = (self.core.cfg.data_dir / "drive").resolve()
+            place = self._mount_dir.resolve()
             self._tidy(str(place))
             if sys.platform == "linux" and _others_may_look() and not open_to_all(place):
                 return str(self._open_place(place))
