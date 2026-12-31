@@ -10,8 +10,24 @@ already get theirs by themselves. A title you changed in Plex stays.
 Plex to look, but Plex refused the way it asked. **Add to Plex** wasn't affected.
 
 **Make all** on a cut's page now makes its other movies too, if they are no longer than an hour. A
-cut in five short volumes no longer needs a visit to each one's page. The list also shows the poster
-each of them has.
+cut in five short volumes no longer needs a visit to each one's page.
+
+## 0.1.21
+
+If you build FansCut from source, `npm ci` in `ui` now installs security fixes
+for the tools that check and test the interface.
+
+FansCut downloads less when you open it. Editors, settings and detail pages
+load when you visit them. If the app fails to load, you can retry from the
+same page.
+
+The main menu stays in view on long pages. On short screens you can scroll
+the menu on its own. On a phone, **Settings → All** keeps the current section
+in a picker at the top, and the bottom menu leaves room for the Save button.
+
+Trailers, songs and shorts show their creator’s artwork before you add them.
+Their buttons sit beside their titles on phones. On wide screens, longer
+lists of extras appear in columns.
 
 ## 0.1.20
 

@@ -161,7 +161,7 @@
   .scene-top { position: static; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
 @media (max-width: 760px) {
-  .pick-save { bottom: calc(46px + env(safe-area-inset-bottom)); gap: 8px; padding-block: 10px; } /* above the tab bar */
+  .pick-save { bottom: var(--tabbar-height); gap: 8px; padding-block: 10px; }
   .pick-save > span { flex-basis: 100%; font-size: 12px; }
   .pick-save .lab { display: none; } /* the field keeps its name for screen readers */
   .pick-save .inp { flex: 1 1 80px; width: 80px; }

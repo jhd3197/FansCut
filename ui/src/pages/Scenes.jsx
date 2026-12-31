@@ -23,7 +23,6 @@ import { foundByLabel } from '../components/TagChip.jsx';
 import './Scenes.css';
 
 export { segmentEditUrl };
-export const frameUrl = sceneFrameUrl;
 
 // The camera cut before/after t.
 export function prevCut(shots, t) {

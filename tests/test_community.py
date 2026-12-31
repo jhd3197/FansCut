@@ -511,6 +511,21 @@ def _mock_extras(rsps, sha=SHA1, **docs):
     rsps.add(responses.GET, f"{RAW}/cuts/gone.cut.json", status=404)
 
 
+def test_extras_list_their_own_posters_until_installed(client, sonarr_mock):
+    url = "https://github.com/somebody/both-tides"
+    poster = "https://example.org/trailer.jpg"
+    _mock_extras(sonarr_mock, trailer=_short("Both Tides trailer", "trailer", poster=poster))
+    sonarr_mock.add(responses.GET, poster, body=b"\xff\xd8jpeg", content_type="image/jpeg")
+    seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
+    assert [e["poster"] for e in seen] == [poster, ""]
+    assert not any(c.request.url == poster for c in sonarr_mock.calls)
+
+    tid = client.post("/api/cuts/install", json={"url": url, "extra": TRAILER}).json()["id"]
+    seen = client.get("/api/cuts/extras", params={"url": url}).json()["extras"]
+    assert seen[0]["installed"] == tid and seen[0]["poster"] == ""
+    assert client.get(f"/api/timelines/{tid}/poster").content == b"\xff\xd8jpeg"
+
+
 def test_extras_are_offered_and_only_the_one_asked_for_is_added(client, sonarr_mock):
     core = _core(client)
     core.worker.stop()

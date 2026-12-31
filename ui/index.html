@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#123A49" />
     <meta name="description" content="FansCut: a home for your favorite scenes." />
     <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
@@ -14,8 +14,17 @@
     <meta property="og:image" content="/brand/fanscut-open-graph.png" />
     <title>FansCut</title>
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+  <body style="margin:0">
+    <div id="root">
+      <main style="background:#0a1a21;color:#f5fafc;min-height:100vh;box-sizing:border-box;padding:10vh 7vw;font:1rem/1.5 system-ui">
+        <h1 id="startup" role="status">Opening FansCut…</h1>
+        <details style="max-width:32rem">
+          <summary>Taking longer than expected?</summary>
+          <p>Check that FansCut is running on the computer or server that hosts your library. If you just updated FansCut, give it a moment to restart.</p>
+          <p>This page needs JavaScript. Enable it for this site, then <a href="" style="color:#7fd6f7">reload this page</a> to open your cuts. Reloading won’t interrupt a build already running on your server.</p>
+        </details>
+      </main>
+    </div>
+    <script type="module" src="/src/start.js"></script>
   </body>
 </html>

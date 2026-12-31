@@ -15,16 +15,10 @@ import { Poster, enc } from '../components/kit.jsx';
 const KIND = { short: 'Short', song: 'Song', trailer: 'Trailer', movie: 'Movie' };
 const MANY = 5; // from here on, each kind gets a heading
 
-// The one in My cuts, else the one its maker gave it, else a drawn one.
-function Cover({ extra }) {
-  const [failed, setFailed] = useState('');
-  const src = extra.installed ? `/api/timelines/${enc(extra.installed)}/poster?w=160` : extra.poster;
-  if (!src || failed === src) return <Poster title={extra.title} />;
-  return <img src={src} alt="" width="48" height="72" loading="lazy" onError={() => setFailed(src)} />;
-}
-
 function Extra({ extra, kind, url, jobs, reload }) {
   const { act, busy } = useAct();
+  const [failed, setFailed] = useState('');
+  const poster = extra.installed ? `/api/timelines/${enc(extra.installed)}/poster?w=160` : extra.poster;
   const mine = jobsOf(jobs, extra.installed);
   const step = stepOf(extra, mine);
   const movie = extra.type === 'movie';
@@ -41,16 +35,18 @@ function Extra({ extra, kind, url, jobs, reload }) {
   return (
     <li className="make-extra">
       <span className="make-film-art">
-        <Cover extra={extra} />
+        {poster && failed !== poster
+          ? <img src={poster} alt="" width="48" height="72" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(poster)} />
+          : <Poster title={extra.title} />}
       </span>
       <div>
         <b>{page ? <Link to={page}>{extra.title}</Link> : extra.title}</b>
         <span>{kind && `${KIND[extra.type]}, `}{movie ? longTime(extra.runtime) : fmtTime(extra.runtime)}{extra.tagline && `. ${sentence(extra.tagline)}`}</span>
         {said && <span role="status" className={step === 'making' ? '' : 'is-look'}>{said}</span>}
       </div>
-      {(extra.own_page || (step === 'done' && extra.installed)) && <Link className="cta s line" to={page} aria-label={`Open ${extra.title}`}>Open</Link>}
+      {(extra.own_page || (step === 'done' && extra.installed)) && <Link className="btn" to={page} aria-label={`Open ${extra.title}`}>Open</Link>}
       {!extra.own_page && (['ready', 'failed'].includes(step) || (step === 'done' && !extra.installed)) && (
-        <button type="button" className="cta s line" disabled={busy} onClick={make} aria-label={`${step === 'done' ? 'Add' : 'Make'} ${extra.title}`}>
+        <button type="button" className="btn" disabled={busy} onClick={make} aria-label={`${step === 'done' ? 'Add' : 'Make'} ${extra.title}`}>
           {busy ? 'Starting' : step === 'done' ? 'Add' : step === 'failed' ? 'Try again' : 'Make it'}
         </button>
       )}
@@ -95,9 +91,9 @@ export function Extras({ url, title, jobs, onChange }) {
   return (
     <section aria-labelledby="make-extras">
       <div className="make-from-head"><h2 id="make-extras">More from {title}</h2><All extras={extras} url={url} jobs={jobs} reload={again} /></div>
-      {apart ? kinds.map((k) => (
+      {apart ? <div className="make-kinds">{kinds.map((k) => (
         <div key={k} className="make-kind"><h3>{KIND[k]}s</h3>{list(extras.filter((e) => e.type === k))}</div>
-      )) : list(extras)}
+      ))}</div> : list(extras)}
     </section>
   );
 }

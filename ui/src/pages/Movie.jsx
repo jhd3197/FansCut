@@ -16,7 +16,6 @@ import { useApi } from '../lib/store.js';
 import { askTo } from '../lib/agent.js';
 import { useAct, useFrom, useLoad, usePageTitle, usePoll } from '../lib/hooks.js';
 import { api, openInPlex } from '../lib/api.js';
-import { createTrailer } from './Trailer.jsx';
 import './Film.css';
 
 const CODECS = {
@@ -179,6 +178,20 @@ function sceneIndex(scenes, rows) {
 const isContentTag = (t) => !String(t).startsWith('fc:') && !isCutTag(t);
 
 // -- making something from the film -------------------------------------------------------------
+// A new trailer for one film: a blank recipe with the film as its only source. Opens on
+// /cuts/:id/find. `film` is a row of /scenes/films (key, title, tmdb_id, duration, franchises).
+async function createTrailer(film, title = '') {
+  const src = `M${film.tmdb_id}`;
+  const doc = {
+    schema: 2, kind: 'timeline', type: 'trailer',
+    title: (title || `${film.title} trailer`).slice(0, 200),
+    series: { title: film.franchises?.[0] || film.title },
+    sources: { [src]: { kind: 'movie', tmdb: film.tmdb_id, note: film.title, ...(film.duration ? { duration: Math.round(film.duration * 1000) / 1000 } : {}) } },
+    parts: [],
+  };
+  return api(`/series/${enc(`movie:${film.tmdb_id}`)}/timelines`, { method: 'POST', body: doc });
+}
+
 // A new, empty cut of this film's franchise, then its Find scenes step.
 function useMakeCut(film) {
   const nav = useNavigate();

@@ -149,7 +149,7 @@ export function MoreMenu({ label = 'More', items, LinkAs, className = 'btn', ali
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); };
   }, [open]);
   return (
-    <span className="menu" ref={box}>
+    <span className="more-menu" ref={box}>
       <button type="button" className={className} aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>{label}</button>
       {open && (

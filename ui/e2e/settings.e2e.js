@@ -25,6 +25,31 @@ test('settings renders every section', async ({ page }) => {
   await expect(page.getByText('All changes saved')).toBeVisible();
 });
 
+test('a direct link reveals the selected section above Save on a short screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 540 });
+  await page.goto('/settings?section=about');
+  const current = page.locator('.msk-nav [aria-current=page]');
+  await expect(current).toHaveText('About');
+  await expect(current).toBeInViewport({ ratio: 1 });
+  const button = await current.boundingBox();
+  const bar = await page.locator('.msk-save').boundingBox();
+  expect(button.y + button.height).toBeLessThanOrEqual(bar.y);
+});
+
+test('a phone can switch sections from the bottom of a long settings page', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await page.goto('/settings?section=render');
+  const picker = page.getByRole('combobox', { name: 'Settings section' });
+  await expect(picker).toHaveValue('render');
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+  await picker.selectOption('sources');
+  await expect(page).toHaveURL(/section=sources/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole('button', { name: 'Find apps on this computer' })).toBeInViewport();
+});
+
 test('caches & network shows the cache rows', async ({ page }) => {
   await page.goto('/settings?section=system');
   const section = page.getByRole('region', { name: 'Caches & network' });
