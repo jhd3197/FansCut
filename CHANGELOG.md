@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+If you build FansCut from source, `npm ci` in `ui` now installs security fixes
+for the tools that check and test the interface.
+
 FansCut downloads less when you open it. Editors, settings and detail pages
 load when you visit them. If the app fails to load, you can retry from the
 same page.
