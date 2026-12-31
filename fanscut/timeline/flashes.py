@@ -19,8 +19,6 @@ from .render import corrected_map
 if TYPE_CHECKING:
     from marcarr.common.jobs import JobContext
 
-    from ..core import Core
-
 KIND = "timeline_flashes"
 FPS, WIDE, HIGH = 24, 32, 18  # small pictures are enough to tell black from not black
 LOOK = 2.5  # seconds read at each edge
@@ -68,15 +66,11 @@ def _edges(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def submit(core: Core, tid: str) -> dict[str, Any]:
-    title = core.get_timeline(tid)["title"]
-    return core.worker.submit(KIND, f"Look for flashes in {title}", {"timeline_id": tid})
-
-
-def find(core: Core, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+def find(cfg: FFmpegCfg, doc: dict[str, Any],
+         files: dict[str, tuple[str | None, float | None]], report: dict[str, Any],
+         ctx: JobContext) -> dict[str, Any]:
     """Every flash in a cut, each with `better`, the time to put that edge instead."""
-    doc, key, report = core._timeline_ctx(payload["timeline_id"])
-    files, matched = core._source_files(key, doc), corrected_map(report)
+    matched = corrected_map(report)
     away = {src for src, (file, _) in files.items() if not file or not Path(file).is_file()}
     edges = [e for e in _edges(doc) if e["src"] not in away]
 
@@ -86,7 +80,7 @@ def find(core: Core, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]
         first = e["side"] == "start"
         start = at if first else max(0.0, at - LOOK)
         try:
-            frames = _frames(core.cfg.ffmpeg, str(files[e["src"]][0]), start,
+            frames = _frames(cfg, str(files[e["src"]][0]), start,
                              LOOK if first else at - HALF - start)
         except FFmpegError:
             return {**e, "unread": True}

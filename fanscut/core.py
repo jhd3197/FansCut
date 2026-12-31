@@ -46,7 +46,7 @@ from .render import copying, ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
-from .timeline import room
+from .timeline import flashes, room
 from .updates import Updates
 from .virtual.check import language_code
 
@@ -138,7 +138,6 @@ class Core:
 
         self.categories = Categories(self)
         from .shares import Shares
-        from .timeline import flashes
 
         self.shares = Shares(self)
         from . import programs
@@ -148,7 +147,7 @@ class Core:
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
-                    flashes.KIND: lambda payload, ctx: flashes.find(self, payload, ctx),
+                    flashes.KIND: self._job_timeline_flashes,
                     "find_similar": self._job_find_similar,
                     "virtual_prepare": self._job_virtual_prepare,
                     "virtual_points": self.virtual.find_points,
@@ -890,6 +889,10 @@ class Core:
         if row is None:
             raise NotFoundError(f"timeline {tid} not found")
         return self.worker.submit("timeline_sync", f"Sync {row['title']}", {"timeline_id": tid})
+
+    def _job_timeline_flashes(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        doc, key, report = self._timeline_ctx(payload["timeline_id"])
+        return flashes.find(self.cfg.ffmpeg, doc, self._source_files(key, doc), report, ctx)
 
     def _job_timeline_sync(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .timeline import anchors as anchors_mod

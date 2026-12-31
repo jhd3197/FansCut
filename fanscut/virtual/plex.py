@@ -412,24 +412,42 @@ class InPlex:
                      for media in m.get("Media") or [] for p in media.get("Part") or []
                      if tail(str(p.get("file", ""))) == want), None)
 
-    def call(self, section: str, item: str, want: dict[str, str],
+    def call(self, section: str, item: str, path: str, want: dict[str, str],
              gave: dict[str, str]) -> dict[str, str]:
         """Gives a film in Plex its title and the line about it (`summary`). Plex has only the
         name of the file. What somebody wrote there stays: `gave` is what this wrote before.
         Answers what is from here now."""
         now = self._plex.metadata(item)
+        parts = [p for m in now.get("Media") or [] for p in m.get("Part") or []]
+        if (str(now.get("ratingKey")) != str(item)
+                or str(now.get("librarySectionID", section)) != str(section)
+                or len(parts) != 1
+                or str(parts[0].get("file") or "").replace("\\", "/") != path.replace("\\", "/")):
+            raise AppError("Plex did not return this cut's file. Check the library and try again")
         locked = {f.get("name") for f in now.get("Field") or [] if f.get("locked")}
-        ours = {k: v for k, v in want.items()
-                if v and (k not in locked or str(now.get(k) or "") == gave.get(k))}
-        new = {k: v for k, v in ours.items() if str(now.get(k) or "") != v}
-        if "title" in new and ("titleSort" not in locked or gave.get("title")):
-            new["titleSort"] = re.sub(r"^(the|an?)\s+", "", new["title"], flags=re.I)
+        ours = {k: v for k, v in gave.items() if now.get(k) == v}
+        new: dict[str, str] = {}
+
+        def change(key: str, value: str, *defaults: str) -> None:
+            current = str(now.get(key) or "")
+            untouched = key not in locked and key not in gave and current in ("", *defaults)
+            if value and value != current and (key in ours or untouched):
+                new[key] = value
+
+        def sort_title(title: str) -> str:
+            return re.sub(r"^(the|an?)\s+", "", title, flags=re.I)
+
+        change("title", want["title"], Path(path.replace("\\", "/")).stem)
+        change("summary", want["summary"])
+        if "title" in new:
+            title = str(now.get("title") or "")
+            change("titleSort", sort_title(new["title"]), title, sort_title(title))
         if new:
             fields = {f"{k}.{at}": x for k, v in new.items()
                       for at, x in (("value", v), ("locked", 1))}
             self._plex.request("PUT", f"/library/sections/{section}/all", expect="none",
                                params={"type": 1, "id": item, **fields})
-        return ours
+        return {**ours, **new}
 
     def sees(self, root: str) -> bool | None:
         """Whether Plex can open that folder and something is in it (None: it does not say).

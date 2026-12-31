@@ -3,8 +3,8 @@
 ## Unreleased
 
 **Cuts have their real title in Plex.** Plex showed the name of the file, like "Harbor Lights (II Low
-Tide)". Now it is "Harbor Lights II: Low Tide", with the cut's tagline below it. Cuts that are in Plex
-already get theirs by themselves. A title you changed in Plex stays.
+Tide)". Newly added cuts show "Harbor Lights II: Low Tide", with the cut's tagline below it.
+Older entries keep their metadata. Custom titles, sort titles and summaries stay in place.
 
 **Plex looks for new files again.** After a build, and after you deleted a joined movie, FansCut asked
 Plex to look, but Plex refused the way it asked. **Add to Plex** wasn't affected.

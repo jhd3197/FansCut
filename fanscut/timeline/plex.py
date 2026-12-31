@@ -80,32 +80,34 @@ class BuiltInPlex:
                   section: dict[str, Any], called: dict[str, str] | None) -> None:
         self.core._remember_plex(ITEM, tid, item, film.stem, {
             "section": section["key"], "library": section["title"], "file": str(film),
-            "folder": folder, **({} if called is None else {"called": called})})
+            "folder": folder, "called": called})
 
     def _call(self, tid: str, item: str, film: Path, section: str,
               gave: dict[str, str]) -> dict[str, str] | None:
         """Gives the cut its own title in Plex, and its tagline. None: Plex didn't take it."""
-        with contextlib.suppress(AppError, ClientError):
+        with contextlib.suppress(ClientError):
             doc, key, _report = self.core._timeline_ctx(tid)
             want = {"title": shown_as(doc, self.core._timeline_name(key, doc), film.stem),
                     "summary": str(doc.get("tagline") or "")}
-            return self.core.in_plex.call(section, item, want, gave)
+            path = remote_path(str(film), self.core.cfg.library.path_mappings)
+            return self.core.in_plex.call(section, item, path, want, gave)
         return None
 
     def mend(self) -> None:
-        """Up to 0.1.20 a cut had the name of its file in Plex. One that Plex didn't take the
-        name of is here again, too."""
+        """Retry an explicit Add to Plex only. Old records without 'called' can also
+        belong to films discovered in a library somebody manages by hand."""
         if not self.core.in_plex.set_up():
             return
         for item in self.core.plex_items(ITEM):
             at = item["detail"]
-            if "called" in at or at.get("copy") or not at.get("section"):
+            if at.get("called", {}) is not None or not at.get("section") or not at.get("file"):
                 continue
-            called = self._call(item["ref"], item["rating_key"], Path(at["file"]),
-                                at["section"], {})
-            if called is not None:
-                self.core._remember_plex(ITEM, item["ref"], item["rating_key"], item["title"],
-                                         {**at, "called": called})
+            with contextlib.suppress(AppError):  # deleted cut or a reassigned Plex identifier
+                called = self._call(item["ref"], item["rating_key"], Path(at["file"]),
+                                    at["section"], {})
+                if called is not None:
+                    self.core._remember_plex(ITEM, item["ref"], item["rating_key"], item["title"],
+                                             {**at, "called": called})
 
     def view(self, tid: str) -> dict[str, Any]:
         """Where the cut stands with Plex. Never waits for a Plex that is off."""
@@ -204,9 +206,12 @@ class BuiltInPlex:
             raise AppError(f"Plex has not found {film.stem} yet. It may still be scanning: "
                            "choose Add to Plex again in a minute")
         ctx.phase(3, 3, "Sending the cover")
-        self._cover(tid, film, item)
-        called = self._call(tid, item, film, section["key"],
-                            (before["detail"] if before else {}).get("called") or {})
+        old = before["detail"] if before and before["rating_key"] == item else {}
+        same = old.get("file") == str(film) and old.get("section") == section["key"]
+        gave = (old.get("called") or {}) if same else {}
+        called = self._call(tid, item, film, section["key"], gave)
+        if called is not None:
+            self._cover(tid, film, item)
         self._remember(tid, item, film, folder, section, called)
         self._with_it(tid, film.parent)
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import responses
 from fastapi.testclient import TestClient
+from marcarr.common.errors import AppError
 
 from fanscut.config import PathMapping
 from fanscut.library.paths import map_path, remote_path
@@ -60,9 +61,10 @@ class FolderPlex(FakePlex):
                                  for f, k in self.items.items()
                                  if any(plexes.below(at, f) for at in folders)]}
         if m := re.fullmatch(r"/library/metadata/(\d+)", path):
-            stem = next(Path(f).stem for f, k in self.items.items() if k == m[1])
+            file = next(f for f, k in self.items.items() if k == m[1])
             said = self.said.get(m[1], {})
-            return {"Metadata": [{"ratingKey": m[1], "title": stem, **said,
+            return {"Metadata": [{"ratingKey": m[1], "title": Path(file).stem, **said,
+                                  "Media": [{"Part": [{"file": file}]}],
                                   "Field": [{"locked": True, "name": k} for k in said]}]}
         return super().answer(method, path, q, body)
 
@@ -214,7 +216,7 @@ def test_a_cut_has_its_own_title_in_plex_and_not_that_of_its_file(client, plex):
 
 
 @needs_ffmpeg
-def test_a_cut_that_was_in_plex_before_gets_its_title_once(client, plex):
+def test_only_an_explicit_pending_add_retries_the_title(client, plex):
     tid = cut(client, title="Tide Pool II: Low Tide")
     add(client, tid)
     item, _said = in_plex_as(client, plex, tid)
@@ -224,10 +226,45 @@ def test_a_cut_that_was_in_plex_before_gets_its_title_once(client, plex):
     client.core._remember_plex("cut", "gone", "5", "A deleted cut", old)
     plex.said.clear()
     client.core.built_in_plex.mend()
+    assert not plex.said
+    client.core._remember_plex("cut", tid, item, had["title"], {**old, "called": None})
+    client.core.built_in_plex.mend()
     assert plex.said == {item: {"title": "Tide Pool II: Low Tide",
                                 "titleSort": "Tide Pool II: Low Tide"}}
     plex.said.clear()  # somebody took it back
     client.core.built_in_plex.mend()
+    assert not plex.said
+
+
+@needs_ffmpeg
+def test_custom_sort_title_stays_when_a_cut_gets_a_new_name(client, plex):
+    tid = cut(client, title="Tide Pool II: Low Tide")
+    add(client, tid)
+    item, said = in_plex_as(client, plex, tid)
+    had = client.core.plex_items("cut")[0]["detail"]
+    assert had["called"]["titleSort"] == "Tide Pool II: Low Tide"
+    said["titleSort"] = "My shelf order"
+    changed = client.core.in_plex.call(had["section"], item, had["file"],
+                                       {"title": "Another Tide", "summary": ""}, had["called"])
+    assert changed == {"title": "Another Tide"}
+    assert said == {"title": "Another Tide", "titleSort": "My shelf order"}
+
+
+@needs_ffmpeg
+def test_reused_plex_id_cannot_change_an_unrelated_item(client, plex):
+    tid = cut(client, title="Tide Pool II: Low Tide")
+    add(client, tid)
+    had = client.core.plex_items("cut")[0]
+    old = had["detail"]
+    item = had["rating_key"]
+    plex.items = {str(Path("/elsewhere") / Path(old["file"]).name): item}
+    plex.said.clear()
+    client.core._remember_plex("cut", tid, item, had["title"], {**old, "called": None})
+    client.core.built_in_plex.mend()
+    assert not plex.said
+    with pytest.raises(AppError, match="this cut's file"):
+        client.core.in_plex.call(old["section"], item, old["file"],
+                                 {"title": "Another Tide", "summary": ""}, {})
     assert not plex.said
 
 

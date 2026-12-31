@@ -96,4 +96,4 @@ def test_it_can_be_stopped(client, tmp_path, monkeypatch):
             pass
 
     with pytest.raises(JobCancelled):
-        flashes.find(client.app.state.core, {"timeline_id": tid}, Stopped())
+        client.app.state.core._job_timeline_flashes({"timeline_id": tid}, Stopped())
