@@ -144,7 +144,7 @@ class MakeExtrasBody(BaseModel):
 
 @router.post("/cuts/extras", status_code=202, dependencies=[Depends(rate_limit("install", 10, 60))])
 def make_extras(one: OneClickDep, body: MakeExtrasBody) -> dict[str, Any]:
-    """Make all the shorts, songs and trailers of a cut that aren't made yet."""
+    """Make all the other cuts in the repo of a cut that aren't made yet, but no long movie."""
     return one.make_extras(body.url, body.to_plex)
 
 

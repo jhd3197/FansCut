@@ -29,6 +29,10 @@ the film's own folder to its library in Plex ("FansCut movies", the one
 in your output folder goes in. The film is a normal file, so it plays without
 FansCut running. When you build the cut again, Plex gets the new file by itself.
 
+In Plex the film has the cut's own title and tagline. A title that doesn't start with the name of
+the show or the films gets that name in front, like "Harbor Lights (No Recaps)". If you change the
+title or the summary in Plex, FansCut leaves yours alone.
+
 If one of your Plex libraries already has the output folder, FansCut uses that
 one. Plex must be able to open the output folder: on another computer or in a
 container, [give both the same folder](docker.md#plex-and-the-output-folder).
