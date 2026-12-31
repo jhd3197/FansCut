@@ -31,20 +31,16 @@ keeps playing meanwhile.
 
 ## Ready-made
 
-Some cuts come with FansCut, already made and checked. Each goes by a name of its
-own:
-
-| Cut | What plays |
-|---|---|
-| Thaw | All 61 episodes of a show as one film, without the openings, recaps and credits in between |
-| Stag | Eight films with an intermission before each one |
-| Hike | Three films straight on, without the logos and credits in between |
+Some joined movies are already made and checked, such as a series of films with an
+intermission before each one. FansCut has none of its own. It reads them from the
+[community list](https://github.com/jhd3197/fanscut-community#joined-movies), where anybody
+can add one, and keeps what it read last for when you are offline. Each goes by a name of its own.
 
 A cut knows what it plays by id: a film by its TMDB id, a show by its TVDB id. **Ideas**
 and **Join a series** show the ones your library has films or episodes for, and say
 which of yours they play. Sonarr and Plex know the ids. In a plain folder FansCut goes by
-the title and year; if it doesn't find a show there, put the id in the folder's name, like
-`{tvdb-555}`.
+the title and year, and asks TVmaze what the show with that number is called. If it doesn't find
+a show there, put the id in the folder's name, like `{tvdb-555}`.
 
 **Add to Plex** makes one and puts it there; **Make it** only makes it. FansCut
 finds where each film or episode starts and ends in your own files, so your
@@ -391,7 +387,7 @@ Jellyfin plays it from a `.strm` file. FansCut has to be running.
 | `GET /api/programs` | FFmpeg, rclone and WinFsp or FUSE: which are there, and how far a download is |
 | `POST /api/programs/{id}` | Get one of them. For WinFsp, Windows asks on the computer that runs FansCut |
 | `GET /api/virtual/{id}/cut` | It as a cut file |
-| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one: `{"ready": "stag"}` |
+| `POST /api/virtual/from-cut` | Make one from a cut file: `{"cut": {…}}`, or a ready-made one by its `id`: `{"ready": "…"}` |
 | `GET /api/virtual/ready` | The ready-made cuts that your library has something for. `of`: what your library calls the films or the show. `copies`: as for the film series, once they were `checked` |
 | `POST /api/virtual/{id}/points` | Look for where a show's episodes start and end; the result is each film's `suggested` |
 | `DELETE /api/virtual/{id}` | Forget it; the films stay |

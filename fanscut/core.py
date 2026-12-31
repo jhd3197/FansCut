@@ -33,7 +33,7 @@ from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
 from .catalogues import tvmaze
-from .catalogues.http import CachedHttp
+from .catalogues.http import CachedHttp, new_session
 from .config import Config
 from .fillers import anifiller, jikan_flags
 from .fillers import labels as labelling
@@ -78,7 +78,8 @@ class _State:
     started with, so a settings save mid-render cannot swap the library or the
     ffmpeg settings out from under it."""
 
-    __slots__ = ("art", "cfg", "http_anilist", "http_jikan", "library", "prober")
+    __slots__ = ("art", "cfg", "http_anilist", "http_community", "http_jikan", "library",
+                 "prober")
     cfg: Config
 
     def __init__(self, **kw: Any):
@@ -106,13 +107,14 @@ class Core:
     prober: ffmpeg.Prober = _state_attr("prober")
     library: Library = _state_attr("library")
     art: ArtStore = _state_attr("art")
+    http_community: CachedHttp = _state_attr("http_community")
     http_jikan: CachedHttp = _state_attr("http_jikan")
     http_anilist: CachedHttp = _state_attr("http_anilist")
 
     def __init__(self, cfg: Config, db: Database, session: requests.Session | None = None):
         self.db = db
         self._own_session = session is None
-        self.session = session or requests.Session()
+        self.session = session or new_session()
         self.jobs = schema.job_store(db)
         self._hdr: dict[str, tuple[tuple[int, int], str]] = {}  # see _hdr_params
         self.renders = RenderStore(db)
@@ -168,6 +170,9 @@ class Core:
         self.worker = schema.worker(self.jobs, {k: self._pin(fn) for k, fn in handlers.items()},
                                     on_finish=self._job_finished)
         self._apply_lock = threading.Lock()
+        self._index_lock = threading.Lock()
+        self._index_cache: tuple[float, tuple[list[dict[str, Any]], list[dict[str, str]]]
+                                 ] | None = None
         self._no_name: dict[int, float] = {}  # a show's number -> when to ask for its name again
         self.apply_config(cfg)
         self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
@@ -245,7 +250,8 @@ class Core:
             self._live = _State(
                 cfg=cfg, prober=prober, library=library, art=store,
                 http_jikan=CachedHttp(self.db, 0.4, cat.cache_days, cat.offline, self.session),
-                http_anilist=CachedHttp(self.db, 0.8, cat.cache_days, cat.offline, self.session))
+                http_anilist=CachedHttp(self.db, 0.8, cat.cache_days, cat.offline, self.session),
+                http_community=CachedHttp(self.db, 0, session=self.session))
             self._fillers: anifiller.FillerIndex | None = None
             self.scenes.link.forget()  # Marcarr's address may have changed
             self.scenes.registry.sync()  # ...and so may the key or what FansCut needs
@@ -2046,32 +2052,33 @@ class Core:
         return GitHub(self.cfg.community.github_token, self.session)
 
     def _index(self) -> list[dict[str, Any]]:
+        return list(self.community_list()[0])
+
+    def community_list(self) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+        """(cuts, joined movies) of the community list. The same lists until it is read again."""
         from . import community
 
-        if self.cfg.community.offline or not self.cfg.community.index_url:
-            return []
-        cached = getattr(self, "_index_cache", None)
-        now = _dt.datetime.now().timestamp()
-        if cached and now - cached[0] < 600:
-            return list(cached[1])
         url = self.cfg.community.index_url
-        try:
-            local = community.local_index_path(url)
-            if local is not None:  # a draft index on disk
-                if local.stat().st_size > community.MAX_INDEX:
-                    raise community.CommunityError("index.json too large")
-                entries = community.validate_index(json.loads(local.read_text(encoding="utf-8")))
-            else:
-                r = (self.session or requests).get(url, timeout=20,
-                                                   headers={"User-Agent": "FansCut"})
-                r.raise_for_status()
-                if len(r.content) > community.MAX_INDEX:
-                    raise community.CommunityError("index.json too large")
-                entries = community.validate_index(r.json())
-        except (requests.RequestException, ValueError, OSError, community.CommunityError):
-            entries = cached[1] if cached else []
-        self._index_cache = (now, entries)
-        return list(entries)
+        if self.cfg.community.offline or not url:
+            return [], []
+        with self._index_lock:  # a page asks for both at once
+            cached = self._index_cache
+            now = _dt.datetime.now().timestamp()
+            if cached and now - cached[0] < 600:
+                return cached[1]
+            try:
+                doc = community.listed(url, self.http_community)
+                both = community.validate_index(doc), community.validate_joined(doc)
+            except (ValueError, OSError, AppError):
+                both = cached[1] if cached else ([], [])
+            self._index_cache = (now, both)
+            return both
+
+    def community_file(self, name: str) -> Any:
+        """A file next to the community list, as JSON. Asked for again after a day."""
+        from . import community
+
+        return community.listed(self.cfg.community.index_url, self.http_community, name, 86400)
 
     def _stars(self) -> dict[str, int]:
         """GitHub stars of the listed cuts, which are their votes. Empty when nobody can say."""
@@ -2182,7 +2189,7 @@ class Core:
 
         clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
                                    self._fill_movie_durations)
-        # "Took" and "took" are the same repo to GitHub
+        # "Both-Tides" and "both-tides" are the same repo to GitHub
         row = self.db.one("SELECT * FROM installs WHERE repo = ? COLLATE NOCASE AND path = ?",
                           (repo.slug, path))
         now = _dt.datetime.now().isoformat(timespec="seconds")

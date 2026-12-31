@@ -17,7 +17,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 SONARR = "http://sonarr.test:8989"
 PLEX = "http://plex.test:32400"
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
-needs_ffmpeg = pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg/ffprobe not installed")
+needs_ffmpeg = pytest.mark.ffmpeg
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if not HAVE_FFMPEG:
+        missing = pytest.mark.skip(reason="ffmpeg/ffprobe not installed")
+        for item in items:
+            if item.get_closest_marker("ffmpeg"):
+                item.add_marker(missing)
 
 
 def _has_prompture_video() -> bool:
@@ -41,6 +49,7 @@ def cfg(tmp_path: Path) -> Config:
     c.paths.output_dir = str(tmp_path / "output")
     c.fillers.dir = str(tmp_path / "fillers")
     shutil.copytree(FIXTURES / "fillers", c.fillers.dir)
+    c.community.index_url = ""  # no community list: a test that needs one says where it is
     c.marcarr.url = ""  # no Marcarr: tests that need one bind the link to an in-process app
     return c
 

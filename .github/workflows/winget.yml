@@ -5,11 +5,6 @@ on:
     secrets:
       WINGET_TOKEN:
         required: false
-  pull_request:
-    paths:
-      - .github/workflows/winget.yml
-      - .github/workflows/release.yml
-      - .github/scripts/New-WinGetManifest.ps1
 
 permissions:
   contents: read

@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { test, expect } from './fixtures.js';
 
-test.describe.configure({ mode: 'serial' }); // they join the same films
+// These tests share the library and reset it before each case. Run them in
+// order, retry only the failed case, and allow time for several FFmpeg jobs.
+test.describe.configure({ mode: 'default', timeout: 90_000 });
 
 // what a failed try left behind would be in the way of the next one
 test.beforeEach(async ({ request }) => {

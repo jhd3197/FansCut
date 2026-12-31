@@ -70,7 +70,9 @@ If you can't run commands there, tell the person what to click, one step at a ti
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the conventions and where things are. In short:
 
-- Run `./dev.sh validate` before a commit (`.\dev.ps1 validate` on Windows). It is what CI runs.
+- Use `./dev.sh quick` while working. Run `./dev.sh validate` before a commit
+  (`.\dev.ps1 quick` and `.\dev.ps1 validate` on Windows). Promotion CI also tests
+  all supported Python versions, the browser and Docker.
 - Pull requests go to `dev`, never to `main`.
 - Tests, examples and commit messages use invented names, never real films, shows or characters.
 - Tests are offline, and need no real video files.

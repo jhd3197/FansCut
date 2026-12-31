@@ -4,13 +4,7 @@ name: Docs
 # bad internal links fail) and checks the links in README.md and docs/. The
 # weekly run catches external links that broke without a change here.
 on:
-  pull_request:
-    paths:
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - 'README.md'
-      - '.lychee.toml'
-      - '.github/workflows/docs.yml'
+  workflow_call:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:

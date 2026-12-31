@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run all promotion checks
+        type: boolean
+        default: false
+  # Release calls this only if the PR didn't already test this tree.
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' && github.event_name == 'push') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' && github.event_name == 'push' }}
+
+jobs:
+  plan:
+    name: Select checks
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      tree: ${{ steps.plan.outputs.tree }}
+      smoke: ${{ steps.plan.outputs.smoke }}
+      render: ${{ steps.plan.outputs.render }}
+      browser: ${{ steps.plan.outputs.browser }}
+      docker: ${{ steps.plan.outputs.docker }}
+      docs: ${{ steps.plan.outputs.docs }}
+      scan: ${{ steps.plan.outputs.scan }}
+      winget: ${{ steps.plan.outputs.winget }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: plan
+        run: python3 .github/scripts/ci_plan.py
+        env:
+          INPUT_FULL: ${{ inputs.full }}
+      - name: Validate workflows
+        if: steps.plan.outputs.workflows == 'true'
+        # v1.7.12 predates GitHub's concurrency.queue setting.
+        run: >-
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck=
+          -ignore 'unexpected key "queue" for "concurrency" section'
+          .github/workflows/*.yml
+
+  backend:
+    needs: plan
+    uses: ./.github/workflows/backend-ci.yml
+    with:
+      full: ${{ needs.plan.outputs.full == 'true' }}
+      smoke: ${{ needs.plan.outputs.smoke == 'true' }}
+      render: ${{ needs.plan.outputs.render == 'true' }}
+
+  frontend:
+    needs: plan
+    uses: ./.github/workflows/frontend-ci.yml
+    with:
+      browser: ${{ needs.plan.outputs.browser == 'true' }}
+
+  docker:
+    needs: plan
+    if: needs.plan.outputs.docker == 'true'
+    uses: ./.github/workflows/docker-ci.yml
+
+  docs:
+    needs: plan
+    if: needs.plan.outputs.docs == 'true'
+    uses: ./.github/workflows/docs.yml
+
+  scan:
+    needs: plan
+    if: needs.plan.outputs.scan == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
+  winget:
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.winget == 'true'
+    uses: ./.github/workflows/winget.yml
+
+  result:
+    name: ${{ needs.plan.outputs.full == 'true' && 'Promotion CI' || 'Quick CI' }}
+    needs: [plan, backend, frontend, docker, docs, scan, winget]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      # This step name records the actual merge tree, not just the PR head SHA.
+      - name: PR ${{ github.event.pull_request.number }} tree ${{ needs.plan.outputs.tree }}
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          jobs = json.loads(os.environ["RESULTS"])
+          for name, job in jobs.items():
+              expected = "success"
+              if name in ("docker", "docs", "scan", "winget") and jobs["plan"]["outputs"][name] == "false":
+                  expected = "skipped"
+              if job["result"] != expected:
+                  raise SystemExit(f"{name} was {job['result']}, expected {expected}")
+          PY
+
+  # Both existing rulesets require this exact check. Always scan, even when
+  # a test failed, and keep the PR blocked until the appropriate suite passes.
+  gitleaks:
+    name: gitleaks
+    needs: result
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Require passing CI
+        if: needs.result.result != 'success'
+        run: |
+          echo "::error::Quick CI or Promotion CI did not pass."
+          exit 1
