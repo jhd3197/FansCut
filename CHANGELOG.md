@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.22
+
+FansCut can show the chapters of a finished volume as individual Plex episodes.
+The full volumes stay together in a separate season and playlist. Both views
+read the same video files. In **Settings → All → Add to Plex**, you can check
+which volumes support chapter playback and which files are missing.
+
+**Cuts have their real title in Plex.** Plex showed the name of the file, like "Harbor Lights (II Low
+Tide)". Newly added cuts show "Harbor Lights II: Low Tide", with the cut's tagline below it.
+Older entries keep their metadata. Custom titles, sort titles and summaries stay in place.
+
+**Plex looks for new files again.** After a build, and after you deleted a joined movie, FansCut asked
+Plex to look, but Plex refused the way it asked. **Add to Plex** wasn't affected.
+
+**An AI that makes a cut can now look for flashes.** A scene that ends a moment too late can show a
+blink of the end credits before the next one. FansCut finds those before a build, and says where the
+scene should end instead.
+
+**Make all** on a cut's page now makes its other movies too, if they are no longer than an hour. A
+cut in five short volumes no longer needs a visit to each one's page.
+
 ## 0.1.21
 
 If you build FansCut from source, `npm ci` in `ui` now installs security fixes

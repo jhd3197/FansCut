@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from marcarr.common.errors import AppError
 
+from .chapter_shows import IDENTIFIER, plan, recipe, store
 from .renew import Renewer
 
 if TYPE_CHECKING:
@@ -114,6 +115,10 @@ class Drive:
         self._proc: subprocess.Popen[bytes] | None = None
         self._stop: threading.Event | None = None  # of the thread that keeps it running
 
+    def chapters(self) -> ChapterDrive:
+        """Give the TV mount the same server endpoint as this movie drive."""
+        return ChapterDrive(self)
+
     # -- what is saved ----------------------------------------------------------------
     @property
     def _file(self) -> Path:
@@ -173,9 +178,13 @@ class Drive:
     def running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    @property
+    def _mount_dir(self) -> Path:
+        return self.core.cfg.data_dir / "drive"
+
     def _free_place(self) -> str:
         if not WINDOWS:
-            place = (self.core.cfg.data_dir / "drive").resolve()
+            place = self._mount_dir.resolve()
             self._tidy(str(place))
             if sys.platform == "linux" and _others_may_look() and not open_to_all(place):
                 return str(self._open_place(place))
@@ -365,3 +374,61 @@ class Drive:
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+class ChapterDrive(Drive):
+    """A second read-only mount keeps TV episodes out of the movie scanner."""
+
+    def __init__(self, movies: Drive):
+        super().__init__(movies.core)
+        self.movies = movies
+        self.publish_lock = threading.Lock()
+
+    @property
+    def _file(self) -> Path:
+        return store(self.core.cfg) / "mount" / "drive.json"
+
+    @property
+    def _log(self) -> Path:
+        return self._file.with_suffix(".log")
+
+    @property
+    def _mount_dir(self) -> Path:
+        return store(self.core.cfg) / "drive"
+
+    def address(self) -> str:
+        self.listening = self.movies.listening
+        return super().address().removesuffix("virtual/drive/") + "chapter-files/"
+
+    def available(self) -> list[str]:
+        return sorted(p.stem for p in (store(self.core.cfg) / "active").glob("*.json")
+                      if IDENTIFIER.fullmatch(p.stem))
+
+    def ours(self, at: str) -> bool:
+        return self.running() and bool(at) and bool(self.names(at) & set(self.available()))
+
+    def revive(self) -> None:
+        saved = self.saved()
+        if saved["on"] and saved["at"] and self.available() and not self.missing():
+            threading.Thread(target=self._again, args=(saved["at"],), daemon=True,
+                             name="fanscut-chapter-drive").start()
+
+    def problem(self) -> str:
+        missing = self.missing()
+        if missing:
+            return "Missing " + " and ".join(m["name"] for m in missing)
+        if self.shut_out():
+            return "Plex cannot read this virtual drive"
+        return ""
+
+    def overview(self) -> dict[str, Any]:
+        cfg, plex = self.core.cfg, self.core.in_plex
+        shows = []
+        for path in sorted(store(cfg).glob("*.json")):
+            show = recipe(cfg, path.stem)
+            choices = plan(cfg, show, self.problem())
+            shows.append({"id": show.id, "title": show.title,
+                          "volumes": [c.view() for c in choices],
+                          "published": (store(cfg) / "published" / path.name).is_file()})
+        return {"shows": shows, "drive": self.running(),
+                "plex": plex.set_up() and plex.here()}

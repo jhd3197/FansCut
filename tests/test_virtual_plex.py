@@ -43,6 +43,7 @@ class FakePlex:
                       "enableLoudnessAnalysis": "true",
                       "hidden": "0"}
         self.items, self.posters, self.calls = {}, {}, []
+        self.scanned = []  # (library, folder) that were looked at
 
     def library(self, title="Mine", kind=NEW):
         self.sections.append({"key": str(len(self.sections) + 1), "type": "movie", "title": title,
@@ -77,6 +78,8 @@ class FakePlex:
             return {"size": len(self.drive)} if self.drive else None
         if path.endswith("/prefs"):
             return {"Setting": [{"id": k, "value": v} for k, v in self.prefs.items()]}
+        if path.endswith("/refresh") and method != "GET":
+            return None  # as Plex itself
         if m := re.fullmatch(r"/library/sections/(\d+)(/refresh|/all)?", path):
             if method == "PUT" and "location" in q:
                 if not self.edits:
@@ -84,6 +87,8 @@ class FakePlex:
                 self.sections[int(m[1]) - 1]["Location"] = [{"path": at} for at in q["location"]]
             if method == "PUT" and not m[2]:
                 self.prefs |= {k[6:-1]: v for k, v in q.items() if k.startswith("prefs[")}
+            if m[2] == "/refresh":
+                self.scanned.append((m[1], q.get("path", "")))
             if m[2] == "/refresh" and m[1] != "1":
                 self.items = {str(100 + i): n for i, n in enumerate(self.drive)}
             if m[2] == "/all" and m[1] != "1":
@@ -556,9 +561,9 @@ def test_a_film_that_changed_since_is_said_at_once(client, plex):
 def test_deleting_the_movie_asks_plex_to_look_again(client, plex):
     vid = make(client)
     add(client, vid)
-    plex.calls.clear()
+    plex.scanned.clear()
     client.delete(f"/api/virtual/{vid}")
-    assert [c[1] for c in plex.calls] == ["/library/sections/2/refresh"]
+    assert plex.scanned == [("2", "")]
     assert client.core.plex_items(plexes.ITEM) == []
 
 

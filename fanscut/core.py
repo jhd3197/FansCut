@@ -46,7 +46,7 @@ from .render import copying, ffmpeg, plan, reuse, run
 from .render.cache import RenderStore, render_hash
 from .scheduler import Scheduler
 from .schema import Database, dumps
-from .timeline import room
+from .timeline import flashes, room
 from .updates import Updates
 from .virtual.check import language_code
 
@@ -147,6 +147,7 @@ class Core:
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
+                    flashes.KIND: self._job_timeline_flashes,
                     "find_similar": self._job_find_similar,
                     "virtual_prepare": self._job_virtual_prepare,
                     "virtual_points": self.virtual.find_points,
@@ -199,6 +200,7 @@ class Core:
         has to wait for Plex. The first round starts with FansCut."""
         listed = self.library.warm()
         self.built_in_plex.trailers.mend()
+        self.built_in_plex.mend()
         movies, series = self.library.list_movies()[0], self.library.list_series()[0]
         return {**listed, "posters": self.art.warm([art_ref(x) for x in (*series, *movies)], stop),
                 "scenes": self.posters.warm(stop),
@@ -888,6 +890,10 @@ class Core:
             raise NotFoundError(f"timeline {tid} not found")
         return self.worker.submit("timeline_sync", f"Sync {row['title']}", {"timeline_id": tid})
 
+    def _job_timeline_flashes(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        doc, key, report = self._timeline_ctx(payload["timeline_id"])
+        return flashes.find(self.cfg.ffmpeg, doc, self._source_files(key, doc), report, ctx)
+
     def _job_timeline_sync(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
         from .timeline import anchors as anchors_mod
 
@@ -1273,8 +1279,8 @@ class Core:
                                         payload.get("toggles"), payload.get("quality") or "best",
                                         bool(payload.get("refresh")), its_turn=True):
             raise AppError(room.FULL + why)
-        show = self._timeline_name(key, doc)
-        show = tl_render.with_variant(show, vlabel)
+        plain = self._timeline_name(key, doc)
+        show = tl_render.with_variant(plain, vlabel)
         movie_mode = len(doc["parts"]) == 1  # single-part edit -> Plex movie folder
         # a film that lacks scenes is not the whole cut, so it doesn't say it is
         sign = made.mark(doc, off) if movie_mode and not skip else ""
@@ -1284,7 +1290,8 @@ class Core:
         if trailer:
             pass  # an .nfo would make it a film
         elif movie_mode:
-            (show_dir / f"{show}.nfo").write_text(tl_render.nfo_movie(show), encoding="utf-8")
+            (show_dir / f"{show}.nfo").write_text(tl_render.nfo_movie(
+                tl_render.shown_as(doc, plain, show), doc.get("tagline") or ""), encoding="utf-8")
         else:
             (show_dir / "tvshow.nfo").write_text(tl_render.nfo_show(show), encoding="utf-8")
         if payload.get("to_plex"):  # the .nfo is there for Plex to see
@@ -1499,11 +1506,9 @@ class Core:
         if not (self.cfg.library.plex.url and self.cfg.library.plex.token):
             return "no Plex configured"
         try:
-            plex = self.library.plex()
-            assert plex is not None
             secs = self._plex_sections()
             for s in secs:
-                plex.refresh_section(s["key"])
+                self.in_plex.scan(s["key"])
             return f"plex refreshed {len(secs)} section(s)"
         except Exception as exc:  # noqa: BLE001 - refresh is a courtesy, never fatal
             return f"plex refresh failed: {exc}"

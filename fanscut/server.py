@@ -163,6 +163,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
             core.scheduler.start()
             core.scheduler.run("library_refresh")
             core.in_plex.drive.revive()
+            core.in_plex.chapter_drive.revive()
             core.scenes.registry.start()  # in the background; never stops FansCut starting
         core.sweep_renders()
         yield
@@ -171,6 +172,7 @@ def create_app(cfg: Config | None = None, config_path: Path | str | None = None,
         core.worker.stop()
         core.virtual.sharper.rest()
         core.in_plex.drive.close()
+        core.in_plex.chapter_drive.close()
         core.scenes.close()
         core.db.close()
 

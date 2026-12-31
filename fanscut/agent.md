@@ -126,6 +126,9 @@ Then check it, every time you change it:
   with the line and `quiet`, the nearest time to put that edge instead. Move the edge there, or
   give the next scene an `l_cut` so the line ends over its picture. Subtitles often stay a little
   longer than the voice, so half a second is no reason to move a good picture cut.
+- `POST /api/timelines/ID/flashes` looks at every scene edge for a blink of something else, such as
+  the first moment of the end credits after the picture went black. Follow the job as in step 1.
+  Its `result.flashes` has each of them, with `better`, the time to put that edge instead.
 - Look at the frames on both sides of every cut.
 - `POST /api/timelines/ID/render` with `{"dry_run": true}` builds nothing and says what would go
   wrong. The answer is long: `runtime` and each part's `warnings` are what you need.
