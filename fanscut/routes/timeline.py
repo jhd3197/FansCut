@@ -242,6 +242,16 @@ def broken_lines(core: CoreDep, tid: str) -> dict[str, Any]:
     return find(core, tid)
 
 
+@router.post("/timelines/{tid}/flashes")
+def look_for_flashes(core: CoreDep, tid: str) -> dict[str, Any]:
+    """Queues a look at every scene edge for a blink of something else, such as the start of the
+    end credits after the picture went black. The job's `result` has them, each with `better`,
+    the time to put that edge instead."""
+    from ..timeline import flashes
+
+    return flashes.submit(core, tid)
+
+
 @router.get("/timelines/{tid}/estimate")
 def timeline_estimate(core: CoreDep, tid: str, variant: str | None = None) -> dict[str, Any]:
     """About how long a build takes on this machine, and why."""

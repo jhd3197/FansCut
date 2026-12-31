@@ -138,6 +138,7 @@ class Core:
 
         self.categories = Categories(self)
         from .shares import Shares
+        from .timeline import flashes
 
         self.shares = Shares(self)
         from . import programs
@@ -147,6 +148,7 @@ class Core:
         handlers = {"render": self._job_render, "detect": self._job_detect,
                     "timeline_sync": self._job_timeline_sync,
                     "timeline_render": self._job_timeline_render,
+                    flashes.KIND: lambda payload, ctx: flashes.find(self, payload, ctx),
                     "find_similar": self._job_find_similar,
                     "virtual_prepare": self._job_virtual_prepare,
                     "virtual_points": self.virtual.find_points,

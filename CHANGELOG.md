@@ -9,6 +9,10 @@ already get theirs by themselves. A title you changed in Plex stays.
 **Plex looks for new files again.** After a build, and after you deleted a joined movie, FansCut asked
 Plex to look, but Plex refused the way it asked. **Add to Plex** wasn't affected.
 
+**An AI that makes a cut can now look for flashes.** A scene that ends a moment too late can show a
+blink of the end credits before the next one. FansCut finds those before a build, and says where the
+scene should end instead.
+
 **Make all** on a cut's page now makes its other movies too, if they are no longer than an hour. A
 cut in five short volumes no longer needs a visit to each one's page.
 
