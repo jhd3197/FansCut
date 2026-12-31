@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.22
 
 FansCut can show the chapters of a finished volume as individual Plex episodes.
