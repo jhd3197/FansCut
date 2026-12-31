@@ -345,6 +345,7 @@ def test_a_trailer_is_never_the_film(tmp_path):
     assert list_folder_series(tmp_path / "shows") == []
 
 
+@needs_ffmpeg
 def test_the_mark_is_kept_on_the_cut(client):
     tid = cut(client, category="")
     client.core.shares._mark(tid, True)

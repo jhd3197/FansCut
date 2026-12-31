@@ -206,6 +206,7 @@ def test_a_build_for_plex_is_refused_before_it_is_queued(client, plex, cfg):
     assert asked.status_code == 400 and "not set up" in asked.json()["detail"]
 
 
+@needs_ffmpeg
 def test_cuts_and_joined_movies_share_one_library(client, plex, tmp_path):
     low, high = (str(tmp_path / n) for n in ("Low Tide", "High Tide"))
     for at in (low, high):
