@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.25
+
+**Catch replays minutes or hours apart.** FansCut now compares shots, sound
+and subtitle wording across each finished file before a Plex update. It
+groups overlapping matches and shows both times so you can check for a new
+reply or an intentional flashback. The first check after updating runs again
+even if you approved the old report. [Review a build](docs/timelines.md#check-for-repeated-scenes-before-plex)
 
 ## 0.1.24
 

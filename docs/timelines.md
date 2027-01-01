@@ -87,16 +87,24 @@ build again. A changed file, subtitle track or set of source changes needs
 a fresh check. If the check fails, the file stays available locally and
 FansCut holds the Plex update until you retry successfully.
 
-FansCut samples four frames per second to spot moving shots repeated within
-90 seconds, including repeats inside a single source. It also flags a nearly
-frozen picture lasting at least 45 seconds. Check the source before trimming
-a freeze, since the audio may continue underneath it. An adjacent full SRT
-file also lets it compare wording within 125 seconds and flag gaps of at
-least 30 seconds with little motion across a change of source. Without usable
-subtitles only the picture check runs. A flashback or a deliberate pause can
-trigger a match. Short repeats, paraphrases and missing story beats can slip
-through. The check takes an extra decoding pass and about 8 MiB of temporary
-space per hour. FansCut saves the timings locally so it can reuse the check.
+FansCut looks for replays anywhere in each finished file, even hours apart
+or inside a single source. A match shows both times. When several checks
+identify the same passage, their labels appear together. Listen to both
+versions before trimming. A repeated question can lead to a new reply.
+
+- **Similar shots** compares moving images at four samples per second.
+- **Repeated sound** compares recordings on the first audio track, even
+  without subtitles. Music or sound effects can also repeat on purpose.
+- **Repeated words** compares phrases from a full SRT file next to the
+  film. The same words can span different numbers of subtitle cards.
+
+FansCut also flags a nearly frozen picture lasting at least 45 seconds and
+subtitle gaps of at least 30 seconds with little motion across a change of
+source. Check for continuing dialogue before trimming a still. Short repeats,
+paraphrases, changed edits and missing story beats can slip through. Each
+part is checked independently. The check takes one extra decoding pass and
+about 36 MiB of temporary space per hour with audio. FansCut keeps the report
+locally and checks again when the detector changes.
 
 To check an existing file without updating Plex, run
 `fanscut replays "Harbor Lights.mkv" --join 150.5 --join 720`. Each optional
