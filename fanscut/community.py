@@ -30,23 +30,22 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse, urlsplit
 
 import requests
 from marcarr.common.clients import read_capped as _read_capped
-from marcarr.common.errors import AppError, ClientError, NotFoundError
+from marcarr.common.errors import ClientError, NotFoundError
 
 from .catalogues.http import CachedHttp
+from .community_types import MAX_RECIPE, CommunityError, Repo
 from .library import known
 
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)"
                      r"(?:\.git)?/?$")
 MAIN = "fanscut.json"  # the main cut of a repo
 MAX_INDEX = 2_000_000
-MAX_RECIPE = 2_000_000
 MAX_POSTER = 10_000_000
 MAX_CUTS = 2_000
 MAX_JOINED = 50
@@ -54,24 +53,6 @@ JOINED_RE = re.compile(r"joined/([a-z0-9][a-z0-9-]{0,39})\.json")
 # Hosts that may see the GitHub token. Anything else (a cut's poster URL) gets no auth.
 TOKEN_HOSTS = {"api.github.com", "raw.githubusercontent.com"}
 KINDS = {"merge", "supercut", "order", "canon", "character", "chronological", "cut"}
-
-
-class CommunityError(AppError):
-    pass
-
-
-@dataclass
-class Repo:
-    owner: str
-    name: str
-
-    @property
-    def slug(self) -> str:
-        return f"{self.owner}/{self.name}"
-
-    @property
-    def url(self) -> str:
-        return f"https://github.com/{self.slug}"
 
 
 def parse_repo(url: str) -> Repo:

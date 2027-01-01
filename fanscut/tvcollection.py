@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any
 
-from .community import MAX_RECIPE, CommunityError, Repo
+from .community_types import MAX_RECIPE, CommunityError, Repo
 from .timeline import recipe
 
 MANIFEST = recipe.TV_COLLECTION
