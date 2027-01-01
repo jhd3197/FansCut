@@ -37,6 +37,27 @@ async function open(now, plex = true) {
 }
 const buttons = () => [...box.querySelectorAll('button')].map((b) => b.textContent);
 
+it('shows the earlier time and only approves the reviewed build on request', async () => {
+  const review = { id: 'a'.repeat(64), parts: [{ captions: true, matches: [
+    { kind: 'picture', start: 25, end: 32, earlier: 0 }, { kind: 'pause', start: 45, end: 98, join: 60 },
+    { kind: 'freeze', start: 110, end: 200 },
+  ] }] };
+  await open(state({ replay_review: review, added: { library: 'My cuts' } }));
+  expect(box.textContent).toContain('Review 3 moments');
+  expect(box.textContent).toContain('Possible frozen video');
+  expect(box.textContent).toContain('0:00.000');
+  expect(box.textContent).toContain('1:00.000');
+  expect(buttons()).not.toContain('Play in Plex');
+  const approve = box.querySelector('details button');
+  expect(approve.disabled).toBe(true);
+  await act(async () => box.querySelector('input[type=checkbox]').click());
+  expect(approve.disabled).toBe(false);
+  await act(async () => approve.click());
+  await settle();
+  expect(sent).toEqual(['/api/cuts/t1/plex']);
+  expect(JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'POST')[1].body)).toEqual({ review: review.id });
+});
+
 it('offers Plex for a built film, and does not say it is there before it is', async () => {
   await open(state());
   expect(box.textContent).toContain('Built.');

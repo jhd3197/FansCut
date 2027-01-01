@@ -163,6 +163,23 @@ def _chapters(args: argparse.Namespace, cfg: config.Config) -> int:
     return 0
 
 
+def _replays(args: argparse.Namespace, cfg: config.Config) -> int:
+    """Check local media without creating a library, a build, or a Plex job."""
+    import math
+
+    from .render import replays
+    path = Path(args.file)
+    if not path.is_file() or any(t < 0 or not math.isfinite(t) for t in args.join):
+        raise AppError("Give a local video file and non-negative source changes in seconds")
+    try:
+        side = replays.subtitles(path, cfg.render.language)
+        report = replays.scan(cfg.ffmpeg, path, side, sorted(args.join))
+    except OSError as exc:
+        raise AppError(f"Cannot check the film: {exc}") from exc
+    print(json.dumps(report, indent=2))
+    return 2 if report["matches"] else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fanscut", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -180,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("action", choices=["refresh"])
     f.set_defaults(fn=_fillers)
     sub.add_parser("scan", help="list series from the configured sources").set_defaults(fn=_scan)
+    review = sub.add_parser("replays", help="check a rendered film before publishing")
+    review.add_argument("file", help="a local film with optional adjacent SRT subtitles")
+    review.add_argument("--join", type=float, action="append", default=[],
+                        help="a source change in output seconds (repeat for each change)")
+    review.set_defaults(fn=_replays)
     c = sub.add_parser("chapters", help="register a local chapter show for Plex")
     c.add_argument("action", choices=["add"])
     c.add_argument("file", help="a local show folder or trusted JSON listing its volumes")

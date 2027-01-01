@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Check for repeated scenes before Plex updates.** With Plex connected, FansCut
+now checks finished cuts for repeated shots, frozen pictures, repeated subtitle
+lines and long pauses at source changes. Compare the marked timestamps
+and approve the build or revise the cut. FansCut never trims a match for you.
+Keep new builds outside folders that Plex scans independently until you are
+ready to share them. [How to review a cut](docs/timelines.md#check-for-repeated-scenes-before-plex)
+
 ## 0.1.22
 
 FansCut can show the chapters of a finished volume as individual Plex episodes.
