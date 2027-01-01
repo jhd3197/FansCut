@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.24
 
 **Pick a film from a TV collection in Community.** Open a shared repository,
 search by title or episode code, or browse by season and viewing order. When
