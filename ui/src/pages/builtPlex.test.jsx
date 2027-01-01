@@ -58,6 +58,19 @@ it('shows the earlier time and only approves the reviewed build on request', asy
   expect(JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'POST')[1].body)).toEqual({ review: review.id });
 });
 
+it('groups evidence for the same pair and checks sound without captions', async () => {
+  const review = { id: 'b'.repeat(64), parts: [{ audio: true, captions: false, matches: [
+    { kind: 'audio', start: 325, end: 332, earlier: 3, also: ['picture'] },
+  ] }] };
+  await open(state({ replay_review: review }));
+  expect(box.textContent).toContain('Review 1 moment');
+  expect(box.textContent).toContain('Repeated sound · Similar shots');
+  expect(box.textContent).toContain('5:25.000');
+  expect(box.textContent).toContain('0:03.000');
+  expect(box.textContent).toContain('No usable subtitle file');
+  expect(box.textContent).not.toContain('Picture check only');
+});
+
 it('offers Plex for a built film, and does not say it is there before it is', async () => {
   await open(state());
   expect(box.textContent).toContain('Built.');

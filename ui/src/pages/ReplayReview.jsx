@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fmtTime } from '../lib/time.js';
 
-const labels = { picture: 'Similar shots', dialogue: 'Repeated words', pause: 'Long gap between subtitles', freeze: 'Possible frozen picture' };
+const labels = { picture: 'Similar shots', audio: 'Repeated sound', dialogue: 'Repeated words', pause: 'Long gap between subtitles', freeze: 'Possible frozen picture' };
 
 // A match is a place to look. Training, a flashback and a recap can all use the same frames.
 export function ReplayReview({ review, busy, approve, action = 'Add to Plex after review' }) {
@@ -13,17 +13,18 @@ export function ReplayReview({ review, busy, approve, action = 'Add to Plex afte
   return (
     <details className="replay-review" style={{ marginTop: 10, maxWidth: '100%', fontSize: 14 }}>
       <summary className="c-warn" style={{ cursor: 'pointer' }}>Plex update paused · Review {count} {count === 1 ? 'moment' : 'moments'}{frozen && ' · Possible frozen video'}</summary>
-      <p>Compare these moments in the finished file. Some repeats are intentional. Nothing has been trimmed.</p>
+      <p>Compare both times in the finished file. A later scene may repeat the question and add a new reply. Nothing has been trimmed.</p>
       {frozen && <p>Check the original picture and sound before shortening a still. The story may continue while the picture is frozen.</p>}
       <div style={{ maxHeight: '18rem', overflow: 'auto' }}>
         {review.parts.map((part, i) => (
           <div key={i}>
             {review.parts.length > 1 && <strong>Part {i + 1}</strong>}
-            {!part.captions && <p>Picture check only. No usable subtitle file was found.</p>}
+            {part.audio === false && <p>No audio track was found.</p>}
+            {!part.captions && <p>No usable subtitle file was found. Wording could not be compared.</p>}
             <ol style={{ paddingLeft: 24 }}>
               {part.matches.map((match, n) => (
                 <li key={n} style={{ marginBottom: 8 }}>
-                  {labels[match.kind]}{' '}
+                  {[match.kind, ...(match.also || [])].map((kind) => labels[kind]).join(' · ')}{' '}
                   <span className="mono">{fmtTime(match.start, 3)}–{fmtTime(match.end, 3)}</span>
                   {match.earlier != null && <> · compare with <span className="mono">{fmtTime(match.earlier, 3)}</span></>}
                   {match.join != null && <> · source changes at <span className="mono">{fmtTime(match.join, 3)}</span></>}
