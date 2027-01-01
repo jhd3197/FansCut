@@ -58,7 +58,8 @@ def _cached(cfg: Config, file: Path) -> dict[str, Any] | None:
                 and isinstance(item["report"].get("matches"), list)):
             return item
     except (OSError, ValueError):
-        pass
+        # An absent or unreadable cache requires a fresh check before publishing.
+        return None
     return None
 
 
@@ -86,7 +87,8 @@ def _outstanding(cfg: Config, files: list[Path],
             if _approval(cfg, files).read_text(encoding="ascii") == report["id"]:
                 return None
         except (OSError, UnicodeError):
-            pass
+            # Missing or unreadable approval leaves this review outstanding.
+            return report
     return report
 
 
