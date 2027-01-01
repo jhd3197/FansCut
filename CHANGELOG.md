@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.23
 
 **Check for repeated scenes before Plex updates.** With Plex connected, FansCut
