@@ -1,0 +1,36 @@
+.mc-head { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 16px 24px; align-items: center; }
+.mc-head p { margin: 8px 0 0; color: var(--dim); font-size: 16px; }
+.mc-choice { display: grid; justify-items: end; }
+.mc-choice p { font-size: 14px; }
+.mc-edition { display: flex; width: max-content; max-width: 100%; min-width: 0; margin: 0; padding: 3px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
+.mc-edition label { cursor: pointer; }
+.mc-edition span { display: flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: 7px; font-weight: 600; color: var(--soft); }
+.mc-edition label:hover span { background: var(--hover); }
+.mc-edition input:checked + span { background: var(--sky); color: var(--on-sky); }
+.mc-edition input:focus-visible + span { outline: 3px solid var(--sky-text); outline-offset: 2px; }
+.mc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
+.mc-tools .top-tools { flex: 1 1 310px; justify-content: start; }
+.mc-tools .top-tools .search { flex: 1 1 130px; max-width: 300px; }
+.mc-tools .top-tabs { margin-right: auto; flex: 1 1 auto; flex-wrap: wrap; }
+.mc-tools .top-tabs a { gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
+.mc-tools .top-tabs a span { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.mc-tools .search:focus-within { border-color: var(--sky); }
+.mc-match { display: flex; align-items: center; gap: 12px; margin-bottom: -10px; }
+.mc-grid { padding: 0; margin: 0; list-style: none; }
+.mc-grid .tile { overflow-wrap: anywhere; }
+.mc-grid .tile:hover { color: var(--sky-text); text-decoration: none; }
+.mc-grid .cap b { font: 600 16px/1.25 var(--display); }
+.mc-time { color: var(--dim); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .mc { gap: 18px; }
+  .mc-head { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; }
+  .mc-head p { font-size: 14px; }
+  .mc-choice { grid-column: 1 / -1; justify-items: start; }
+  .mc-tools .top-tabs { gap: 0 13px; }
+  .mc-tools .top-tabs a { font-size: 15px; }
+  .mc-tools .top-tools { width: 100%; }
+}
+@media (max-width: 480px) {
+  .mc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-tools .top-tools .inp { padding: 0 6px; }
+}

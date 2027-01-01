@@ -19,6 +19,7 @@ seconds, ordering, and lossy cut-point anchors.
 which tells one side of a story and is watched next to the movie, not in place of it. `extras`
 names the other cut files in the same repo ("cuts/first-song.cut.json"), and `extra_of` in such
 a file is the repo ("owner/name") whose main cut it belongs to; adding it from there fills it in.
+A repo can also offer standalone episodes by setting `collection` to "tv/episodes.json".
 
 `desc` says what a scene is; `note` is what its author has to say about it, and `notes` about
 the whole cut. All three are optional.
@@ -59,6 +60,7 @@ MAX_TOGGLES = 50
 MAX_VARIANTS = 20
 MAX_NOTES = 50  # on the whole cut
 MAX_EXTRAS = 50
+TV_COLLECTION = "tv/episodes.json"
 TYPES = ("movie", "short", "song", "trailer")
 EXTRA_RE = re.compile(r"^cuts/[a-z0-9][a-z0-9-]{0,59}\.cut\.json$")
 REPO_RE = re.compile(r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$")
@@ -367,6 +369,10 @@ def validate(doc: Any) -> dict[str, Any]:
         out["type"] = _type(doc["type"])
     if doc.get("extras"):
         out["extras"] = _extras(doc["extras"])
+    if "collection" in doc:
+        if doc["collection"] != TV_COLLECTION:
+            raise TimelineError(f"collection: want {TV_COLLECTION}")
+        out["collection"] = TV_COLLECTION
     if doc.get("extra_of") is not None:
         if not isinstance(doc["extra_of"], str) or not REPO_RE.match(doc["extra_of"]):
             raise TimelineError('extra_of: want a repo like "owner/name"')
