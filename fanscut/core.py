@@ -28,7 +28,7 @@ from marcarr.common.net import apply_proxy
 from marcarr.common.redact import set_secrets
 
 from . import ai as ai_mod
-from . import art, notify, onelook, schema
+from . import art, notify, onelook, replay, schema
 from . import recipe as recipe_mod
 from .art import ArtStore, art_ref
 from .catalogues import match as catalogue_match
@@ -157,6 +157,7 @@ class Core:
                     programs.KIND: self.programs.run,
                     "virtual_plex": self.in_plex.add,
                     "cut_plex": self.built_in_plex.add,
+                    "reviewed_plex": self._job_reviewed_plex,
                     in_effectcraft.KIND: self.in_effectcraft.make,
                     "virtual_find": self.virtual_sets.look,
                     "categories_sync": self.categories.sync,
@@ -572,6 +573,9 @@ class Core:
                 hit = self.renders.hit(rp.cache_key, keep=keep)
                 if hit:
                     extras = self._series_finalize_existing(hit["path"])
+                    if self.in_plex.set_up():
+                        extras.update(replay.hold(self.cfg, [Path(hit["path"])], ctx,
+                                                  [replay.boundaries(cut.segments)]) or {})
                     return {"output": hit["path"], "mode": rp.mode, "cached": True,
                             "cache_key": rp.cache_key, "keep": hit["keep"],
                             "message": f"cached: {hit['path']}", **extras}
@@ -580,7 +584,7 @@ class Core:
             ctx.progress(0, f"rendering ({rp.mode}): {rp.reason}")
             Path(rp.output).parent.mkdir(parents=True, exist_ok=True)
             out = run.execute(rp, Path(tmp), ctx.progress, ctx.cancel)
-        extras = self._finalize_series_render(out)
+        extras = self._finalize_series_render(out, cut.segments, ctx)
         row = self.renders.add(rp.cache_key, payload["series_key"], payload.get("title", ""),
                                out, rp.mode, bool(keep), job_id=ctx.job_id)
         swept = self.sweep_renders()
@@ -1298,6 +1302,7 @@ class Core:
             self.built_in_plex.ready(doc, key, show_dir)
 
         outputs, cached, sidecars, copied = [], 0, 0, 0.0
+        joins: list[list[float]] = []
         stats: list[dict[str, Any]] = []  # wall time per built part, for estimates
         warnings = [f"{Path(h['file']).name}: {h['message']}" for h in health]
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -1355,6 +1360,7 @@ class Core:
                                                            self._encoder()))
                     outputs.append(str(out))
                 ctx.phase(4, 5, "Subtitles and poster", f"part {pi + 1} of {n_parts}")
+                joins.append(replay.boundaries(rp.scenes or cut.segments))
                 subs_written, subs_warn = subs.write_sidecars(
                     self.cfg.ffmpeg, rp.scenes or cut.segments, Path(outputs[-1]), self.prober)
                 warnings += subs_warn
@@ -1366,12 +1372,14 @@ class Core:
         if self.cfg.render.poster:
             poster = (self.posters.write_for_build(tid, show_dir)
                       or (self._write_poster(show_dir, outputs[0]) if outputs else None))
+        held = (replay.hold(self.cfg, [Path(f) for f in outputs], ctx, joins)
+                if self.in_plex.set_up() else None)
         ctx.phase(5, 5, "Add to Plex", "rescan and collection" if self.cfg.library.plex.url
                   else "no Plex set up: the files are in the output folder")
-        plex = self._plex_finalize(show, outputs, tid=tid, collection=not trailer
-                                   and payload.get("collection", True))
+        plex = held or self._plex_finalize(show, outputs, tid=tid, collection=not trailer
+                                            and payload.get("collection", True))
         to_plex = payload.get("to_plex") or (trailer and self.built_in_plex.follows(tid))
-        if to_plex and outputs and not plex["plex_added"]:
+        if not held and to_plex and outputs and not plex["plex_added"]:
             self.built_in_plex.after(tid, doc, ctx.job_id)
             plex["plex"] = f"“{show}” goes into Plex now"
         return {"show": show, "parts": len(outputs), "cached": cached, "outputs": outputs,
@@ -1427,7 +1435,8 @@ class Core:
             "plex_added": False,
         }
 
-    def _finalize_series_render(self, output: str) -> dict[str, Any]:
+    def _finalize_series_render(self, output: str, segments: list[Segment],
+                                ctx: JobContext) -> dict[str, Any]:
         """Plex-style extras for a series fan cut: .nfo, poster, optional Plex collection."""
         from .timeline import render as tl_render
 
@@ -1442,22 +1451,57 @@ class Core:
         poster = None
         if self.cfg.render.poster:
             poster = self._write_poster(folder, output)
-        plex = self._plex_finalize(show, [output], collection=True)
+        held = (replay.hold(self.cfg, [Path(output)], ctx, [replay.boundaries(segments)])
+                if self.in_plex.set_up() else None)
+        plex = held or self._plex_finalize(show, [output], collection=True)
         return {"poster": poster, "nfo": nfo, **plex}
 
+    def _job_reviewed_plex(self, payload: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+        """Resume a series refresh or a multi-part build, using only job-owned files."""
+        job = self.jobs.get(payload["job"])
+        result = job.get("result") or {}
+        approved = payload["review"]
+        if (job["kind"] not in ("render", "timeline_render") or job["status"] != "done"
+                or not approved or (result.get("replay_review") or {}).get("id") != approved):
+            raise AppError("This build has no matching replay review")
+        tid = job["payload"].get("timeline_id")
+        outputs = result["outputs"] if tid else [result["output"]]
+        files = [Path(f).resolve() for f in outputs]
+        if tid and (len(files) == 1 or self.built_in_plex.built(tid) != files):
+            raise AppError("Use the cut page to review the current build")
+        if (not self.in_plex.set_up() or not files
+                or replay.pending(self.cfg, files) != result["replay_review"]):
+            raise AppError("The reviewed build has changed or Plex is unavailable")
+        ctx.check()
+        name = result["show"] if tid else self._series_cut_name(outputs[0])
+        final = self._plex_finalize(name, outputs, job["payload"].get("collection", True), tid,
+                                    reviewed=True)
+        replay.accept(self.cfg, files, approved)
+        return final
+
     def _plex_finalize(self, show: str, outputs: list[str], collection: bool = True,
-                       tid: str | None = None) -> dict[str, Any]:
+                       tid: str | None = None, *, reviewed: bool = False) -> dict[str, Any]:
         """Settings → Add to Plex: rescan, then add the result to the FansCut collection.
 
         Plex scans in the background, so the new item is often not there yet; the
         collection step then says so, and "Open in Plex" finds it later."""
         rcfg = self.cfg.render
-        note = self._plex_refresh() if rcfg.plex_refresh else "Plex refresh is off"
+        # A background refresh is best effort. An explicit refresh after review
+        # must report failure so the reviewer can retry the same decision.
+        try:
+            note = (self._plex_refresh(outputs) if reviewed or rcfg.plex_refresh
+                    else "Plex refresh is off")
+        except Exception as exc:  # noqa: BLE001
+            if reviewed:
+                raise AppError(f"Plex refresh failed: {exc}") from exc
+            note = f"plex refresh failed: {exc}"
         name = rcfg.plex_collection.strip()
         try:
             if tid and (into := self.built_in_plex.again(tid, outputs)):
                 return {"plex": f"“{show}” is in Plex, in {into}", "plex_added": True}
         except ClientError as exc:  # Plex is off: it finds the new file when it scans
+            if reviewed:
+                raise AppError(f"Plex did not answer: {exc}") from exc
             return {"plex": f"Plex did not answer: {exc}", "plex_added": False}
         if not (collection and name and self.cfg.library.plex.url
                 and self.cfg.library.plex.token and outputs):
@@ -1476,6 +1520,8 @@ class Core:
             return {"plex": f"{note}. Added “{show}” to the {name} collection",
                     "plex_added": True}
         except Exception as exc:  # noqa: BLE001 - collection add is a courtesy
+            if reviewed:
+                raise AppError(f"Collection step failed: {exc}") from exc
             return {"plex": f"{note}. Collection step failed: {exc}", "plex_added": False}
 
     def _plex_sections(self) -> list[dict[str, Any]]:
@@ -1500,18 +1546,21 @@ class Core:
                 return item, s["key"]
         return None, ""
 
-    def _plex_refresh(self) -> str:
-        """Ask Plex to rescan after a render: show sections and movie sections, since a
-        single-part cut lands in a movie library. Best effort."""
+    def _plex_refresh(self, outputs: list[str]) -> str:
+        """Do not trigger a library-wide scan that could pick up other pending cuts."""
+        from .library.paths import remote_path
+
         if not (self.cfg.library.plex.url and self.cfg.library.plex.token):
             return "no Plex configured"
-        try:
-            secs = self._plex_sections()
-            for s in secs:
-                self.in_plex.scan(s["key"])
-            return f"plex refreshed {len(secs)} section(s)"
-        except Exception as exc:  # noqa: BLE001 - refresh is a courtesy, never fatal
-            return f"plex refresh failed: {exc}"
+        secs = self._plex_sections()
+        if not secs:
+            raise AppError("No Plex sections are available for the refresh")
+        folders = {remote_path(str(Path(f).resolve().parent), self.cfg.library.path_mappings)
+                   for f in outputs}
+        for s in secs:
+            for folder in sorted(folders):
+                self.in_plex.scan(s["key"], folder)
+        return f"plex refreshed {len(secs)} section(s)"
 
     # -- Plex deep links and what FansCut put into Plex -------------------------------
     def _remember_plex(self, kind: str, ref: str, rating_key: str, title: str,

@@ -404,6 +404,7 @@ export function Settings({ top }) {
 
         {active === 'plex-out' && (
           <SettingsSection id="plex-out" title="Add to Plex">
+            {toggle('render.plex_review', 'Check for repeated scenes', 'Pause Plex updates for review after a render. Use an output folder outside libraries Plex scans on its own.')}
             {toggle('render.plex_refresh', 'Rescan', 'Plex sees a new movie right away')}
             {text('render.plex_collection', 'Collection', 'Empty is none.', { placeholder: 'FansCut', mono: false })}
             {toggle('render.poster', 'Poster', 'Put a poster next to each movie')}

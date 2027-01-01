@@ -9,6 +9,7 @@ import { enc } from '../components/kit.jsx';
 import { Top } from '../components/Top.jsx';
 import { Dialog, Empty, ErrorBox, Loading, Notice } from '../components/ui.jsx';
 import { useApi } from '../lib/store.js';
+import { ReplayReview } from './ReplayReview.jsx';
 import './Jobs.css';
 
 const fmtSize = (n) => {
@@ -42,7 +43,7 @@ export function stages(job) {
       if (job.phase?.i) {
         return BUILD_PHASES.map((n, k) => {
           if (k === 4 && job.status === 'done' && !job.result?.plex_added) {
-            return [n, 'Unconfirmed', job.result?.plex || ''];
+            return [n, job.result?.replay_review ? 'Review needed' : 'Unconfirmed', job.result?.plex || ''];
           }
           const st = job.status === 'done' || k < job.phase.i - 1 ? 'Done' : k === job.phase.i - 1 && running ? 'Running' : 'Waiting';
           return [n, st, st === 'Running' ? job.phase.detail : ''];
@@ -67,6 +68,7 @@ export function stages(job) {
 }
 
 const KIND = {
+  reviewed_plex: 'Refresh Plex',
   timeline_render: 'Build', timeline_sync: 'Sync', timeline_flashes: 'Check', render: 'Render', detect: 'Find OP/ED', find_similar: 'Search',
   virtual_prepare: 'Prepare', virtual_copies: 'Copy', virtual_sharpen: 'Better picture', picture_tool: 'Download', virtual_find: 'Search', virtual_plex: 'Add to Plex', cut_plex: 'Add to Plex', effectcraft: 'EffectCraft', categories_sync: 'Sync', scene_index: 'Analyse', scene_signals: 'Analyse', scene_label: 'Tag', scene_tag: 'Tag',
 };
@@ -312,6 +314,12 @@ export function Jobs() {
                     {[jobKind(j), j.status === 'cancelled' ? 'cancelled' : j.result?.message || j.message, when(j.updated_at || j.created_at)].filter(Boolean).join(' · ')}
                     {j.result?.plex && j.result.plex !== 'cached' && <div>{j.result.plex}</div>}
                   </div>
+                  {j.result?.replay_review && (j.kind === 'render' || j.result?.outputs?.length > 1) &&
+                    !jobs.some((x) => x.kind === 'reviewed_plex' && x.payload?.job === j.id && (ACTIVE.includes(x.status) || x.status === 'done')) &&
+                    <ReplayReview review={j.result.replay_review} busy={busy} action="Refresh Plex after review" approve={(review) => act(async () => {
+                      await api(`/jobs/${enc(j.id)}/reviewed-plex`, { method: 'POST', body: { review } });
+                      await reload();
+                    })} />}
                 </div>
                 <div className="job-acts">
                   {j.status === 'done' && jobLinks(j).map(([to, label]) => <Link key={to} className="btn" to={to}>{label}</Link>)}

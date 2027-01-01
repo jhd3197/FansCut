@@ -83,6 +83,7 @@ sharpen:                 # better copies in virtual movies (docs/virtual-movies.
   folder: ""             # keeps the copies on another drive; "" = in data_dir
 
 render:                  # output cache: an unchanged cut replays the existing file
+  plex_review: true      # check rendered cuts for possible replays before Plex updates
   keep: true             # default keep flag for new renders
   ephemeral_days: 7      # auto-delete non-kept renders older than this; 0 = never
   language: ""           # preferred audio language tag (jpn, eng…); "" = first track

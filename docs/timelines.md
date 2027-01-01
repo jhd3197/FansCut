@@ -67,6 +67,43 @@ browsers and chat apps can play too.
 A cut in several parts is a show. Add the output folder to a library of TV
 shows in Plex once, and Plex finds every such cut.
 
+### Check for repeated scenes before Plex
+
+With Plex connected, FansCut checks finished renders before it requests a
+Plex update. It also checks a built film when you choose **Add to Plex**.
+The setting is on by default under **Settings → All → Add to Plex → Check
+for repeated scenes** (`render.plex_review`).
+
+**For a private review, build outside folders Plex already watches.**
+Plex can scan those folders independently and an existing Plex item can
+already point at a file you replace. The check controls FansCut's requests
+to Plex. It does not hide files, change them or check virtual playback.
+
+If the check finds a match, open **Plex update paused** on the cut page.
+For a series render or a cut in several parts, open the build in **Activity**.
+Compare the marked times in the finished file. If the repeat belongs there,
+tick the review box and approve the update. Otherwise edit the timeline and
+build again. A changed file, subtitle track or set of source changes needs
+a fresh check. If the check fails, the file stays available locally and
+FansCut holds the Plex update until you retry successfully.
+
+FansCut samples four frames per second to spot moving shots repeated within
+90 seconds, including repeats inside a single source. It also flags a nearly
+frozen picture lasting at least 45 seconds. Check the source before trimming
+a freeze, since the audio may continue underneath it. An adjacent full SRT
+file also lets it compare wording within 125 seconds and flag gaps of at
+least 30 seconds with little motion across a change of source. Without usable
+subtitles only the picture check runs. A flashback or a deliberate pause can
+trigger a match. Short repeats, paraphrases and missing story beats can slip
+through. The check takes an extra decoding pass and about 8 MiB of temporary
+space per hour. FansCut saves the timings locally so it can reuse the check.
+
+To check an existing file without updating Plex, run
+`fanscut replays "Harbor Lights.mkv" --join 150.5 --join 720`. Each optional
+`--join` gives a change of source in seconds on the finished timeline. The
+command prints JSON. Exit code 0 means no matches, 2 means review the marked
+times and 1 means the check failed.
+
 ## The editor
 
 The editor (Timelines, then Open) authors cuts from scratch: parts and
