@@ -74,7 +74,8 @@ function useAdd() {
 function Do({ c, adding, primary }) {
   const from = useFrom();
   const cls = `btn${primary ? ' btn-primary' : ''}`;
-  if (c.here) return <Link className={cls} to={cutTo(c.here)} state={from} aria-label={`Open ${c.name}`}>Open</Link>;
+  // The repo may now offer a whole collection. Its page also opens an installed single cut.
+  if (c.here) return <Link className={cls} to={c.repo ? to(c) : cutTo(c.here)} state={from} aria-label={`Open ${c.name}`}>Open</Link>;
   // In the list, a cut that lacks a film is only looked at: its page offers it without that film.
   if (c.repo || c.status !== 'ready') return <Link className={cls} to={to(c)} state={from} aria-label={`Look at ${c.name}`}>Look</Link>;
   return <button type="button" className={cls} disabled={adding.busy} aria-label={`${adding.label(c)}: ${c.name}`} onClick={() => adding.add(c)}>{adding.label(c)}</button>;

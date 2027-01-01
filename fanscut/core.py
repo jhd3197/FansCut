@@ -175,6 +175,7 @@ class Core:
         self._index_lock = threading.Lock()
         self._index_cache: tuple[float, tuple[list[dict[str, Any]], list[dict[str, str]]]
                                  ] | None = None
+        self._tv_pin: tuple[float, str, str, str, dict[str, Any]] | None = None
         self._no_name: dict[int, float] = {}  # a show's number -> when to ask for its name again
         self.apply_config(cfg)
         self.updates = Updates(self.session, lambda: self.cfg.network.check_updates
@@ -236,6 +237,7 @@ class Core:
     def apply_config(self, cfg: Config) -> None:
         """(Re)build everything that depends on settings; at start and after a settings save."""
         with self._apply_lock:
+            self._tv_pin = None
             set_secrets(cfg.secret_values())  # the job queue scrubs them from failure messages
             prober = ffmpeg.Prober(cfg.ffmpeg, self.db)
             library = Library(cfg, prober)
@@ -2223,26 +2225,79 @@ class Core:
         return out, art
 
     def install_cut(self, url: str, ref: str | None = None, extra: str = "") -> dict[str, Any]:
-        """Install or update the main cut of a repo at its branch head, or one of its extras
-        (extra = "cuts/first-song.cut.json"). The extras that are here follow the main cut."""
-        from . import community
+        """Install the main cut, a companion extra, or one standalone TV edition."""
+        from . import community, tvcollection
 
         repo = community.parse_repo(url)
+        if tvcollection.PATH_RE.fullmatch(extra):
+            branch, sha, collection = self._pin_tv(repo, ref)
+            return self._install(repo, branch, sha, extra, collection=collection)
         branch, sha = self._github().head(repo, ref)
         done = self._install(repo, branch, sha, extra or community.MAIN)
         if not extra:
             for row in self.db.query("SELECT path FROM installs WHERE repo = ? COLLATE NOCASE"
-                                     " AND path != ? AND sha != ?",
-                                     (repo.slug, community.MAIN, sha)):
+                                     " AND path LIKE 'cuts/%' AND sha != ?", (repo.slug, sha)):
                 with contextlib.suppress(AppError):  # gone from the repo: what is here stays
                     self._install(repo, branch, sha, row["path"])
         return done
 
-    def _install(self, repo: Any, branch: str, sha: str, path: str) -> dict[str, Any]:
+    def _pin_tv(self, repo: Any, ref: str | None) -> tuple[str, str, dict[str, Any]]:
+        """Share the pin for nearby picks from one collection. Updates pass a ref and
+        always recheck the branch. Both the opt-in and the listing must exist at this SHA."""
+        from . import community, tvcollection
+
+        cached = self._tv_pin
+        if (not ref and cached and repo.slug.lower() == cached[1]
+                and time.monotonic() - cached[0] < 300):
+            return cached[2], cached[3], cached[4]
+        self._tv_pin = None
+        gh = self._github()
+        branch, sha = gh.head(repo, ref)
+        main = community.read_cut(gh.at(repo, sha, community.MAIN), repo, community.MAIN,
+                                  self._fill_movie_durations)
+        if not main.get("collection"):
+            raise community.CommunityError("this repo has no TV collection")
+        collection = tvcollection.read(gh.at(repo, sha, tvcollection.MANIFEST), repo)
+        if not ref:
+            self._tv_pin = (time.monotonic(), repo.slug.lower(), branch, sha, collection)
+        return branch, sha, collection
+
+    def _archive_extra(self, repo: Any, sha: str) -> bool:
+        """An extra usually follows a main cut we just updated. When installed by itself,
+        check the same commit for the TV listing before treating it as an archive."""
         from . import community
 
-        clean = community.read_cut(self._github().raw(repo, sha, path), repo, path,
-                                   self._fill_movie_durations)
+        main = self.db.one(
+            "SELECT json_extract(t.doc, '$.collection') AS collection FROM installs i"
+            " JOIN timelines t ON t.id = i.timeline_id"
+            " WHERE i.repo = ? COLLATE NOCASE AND i.path = ? AND i.sha = ?",
+            (repo.slug, community.MAIN, sha))
+        if main:
+            return bool(main["collection"])
+        try:
+            raw = self._github().at(repo, sha, community.MAIN)
+            doc = community.read_cut(raw, repo, community.MAIN, lambda d: d)
+            return bool(doc.get("collection"))
+        except AppError:
+            return False
+
+    def _install(self, repo: Any, branch: str, sha: str, path: str, *,
+                 collection: dict[str, Any] | None = None) -> dict[str, Any]:
+        from . import community, tvcollection
+        from .timeline import recipe
+
+        gh = self._github()
+        episode = bool(tvcollection.PATH_RE.fullmatch(path))
+        if episode:
+            tvcollection.entry(collection, path)  # check before fetching any selected file
+            raw = gh.at(repo, sha, path)
+        elif path == community.MAIN or recipe.EXTRA_RE.fullmatch(path):
+            raw = gh.raw(repo, sha, path)
+        else:
+            raise community.CommunityError("invalid cut path")
+
+        clean = community.read_cut(raw, repo, path, self._fill_movie_durations,
+                                   collection=collection)
         # "Both-Tides" and "both-tides" are the same repo to GitHub
         row = self.db.one("SELECT * FROM installs WHERE repo = ? COLLATE NOCASE AND path = ?",
                           (repo.slug, path))
@@ -2252,17 +2307,31 @@ class Core:
                           (row["timeline_id"],)) if row else None
         if row and old:
             tid = row["timeline_id"]
+            previous = json.loads(old["doc"])
+            if episode and previous["series"].get("tvdb_id") != clean["series"]["tvdb_id"]:
+                raise community.CommunityError("the updated episode belongs to another series")
             changed = row["sha"] != sha
             if changed:
-                summary = community.change_summary(json.loads(old["doc"]), clean)
-                self.update_timeline(tid, clean)
+                # Adding the picker or updating another TV film must not rebuild the archive.
+                links = {"collection": None, "extra_of": None}
+                same = {**previous, **links} == {**clean, **links}
+                if same and (episode or clean.get("collection") or previous.get("collection")
+                             or (path != community.MAIN and self._archive_extra(repo, sha))):
+                    changed = False
+                else:
+                    summary = community.change_summary(previous, clean)
+                if changed or previous != clean:  # keep a newly added collection link
+                    self.update_timeline(tid, clean)
         else:
             tid = self.create_timeline(self._timeline_key(clean), clean)["id"]
             changed = True
         # the community's list has the poster of the main cut, which says nothing about a trailer
         listed = "" if path != community.MAIN else next(
             (e["poster"] for e in self._index() if e["slug"].lower() == repo.slug.lower()), "")
-        poster = self._fetch_poster(repo.slug, clean.get("poster") or listed, tid)
+        art_url = clean.get("poster") or listed
+        if episode:
+            art_url = art_url.replace("/HEAD/tv/art/", f"/{sha}/tv/art/")
+        poster = self._fetch_poster(repo.slug, art_url, tid)
         self.db.execute(
             "INSERT OR REPLACE INTO installs (timeline_id, repo, ref, sha, poster, path,"
             " installed_at, updated_at) VALUES (?,?,?,?,?,?,COALESCE((SELECT installed_at FROM"
@@ -2341,6 +2410,8 @@ class Core:
             " WHERE i.repo = ? COLLATE NOCASE AND i.path = ?", (repo, community.MAIN)
         ) or self.db.one("SELECT id, title FROM timelines WHERE json_extract(doc, '$.id') = ?"
                          " COLLATE NOCASE AND json_extract(doc, '$.extra_of') IS NULL"
+                         " AND NOT EXISTS (SELECT 1 FROM installs WHERE timeline_id = timelines.id"
+                         " AND path LIKE 'tv/%')"
                          " ORDER BY updated_at DESC", (repo,))
         return (row["id"], row["title"]) if row else (None, repo.split("/")[-1])
 
@@ -2354,22 +2425,29 @@ class Core:
     def cut_updates(self) -> dict[str, Any]:
         """Installed cuts whose repo moved on since install. An extra is updated with its main
         cut, so it is only named when that one isn't here."""
-        from . import community
+        from . import community, tvcollection
 
         out = []
         gh = self._github()
         rows = self.db.query("SELECT * FROM installs")
-        main = {r["repo"] for r in rows if r["path"] == community.MAIN}
+        main = {r["repo"].lower() for r in rows if r["path"] == community.MAIN}
+        heads: dict[tuple[str, str], tuple[str, str]] = {}
         for r in rows:
-            if r["path"] != community.MAIN and r["repo"] in main:
+            key = r["repo"].lower(), r["ref"]
+            if r["path"].startswith("cuts/") and key[0] in main:
                 continue
-            try:
-                _branch, sha = gh.head(community.Repo(*r["repo"].split("/", 1)), r["ref"])
-                err = ""
-            except community.CommunityError as exc:
-                sha, err = r["sha"], str(exc)
+            if key not in heads:
+                try:
+                    repo = community.Repo(*r["repo"].split("/", 1))
+                    heads[key] = gh.head(repo, r["ref"])[1], ""
+                except community.CommunityError as exc:
+                    heads[key] = "", str(exc)
+            latest, err = heads[key]
+            sha = latest or r["sha"]
             summary = ""
-            if sha != r["sha"] and not err:
+            # Reading every episode here would exhaust the API quota on a large collection.
+            # The actual update still compares the old and new timelines before rebuilding.
+            if sha != r["sha"] and not tvcollection.PATH_RE.fullmatch(r["path"]):
                 summary = self._update_summary(gh, r["repo"], sha, r["timeline_id"], r["path"])
             out.append({"id": r["timeline_id"], "repo": f"https://github.com/{r['repo']}",
                         "ref": r["ref"], "installed": r["sha"], "latest": sha,

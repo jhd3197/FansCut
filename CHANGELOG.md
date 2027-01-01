@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.24
+
+**Pick a film from a TV collection in Community.** Open a shared repository,
+search by title or episode code, or browse by season and viewing order. When
+the editor offers opening and ending songs, you can switch editions before
+you preview or build. FansCut adds only the film you choose. Existing cuts
+stay in My cuts. [How to share a TV collection](docs/community.md#tv-collections)
 
 ## 0.1.23
 
