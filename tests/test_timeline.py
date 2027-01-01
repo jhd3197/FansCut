@@ -246,7 +246,7 @@ def test_render_can_skip_the_fanscut_collection(client, monkeypatch):
     """Build's "Add it to the FansCut collection" checkbox reaches the job and the Plex step."""
     core = client.app_ref.state.core
     core.cfg.library.plex.url, core.cfg.library.plex.token = "http://plex", "t"
-    monkeypatch.setattr(core, "_plex_refresh", lambda: "refreshed")
+    monkeypatch.setattr(core, "_plex_refresh", lambda outputs: "refreshed")
     touched = []
     with monkeypatch.context() as m:
         m.setattr(core.library, "plex", lambda: touched.append(1))
@@ -264,7 +264,7 @@ def test_add_to_plex_settings_are_honoured(client, monkeypatch):
     core = client.app_ref.state.core
     core.cfg.library.plex.url, core.cfg.library.plex.token = "http://plex", "t"
     calls = []
-    monkeypatch.setattr(core, "_plex_refresh", lambda: calls.append("refresh") or "refreshed")
+    monkeypatch.setattr(core, "_plex_refresh", lambda outputs: calls.append("refresh") or "refreshed")
     monkeypatch.setattr(core, "_plex_find", lambda title: calls.append("find") or (None, ""))
 
     core.cfg.render.plex_refresh = False

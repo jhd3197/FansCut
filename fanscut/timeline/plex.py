@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from marcarr.common.errors import AppError, ClientError
 
+from .. import replay
 from ..categories.shelves import send_poster
 from ..library.paths import remote_path, tail
 from ..virtual.plex import below, folders
@@ -112,13 +113,16 @@ class BuiltInPlex:
     def view(self, tid: str) -> dict[str, Any]:
         """Where the cut stands with Plex. Never waits for a Plex that is off."""
         doc, key, _report = self.core._timeline_ctx(tid)  # 404 for one that isn't there
-        files, item = self.built(tid), self.there(tid)
+        files = self.built(tid)
+        review = replay.pending(self.core.cfg, files)
+        item = self._item(tid) if review else self.there(tid)
         job = next((j for j in self.core.jobs.list(limit=200)
                     if j["kind"] == KIND and j["payload"].get("timeline_id") == tid), None)
         at = item["detail"] if item else {}
         file, under = at.get("file"), self.trailers.under(doc, key)
         there = item and at.get("seen", True) and bool(under) == bool(at.get("copy"))
         return {"set_up": self.core.in_plex.set_up(), "built": len(files),
+                "replay_review": review,
                 "folder": str(files[0].parent) if files else "",
                 "under": under,  # the film a teaser goes under
                 "waits": self.trailers.waits(doc),  # that one isn't in Plex yet
@@ -127,11 +131,13 @@ class BuiltInPlex:
                 "job": {k: job[k] for k in ("id", "status", "progress", "message")}
                 if job else None}
 
-    def submit(self, tid: str) -> dict[str, Any]:
+    def submit(self, tid: str, approved: str = "") -> dict[str, Any]:
         doc, _key, _report = self.core._timeline_ctx(tid)
-        self._film(tid)
+        film = self._film(tid)
+        if approved and (replay.pending(self.core.cfg, [film]) or {}).get("id") != approved:
+            raise AppError("This review is out of date. Check the current build again.")
         return self.core.worker.submit(KIND, f"Add {self._called(doc)} to Plex",
-                                       {"timeline_id": tid})
+                                       {"timeline_id": tid, "approved": approved})
 
     @staticmethod
     def _called(doc: dict[str, Any]) -> str:
@@ -169,7 +175,7 @@ class BuiltInPlex:
         files = self.built(tid)
         if not files:
             raise AppError("Build the cut first")
-        if len(files) > 1:
+        if len(files) > 1 or len(self.core._timeline_ctx(tid)[0]["parts"]) > 1:
             raise AppError("A cut in several parts is a show to Plex. In Plex, add "
                            f"{files[0].parent.parent.parent} to a library of TV shows")
         return files[0]
@@ -191,9 +197,16 @@ class BuiltInPlex:
         tid = payload["timeline_id"]
         doc, key, _report = self.core._timeline_ctx(tid)
         film, plex, before = self._film(tid), self.core.in_plex, self._item(tid)
+        approved = payload.get("approved", "")
+        if held := replay.hold(self.core.cfg, [film], ctx, approved=approved):
+            if held["replay_review"].get("error"):
+                raise AppError(held["plex"] + " " + held["replay_review"]["error"])
+            return {**held, "message": held["plex"]}
         if teaser.goes_under(doc) is not None:
-            return {"message": self.trailers.add(
-                tid, doc, key, film, before["detail"] if before else {}, ctx, ITEM)}
+            message = self.trailers.add(
+                tid, doc, key, film, before["detail"] if before else {}, ctx, ITEM)
+            replay.accept(self.core.cfg, [film], approved)
+            return {"message": message}
         if before:  # it was a teaser until now
             self.trailers.remove(before)
         ctx.phase(1, 3, "Finding the Plex library")
@@ -214,6 +227,7 @@ class BuiltInPlex:
             self._cover(tid, film, item)
         self._remember(tid, item, film, folder, section, called)
         self._with_it(tid, film.parent)
+        replay.accept(self.core.cfg, [film], approved)
         return {"message": f"{doc['title']} is in Plex, in {section['title']}"}
 
     def _with_it(self, tid: str, folder: Path) -> None:

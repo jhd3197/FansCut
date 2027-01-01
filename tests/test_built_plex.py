@@ -185,7 +185,7 @@ def test_a_first_built_cut_makes_the_library(client, plex):
 def test_after_a_build_plex_looks_for_new_files(client, plex):
     made = build(client, cut(client, built=False))
     assert made["plex"].startswith("plex refreshed 1 section(s)")
-    assert plex.scanned == [("1", "")]
+    assert plex.scanned == [("1", str(Path(made["outputs"][0]).parent.resolve()))]
 
 
 def in_plex_as(client, plex, tid) -> tuple[str, dict]:
@@ -277,6 +277,60 @@ def test_the_name_of_a_finished_film():
     assert named("tide pool, short", "Another file") == "tide pool, short"
     assert named("Low Tide") == "Tide Pool (x)"  # which tide would not be clear
     assert named("Low Tide", series="") == "Tide Pool (x)"
+
+
+@needs_ffmpeg
+def test_review_blocks_auto_refresh_and_manual_add_until_reviewed(client, plex, monkeypatch):
+    from fanscut.render import replays
+
+    report = {"matches": [{"kind": "picture", "start": 2, "end": 3, "earlier": 0}]}
+    monkeypatch.setattr(replays, "scan", lambda *_: report)
+    tid = cut(client, built=False)
+    made = build(client, tid, to_plex=True)
+    assert not plex.scanned and not plex.items and not made["plex_added"]
+    path = f"/api/cuts/{tid}"
+    state = client.get(path + "/in-plex").json()
+    assert state["job"] is None
+    token = made["replay_review"]["id"]
+    assert state["replay_review"]["id"] == token
+    assert add(client, tid)["replay_review"]["id"] == token
+    assert not plex.scanned
+    assert client.post(path + "/plex", json={"review": token}).status_code == 202
+    client.core.worker.run_pending()
+    after = client.get(path + "/in-plex").json()
+    assert after["added"] and not after["replay_review"] and plex.scanned
+    Path(made["outputs"][0]).with_suffix(".eng.srt").write_text("changed")
+    assert client.post(path + "/plex", json={"review": token}).status_code >= 400
+
+
+@needs_ffmpeg
+def test_several_parts_require_the_review_for_the_whole_build(client, plex, monkeypatch):
+    from fanscut.render import replays
+
+    monkeypatch.setattr(replays, "scan", lambda *_: {"matches": [{"kind": "pause"}]})
+    tid = cut(client, parts=2, built=False)
+    job = client.post(f"/api/timelines/{tid}/render", json={}).json()
+    client.core.worker.run_pending()
+    path = f"/api/jobs/{job['id']}"
+    review = client.get(path).json()["result"]["replay_review"]
+    assert len(review["parts"]) == 2 and not plex.scanned
+    with monkeypatch.context() as stopped:
+        def offline(outputs):
+            raise AppError("Offline")
+
+        stopped.setattr(client.core, "_plex_refresh", offline)
+        during = client.post(path + "/reviewed-plex", json={"review": review["id"]})
+        client.core.worker.run_pending()
+        failed = client.get("/api/jobs/" + during.json()["id"]).json()
+        assert failed["status"] == "failed" and "Offline" in failed["message"]
+        assert client.get(f"/api/cuts/{tid}/in-plex").json()["replay_review"] == review
+    client.core.cfg.render.plex_refresh = False  # an explicit refresh still works
+    reply = client.post(path + "/reviewed-plex", json={"review": review["id"]})
+    assert reply.status_code == 202
+    client.core.worker.run_pending()
+    done = client.get("/api/jobs/" + reply.json()["id"]).json()
+    assert done["status"] == "done", done["message"]
+    assert plex.scanned and not client.get(f"/api/cuts/{tid}/in-plex").json()["replay_review"]
 
 
 @needs_ffmpeg

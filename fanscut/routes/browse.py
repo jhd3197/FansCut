@@ -209,10 +209,22 @@ def cut_in_plex(core: CoreDep, tid: str) -> dict[str, Any]:
     return core.built_in_plex.view(tid)
 
 
+class ReplayDecision(BaseModel):
+    review: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+@router.post("/jobs/{jid}/reviewed-plex", status_code=202)
+def resume_plex(core: CoreDep, jid: str, body: ReplayDecision) -> dict[str, Any]:
+    """Refresh Plex for a reviewed series render or multi-part cut."""
+    core.jobs.get(jid)
+    return core.worker.submit("reviewed_plex", "Refresh Plex after review",
+                              {"job": jid, "review": body.review})
+
+
 @router.post("/cuts/{tid}/plex", status_code=202)
-def add_cut_to_plex(core: CoreDep, tid: str) -> dict[str, Any]:
+def add_cut_to_plex(core: CoreDep, tid: str, body: ReplayDecision | None = None) -> dict[str, Any]:
     """Add to Plex, for a built film: into FansCut's library, whatever folder it is in."""
-    core.built_in_plex.submit(tid)
+    core.built_in_plex.submit(tid, body.review if body else "")
     return core.built_in_plex.view(tid)
 
 

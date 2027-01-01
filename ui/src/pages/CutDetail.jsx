@@ -11,6 +11,7 @@ import { askTo } from '../lib/agent.js';
 import { rise } from '../lib/crowd.js';
 import { useAct, useCrumbRoot, usePageTitle, usePoll, useUrlState } from '../lib/hooks.js';
 import { fmtTime } from '../lib/time.js';
+import { ReplayReview } from './ReplayReview.jsx';
 import { cutType, plexStep, underHow } from '../lib/virtual.js';
 import { flatSegments } from '../lib/timeline.js';
 import { drawPoster, loadImage, stillTimes } from '../lib/stills.js';
@@ -372,8 +373,12 @@ export function BuiltBand({ id, job, length, plex, busy, build }) {
   const { reload } = q;
   useEffect(() => { reload(); }, [reload, job]); // a new build may be another file
   usePoll(reload, 2000, step === 'adding');
-  const add = () => act(async () => { await api(`/cuts/${enc(id)}/plex`, { method: 'POST' }); await reload(); });
+  const add = (review) => act(async () => {
+    await api(`/cuts/${enc(id)}/plex`, { method: 'POST', ...(review && { body: { review } }) });
+    await reload();
+  });
   const film = s?.built === 1;
+  const pending = s?.replay_review && step !== 'adding';
   return (
     <section className="build-band cutp-band" aria-label="Build">
       <div className="row" style={{ gap: 12 }}>
@@ -381,8 +386,10 @@ export function BuiltBand({ id, job, length, plex, busy, build }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </span>
         <div>
-          <div className="hd cutp-band-hd">{step !== 'added' ? 'Built.' : s.under ? `Built. It is in Plex, under ${s.under}.` : 'Built. It is in Plex.'}</div>
+          <div className="hd cutp-band-hd">{pending || step !== 'added' ? 'Built.' : s.under ? `Built. It is in Plex, under ${s.under}.` : 'Built. It is in Plex.'}</div>
           <div className="mono tiny cutp-dim">{length}</div>
+          {pending && <ReplayReview review={s.replay_review} busy={asking} approve={film ? add : undefined} />}
+          {pending && !film && <Link to="/jobs">Review this build in Activity</Link>}
           {film && s.under && step === 'new' && <div className="cutp-band-sub cutp-dim">It goes under {s.under} in Plex. {underHow(s.under)}</div>}
           {step === 'failed' && <div className="cutp-band-sub c-danger" role="alert">{s.job.message}</div>}
           {step === 'adding' && <div className="cutp-band-sub" role="status">{s.job.message || 'Waiting to start'}</div>}
@@ -391,8 +398,8 @@ export function BuiltBand({ id, job, length, plex, busy, build }) {
       </div>
       <div className="row" style={{ gap: 8 }}>
         {step === 'adding' && <button type="button" className="btn btn-primary" disabled>Adding to Plex</button>}
-        {(step === 'added' || (step === 'new' && s.built > 1)) && <button type="button" className="btn btn-primary" onClick={() => act(() => openInPlex(`/cuts/${enc(id)}/plex`))}>{s.under ? 'Open in Plex' : 'Play in Plex'}</button>}
-        {film && ['new', 'old', 'failed'].includes(step) && <button type="button" className="btn btn-primary" disabled={asking} onClick={add}>{step === 'old' ? 'Update in Plex' : 'Add to Plex'}</button>}
+        {!pending && (step === 'added' || (step === 'new' && s.built > 1)) && <button type="button" className="btn btn-primary" onClick={() => act(() => openInPlex(`/cuts/${enc(id)}/plex`))}>{s.under ? 'Open in Plex' : 'Play in Plex'}</button>}
+        {!pending && film && ['new', 'old', 'failed'].includes(step) && <button type="button" className="btn btn-primary" disabled={asking} onClick={() => add()}>{step === 'old' ? 'Update in Plex' : 'Add to Plex'}</button>}
         <button type="button" className={`btn${plex && s?.built ? '' : ' btn-primary'}`} disabled={busy} onClick={build}>Build again</button>
       </div>
     </section>
