@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .. import browse
+from .. import browse, tvcollection
 from ..oneclick import OneClick
 from ..security import rate_limit
 from ..timeline.recipe import EXTRA_RE
@@ -62,10 +62,13 @@ def episode_info(core: CoreDep, key: str, episode_id: str) -> dict[str, Any]:
     return browse.episode(core, key, episode_id)
 
 
+_SELECTOR = rf"^$|{EXTRA_RE.pattern}|{tvcollection.PATH_RE.pattern}"
+
+
 class InstallBody(BaseModel):
     url: str = Field(max_length=300)
     ref: str | None = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9._/-]+$")
-    extra: str = Field(default="", pattern=rf"^$|{EXTRA_RE.pattern}")
+    extra: str = Field(default="", pattern=_SELECTOR)
 
 
 @router.get("/catalogue")
@@ -82,8 +85,8 @@ def install_cut(core: CoreDep, body: InstallBody) -> dict[str, Any]:
 
 class MakeBody(BaseModel):
     url: str | None = Field(default=None, max_length=300)
-    # one of the repo's extras instead of its main cut
-    extra: str = Field(default="", pattern=rf"^$|{EXTRA_RE.pattern}")
+    # A listed TV film or a regular extra instead of the root cut.
+    extra: str = Field(default="", pattern=_SELECTOR)
     id: str | None = Field(default=None, max_length=100)
     to_plex: bool = False
     quality: Literal["best", "fast"] = "best"  # fast: 1080p, smaller
@@ -91,9 +94,9 @@ class MakeBody(BaseModel):
 
 @router.get("/cuts/look", dependencies=[Depends(rate_limit("look", 30, 60))])
 def look_at_cut(one: OneClickDep, url: Annotated[str, Query(max_length=300)],
-                extra: Annotated[str, Query(pattern=rf"^$|{EXTRA_RE.pattern}")] = ""
+                extra: Annotated[str, Query(pattern=_SELECTOR)] = ""
                 ) -> dict[str, Any]:
-    """What a cut on GitHub takes from each film, and how long it takes to make."""
+    """A TV collection to choose from, or the source files and estimate for one cut."""
     return one.look(url, extra)
 
 
@@ -111,7 +114,7 @@ def make_cut(one: OneClickDep, body: MakeBody) -> dict[str, Any]:
 
 CutId = Annotated[str, Query(max_length=100)]
 CutUrl = Annotated[str, Query(max_length=300)]
-CutExtra = Annotated[str, Query(pattern=rf"^$|{EXTRA_RE.pattern}")]
+CutExtra = Annotated[str, Query(pattern=_SELECTOR)]
 
 
 @router.get("/cuts/preview", dependencies=[Depends(rate_limit("look", 30, 60))])

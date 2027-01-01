@@ -11,7 +11,7 @@ from typing import Any
 
 from marcarr.common.errors import AppError, ClientError, NotFoundError
 
-from . import community, onelook
+from . import community, onelook, tvcollection
 from .art import art_ref
 from .core import Core, TimelineCtx
 from .library import known
@@ -41,33 +41,73 @@ class OneClick:
     # -- before it is made ----------------------------------------------------------------
     @onelook.once()
     def look(self, url: str, extra: str = "") -> dict[str, Any]:
-        """What the cut in a GitHub repo takes from each film, without adding it. `extra`: one
-        of the repo's extras instead of its main cut."""
+        """Browse a repository without installing anything or probing unchosen TV films."""
         repo, path = community.parse_repo(url), extra or community.MAIN
-        doc, key = self._newest(repo, path)
+        listing = self._collection(repo) if tvcollection.PATH_RE.fullmatch(path) else None
+        doc = self._document(repo, path, listing)
+        if not extra and doc.get("collection"):
+            return self._picker(repo, self._collection(repo))
+        key = self._series_key(doc)
         row = self._added(repo, path)
         seen = self._view(doc, key)
+        details = {}
+        if listing:
+            chosen = tvcollection.entry(listing, path)
+            details["collection_entry"] = {**chosen, "title": listing["title"]}
         return {**seen, **self._how_long(doc, key, seen["runtime"]),
                 "no_room": None if seen["made"] else self._no_room("", (doc, key, {})),
                 "sound": self._sound(doc, key),
                 "repo": repo.url, "installed": row, "updated": "",
-                "extra_of": self._came_with(repo) if extra else None,
+                "extra_of": self._came_with(repo) if extra and not listing else None, **details,
                 "waits": self.core.built_in_plex.trailers.waits(doc),
                 "poster": _recipe_poster(doc)}
 
+    def _picker(self, repo: community.Repo, listing: dict[str, Any]) -> dict[str, Any]:
+        # Installs can change between two visits, even if the manifest is still cached.
+        rows = self.core.db.query("SELECT path, timeline_id FROM installs WHERE repo = ?"
+                                  " COLLATE NOCASE", (repo.slug,))
+        added = {row["path"]: row["timeline_id"] for row in rows}
+        episodes = [{**e, "installed": added.get(e["recipe"]),
+                     "songs_installed": added.get(e.get("songs"))} for e in listing["episodes"]]
+        return {"title": listing["title"], "repo": repo.url,
+                "collection": {**listing, "episodes": episodes}}
+
+    def _collection(self, repo: community.Repo) -> dict[str, Any]:
+        if self._document(repo, community.MAIN).get("collection") != tvcollection.MANIFEST:
+            raise community.CommunityError("This cut has no TV edition")
+        return self._document(repo, tvcollection.MANIFEST)
+
+    def _document(self, repo: community.Repo, path: str,
+                  listing: dict[str, Any] | None = None) -> dict[str, Any]:
+        if tvcollection.PATH_RE.fullmatch(path):
+            listing = listing or self._collection(repo)
+            tvcollection.entry(listing, path)  # before any request for the selected file
+        kept = self._read.get((repo.slug, path))
+        manifest = self._read.get((repo.slug, tvcollection.MANIFEST)) if listing else None
+        if (kept and time.time() - kept[0] < LOOK_AGAIN
+                and (not listing or (manifest and kept[0] >= manifest[0]))):
+            return kept[1]
+        raw = self.core._github().newest(repo, path)
+        if path == tvcollection.MANIFEST:
+            doc = tvcollection.read(raw, repo)
+        else:
+            doc = community.read_cut(raw, repo, path, self.core._fill_movie_durations,
+                                     collection=listing)
+        if len(self._read) >= 128:  # Don't retain thousands of visited episode timelines.
+            self._read.pop(next(iter(self._read)), None)
+        self._read[repo.slug, path] = (time.time(), doc)
+        return doc
+
     def _newest(self, repo: community.Repo, path: str) -> tuple[dict[str, Any], str]:
         """(a cut file of the repo as it is now, the key of its show or film here)."""
-        kept = self._read.get((repo.slug, path))
-        if kept and time.time() - kept[0] < LOOK_AGAIN:
-            doc = kept[1]
-        else:
-            doc = community.read_cut(self.core._github().newest(repo, path), repo, path,
-                                     self.core._fill_movie_durations)
-            self._read[repo.slug, path] = (time.time(), doc)
+        doc = self._document(repo, path)
+        return doc, self._series_key(doc)
+
+    def _series_key(self, doc: dict[str, Any]) -> str:
         try:
-            return doc, self.core._timeline_key(doc)  # episodes are found by their show's key
+            return self.core._timeline_key(doc)  # episodes are found by their show's key
         except AppError:
-            return doc, ""  # nothing of it is here
+            return ""  # nothing of it is here
 
     def _came_with(self, repo: community.Repo) -> dict[str, Any]:
         """The main cut of a repo, for the page of one of its extras. No id: it isn't added."""
@@ -116,7 +156,7 @@ class OneClick:
     def of(self, tid: str) -> dict[str, Any]:
         """The same for a cut that is in My cuts."""
         doc, key, report = self.core._timeline_ctx(tid)
-        row = self.core.db.one("SELECT repo FROM installs WHERE timeline_id = ?", (tid,))
+        row = self.core.db.one("SELECT repo, path FROM installs WHERE timeline_id = ?", (tid,))
         when = self.core.db.one("SELECT updated_at FROM timelines WHERE id = ?", (tid,))
         seen = self._view(doc, key)
         long, no_room = self._how_long(doc, key, seen["runtime"]), None
@@ -127,7 +167,11 @@ class OneClick:
         elif not going and not seen["made"]:
             no_room = self._no_room(tid, (doc, key, report))
         main = self.core.main_cut(doc["extra_of"]) if doc.get("extra_of") else None
+        # My cuts must also know that Plex would add this TV film as a movie.
+        path = row["path"] if row else ""
+        film = tvcollection.PATH_RE.fullmatch(path)
         return {**seen, **long, "no_room": no_room, "sound": self._sound(doc, key),
+                **({"collection_entry": {"path": path}} if film else {}),
                 "installed": tid,
                 "extra_of": {"id": main[0], "title": main[1]} if main else None,
                 "waits": self.core.built_in_plex.trailers.waits(doc),

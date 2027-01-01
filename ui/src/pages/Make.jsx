@@ -19,6 +19,7 @@ import { ErrorBox, Loading } from '../components/ui.jsx';
 import { ChoosePoster, CutDetail, CutPoster, PosterTools, useAiPoster, weakCount } from './CutDetail.jsx';
 import { SuggestionPage } from './Suggestion.jsx';
 import { Extras } from './MakeExtras.jsx';
+import { Collection, CollectionTop } from './MakeCollection.jsx';
 import { useUpdates } from '../lib/updates.js';
 import './Make.css';
 
@@ -64,7 +65,7 @@ function Film({ film, i, runtime, made, episode }) {
 // from, when every file has more than one.
 function Ready({ view, card: own, sound, plex, making, make, again, fast = false }) {
   const film = plex && view.parts === 1 && !view.waits; // a cut in several parts is a show to Plex
-  const [toPlex, setToPlex] = useState(true);
+  const [toPlex, setToPlex] = useState(!view.collection_entry);
   const [card, setCard] = useState(true);
   const [spoken, setSpoken] = useState(sound?.now);
   const time = own && card ? own : view.seconds;
@@ -82,7 +83,7 @@ function Ready({ view, card: own, sound, plex, making, make, again, fast = false
               <select value={spoken} onChange={(e) => setSpoken(e.target.value)}>{sound.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select>
             </label>
           )}
-          {film && <Check on={toPlex} set={setToPlex}>Put it in Plex</Check>}
+          {film && <Check on={toPlex} set={setToPlex}>Put it in Plex{view.collection_entry && ' as a movie'}</Check>}
           {own && <Check on={card} set={setCard}>Use my graphics card</Check>}
         </div>
       )}
@@ -160,7 +161,7 @@ function Done({ tid, plex, view, job }) {
       {plex && s?.waits && view.extra_of && <Later view={view} />}
       <div className="make-acts">
         {step === 'added' && <button type="button" className="cta grow" onClick={() => act(() => openInPlex(`/cuts/${enc(tid)}/plex`))}>Watch in Plex</button>}
-        {film && ['new', 'old', 'failed'].includes(step) && s.built > 0 && <button type="button" className="cta grow" disabled={busy} onClick={add}>{step === 'old' ? 'Update it in Plex' : 'Put it in Plex'}</button>}
+        {film && ['new', 'old', 'failed'].includes(step) && s.built > 0 && <button type="button" className="cta grow" disabled={busy} onClick={add}>{step === 'old' ? 'Update it in Plex' : 'Put it in Plex'}{view.collection_entry && ' as a movie'}</button>}
         <Link className="cta line grow" to="/">See my cuts</Link>
       </div>
       {weak > 0 && <p className="make-p">{weak === 1 ? 'One place' : `${weak} places`} where two scenes meet may be a little off. <Link to={`/cuts/${enc(tid)}/build`}>Look at {weak === 1 ? 'it' : 'them'}</Link></p>}
@@ -176,7 +177,7 @@ function Have({ view, plex, making, make }) {
       <p className="make-big">You have this movie already.</p>
       <p className="make-p make-path">It’s in {view.made}</p>
       <div className="make-acts">
-        <button type="button" className="cta grow" disabled={making} onClick={() => make({ toPlex: plex && view.parts === 1, card: false })}>{making ? 'Adding' : 'Add it to My cuts'}</button>
+        <button type="button" className="cta grow" disabled={making} onClick={() => make({ toPlex: !view.collection_entry && plex && view.parts === 1, card: false })}>{making ? 'Adding' : 'Add it to My cuts'}</button>
       </div>
     </>
   );
@@ -212,14 +213,26 @@ function Busy({ title, wanted, again }) {
   );
 }
 
-// A newer version of a cut that was added before.
-function Newer({ tid, title }) {
+// A new commit in a collection may have changed only a different film.
+function Newer({ tid, title, entry }) {
   const [newer, updated] = useUpdates();
   const { act, busy } = useAct();
   if (!newer.some((u) => u.id === tid)) return null;
-  const get = () => act(async () => { await api(`/cuts/${enc(tid)}/update`, { method: 'POST' }); updated(tid); },
-    `You have the newest ${title} now. Make it again to see it.`);
-  return <p className="make-p make-newer">{title} has changed since you added it. <button type="button" className="txt" disabled={busy} onClick={get}>Get the new version</button></p>;
+  const get = () => act(async () => {
+    const result = await api(`/cuts/${enc(tid)}/update`, { method: 'POST' });
+    updated(tid);
+    return result;
+  }, (result) => {
+    if (!entry) return `You have the newest ${title} now. Make it again to see it.`;
+    if (result.changed === false) return 'This film hasn’t changed. No rebuild needed.';
+    return result.rebuild?.length ? 'This film changed. FansCut has queued a rebuild.' : 'This film changed. Make it again to see the new edit.';
+  });
+  return (
+    <p className="make-p make-newer">
+      {entry ? 'This collection has an update.' : `${title} has changed since you added it.`}{' '}
+      <button type="button" className="txt" disabled={busy} onClick={get}>{entry ? 'Check this film' : 'Get the new version'}</button>
+    </p>
+  );
 }
 
 // Its poster. One that isn't in My cuts yet has only the one its maker gave it, and nothing to change.
@@ -264,7 +277,9 @@ function Facts({ view }) {
 export function Make({ url, extra, tid: given }) {
   const [added, setAdded] = useState(null); // {id} once this page added it
   const look = useApi(given ? null : `/cuts/look?url=${enc(url)}${extra ? `&extra=${enc(extra)}` : ''}`);
-  const tid = given || added || look.data?.installed || null;
+  const collection = look.data?.collection;
+  const entry = look.data?.collection_entry;
+  const tid = given || added || (!collection && look.data?.installed) || null;
   const own = useApi(tid ? `/cuts/${enc(tid)}/films` : null);
   const cat = useApi('/catalogue', { quiet: true });
   const settings = useApi('/settings', { quiet: true });
@@ -275,8 +290,8 @@ export function Make({ url, extra, tid: given }) {
   const [state, setState] = useState({ busy: false, away: false, error: '' });
   const view = own.data || look.data;
   const of = extra ? look.data?.extra_of : view?.extra_of; // the cut it came with
-  const listedAs = !extra && !of && (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
-  const title = view?.title || listedAs?.name || '';
+  const listedAs = !extra && !of && !view?.collection_entry && (cat.data?.cuts || []).find((c) => c.repo === (view?.repo || url) || (tid && c.installed === tid));
+  const title = collection?.title || view?.title || listedAs?.name || '';
   usePageTitle(title);
   useEffect(() => watching(tid), [tid]);
 
@@ -307,8 +322,14 @@ export function Make({ url, extra, tid: given }) {
     return true;
   });
 
-  const crumbs = <Top crumbs={[crumb.root]} />;
+  if (collection) return <Collection collection={collection} crumb={crumb} />;
   const failed = tid ? own.error : look.error;
+  // Community opens the repo first in case it offers a collection. An installed
+  // cut is still usable from disk when the repository is unreachable.
+  const local = !view && failed && listedAs?.installed;
+  const crumbs = entry ? <CollectionTop entry={entry} extra={extra} crumb={crumb} /> : (
+    <Top crumbs={[crumb.root]}>{local && <Link className="btn" to={`/cuts/${enc(local)}`} state={crumb.state}>Open in My cuts</Link>}</Top>
+  );
   if (!view && failed?.status === 404) {
     return (
       <div className="page make-none">
@@ -321,7 +342,7 @@ export function Make({ url, extra, tid: given }) {
   }
   const away = state.away || (!view && failed?.status === 502);
   const looking = !view && !away && !failed && Boolean(title); // the community's list has its name and poster already
-  if (!view && !away && !looking) return <div className="page">{failed ? <ErrorBox error={failed} onRetry={tid ? own.reload : look.reload} /> : <Loading />}</div>;
+  if (!view && !away && !looking) return <div className="page">{local && crumbs}{failed ? <ErrorBox error={failed} onRetry={tid ? own.reload : look.reload} /> : <Loading />}</div>;
 
   const step = away ? 'away' : looking ? 'look' : stepOf(view, jobs);
   const made = step === 'making' ? (jobs.now.kind === 'timeline_render' ? jobs.now.progress || 0 : 0) : 1;
@@ -329,7 +350,7 @@ export function Make({ url, extra, tid: given }) {
   const card = settings.data?.env_locked?.includes('ffmpeg.nvenc') ? null : view?.card; // it can't be turned on from here
   const sound = settings.data?.env_locked?.includes('render.language') ? null : view?.sound;
   const tagline = of && view?.type !== 'movie' ? '' : view?.tagline || listedAs?.tagline || ''; // one with a number in it says how long it is
-  const poster = view?.poster || listedAs?.poster;
+  const poster = view?.poster || entry?.poster || listedAs?.poster;
   const failure = [jobs.render, jobs.sync].find((j) => j?.status === 'failed')?.message;
 
   return (
@@ -364,7 +385,7 @@ export function Make({ url, extra, tid: given }) {
               </>
             )}
             {state.error && <p className="make-p is-look" role="alert">{sentence(state.error)}</p>}
-            {view && tid && step !== 'making' && <Newer tid={tid} title={title} />}
+            {view && tid && step !== 'making' && <Newer tid={tid} title={title} entry={view.collection_entry} />}
           </div>
         </div>
       </div>

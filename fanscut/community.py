@@ -19,6 +19,7 @@ later update can tell whether anything changed.
 A repo can hold more cuts that go with it, such as a trailer, a song or a short. Each is a cut
 file of its own, cuts/<name>.cut.json, whose `type` says what it is; fanscut.json lists
 them under `extras`. They are offered on the page of the main cut and never added unasked.
+An optional TV listing in tv/episodes.json offers episodes as independent cuts.
 
 `joined` are movies that play whole films or episodes one after the other (virtual/readymade.py).
 Each is one small cut file next to the list.
@@ -80,21 +81,37 @@ def parse_repo(url: str) -> Repo:
     return Repo(m.group(1), m.group(2))
 
 
-def read_cut(raw: bytes, repo: Repo, path: str, fill: Callable[[Any], Any]) -> dict[str, Any]:
-    """A cut file of a repo, checked. An extra says whose it is, whatever the file says."""
+def read_cut(raw: bytes, repo: Repo, path: str, fill: Callable[[Any], Any], *,
+             collection: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The repo's listing decides which files are episodes and which are extras."""
+    from . import tvcollection
     from .timeline import recipe
 
     try:
         doc = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise CommunityError(f"{path} is not valid JSON") from exc
     clean = recipe.validate(fill(doc))
     clean.pop("extra_of", None)
-    if path != MAIN:
-        if not recipe.EXTRA_RE.match(path):
-            raise CommunityError("want a file like cuts/first-song.cut.json")
-        clean.pop("extras", None)
+    if path == MAIN:
+        return clean
+    clean.pop("extras", None)
+    clean.pop("collection", None)
+    if tvcollection.PATH_RE.fullmatch(path):
+        row = tvcollection.entry(collection, path)
+        if clean["series"].get("tvdb_id") != row["tvdb_id"]:
+            raise CommunityError(f"{path}: TVDB id differs from the listing")
+        if (recipe.cut_type(clean) != "movie" or len(clean["parts"]) != 1
+                or not clean["parts"][0]["segments"]
+                or any(s.get("kind") == "movie" for s in clean["sources"].values())):
+            raise CommunityError(f"{path}: expected a single part using TV episodes")
+        clean.pop("poster", None)
+        if row["poster"]:
+            clean["poster"] = row["poster"]
+    elif recipe.EXTRA_RE.fullmatch(path):
         clean["extra_of"] = repo.slug
+    else:
+        raise CommunityError("want a file like cuts/first-song.cut.json")
     return clean
 
 
@@ -303,7 +320,11 @@ class GitHub:
     def newest(self, repo: Repo, path: str) -> bytes:
         """A file as it is on the default branch. This host is not counted as an API call, so
         looking at a cut never uses up what adding it needs."""
-        return self._get(f"https://raw.githubusercontent.com/{repo.slug}/HEAD/{path}").content
+        return self.at(repo, "HEAD", path)
+
+    def at(self, repo: Repo, sha: str, path: str) -> bytes:
+        """Read one file from the content host without spending another GitHub API call."""
+        return self._get(f"https://raw.githubusercontent.com/{repo.slug}/{sha}/{path}").content
 
     def raw(self, repo: Repo, sha: str, path: str) -> bytes:
         url = f"https://api.github.com/repos/{repo.slug}/contents/{path}?ref={sha}"

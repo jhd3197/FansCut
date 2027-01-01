@@ -173,6 +173,14 @@ it('says so when GitHub is not answering, and when there is no cut', async () =>
   expect(box.textContent).toContain('There’s no cut at that address.');
 });
 
+it('keeps the installed cut within reach when a repo cannot be opened', async () => {
+  answers['/api/catalogue'] = [200, { cuts: [{ repo: look.repo, name: 'Tide', installed: 'saved' }] }];
+  answers['/api/cuts/look'] = [502, { detail: 'GitHub is not answering', code: 'client_error' }];
+  await open();
+  expect([...box.querySelectorAll('a')].find((a) => a.textContent === 'Open in My cuts')?.getAttribute('href')).toBe('/cuts/saved');
+  expect(posted).toEqual([]);
+});
+
 it('names a joined movie after what the films share', () => {
   expect(joinedName(['Tide Pool', 'Tide Pool Two', 'Tide Pool: Three'])).toBe('Tide Pool');
   expect(joinedName(['Back to the Bay', 'Back to the Bay Part II'])).toBe('Back to the Bay');

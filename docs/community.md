@@ -62,6 +62,61 @@ made yet, the shortest first, and says how long that takes. A movie of more than
 from its own page, and the button then says **Make the 2 short ones**. In Plex, another movie stands
 next to the cut, and the rest goes under it. From five on, each kind has a heading.
 
+## TV collections
+
+Paste the repository link into **Community** and open it. A TV collection shows
+all its films together. Pick a season, search by title or episode code, or
+choose a viewing order. **Main story** skips the optional stories. **Full journey**
+follows the editor's order, which may skip a shorter version of the same events.
+
+When a film has two versions, **With songs** includes opening and ending sequences
+from your own files. **Standard** keeps the original edit. Choose Standard if your
+files lack the credits. Select a film to check the required episodes, preview the
+edit and see the estimate before you make it. Browsing doesn't start a build.
+You can come back for another film at any time. Both versions can be in **My cuts**.
+When you open a film through the collection, **Put it in Plex as a movie**
+starts unchecked. Leave it unchecked if you want to review the file and put
+it in a TV library yourself. Keep your output folder outside Plex's scan paths.
+
+### Share a TV collection
+
+Keep a valid timeline in `fanscut.json` for older players and existing imports.
+Add `"collection": "tv/episodes.json"` to that file. FansCut opens the picker when
+someone visits the repository. Existing installs still open directly from **My cuts**.
+
+Here is a small `tv/episodes.json`. Paths in it are relative to the `tv` folder.
+
+```json
+{
+  "schema": 1,
+  "title": "Harbor Lights",
+  "poster": "art/poster.jpg",
+  "songs_default": true,
+  "seasons": [{"number": 1, "title": "Spring"}],
+  "episodes": [{
+    "id": "A01", "code": "S01E01", "season": 1, "number": 1,
+    "title": "The Crossing", "tvdb_id": 111, "main": 1, "full": 1,
+    "recipe": "cuts/A01.cut.json", "seconds": 5400,
+    "songs": "songs/A01.cut.json", "song_seconds": 5580,
+    "poster": "art/A01.jpg"
+  }]
+}
+```
+
+- Give each film a unique ID and season/episode pair. Use season zero for specials.
+  `main` and `full` are positions starting at 1. Omit a position or use zero to skip that film.
+- Put one complete, single-part movie timeline in `tv/cuts/ID.cut.json`. Its TVDB
+  number identifies the **source** show. Different films can use different shows.
+- For a second edition, use a distinct title and timeline ID in `tv/songs/ID.cut.json`
+  and list its path and runtime. Omit both fields for films that only have a Standard
+  edit. `songs_default` is optional and defaults to false.
+- Posters are optional. Use files under `tv/art/`. Share timings and artwork only.
+
+For the API, read `collection.episodes` from `GET /api/cuts/look?url=…`. Pass the
+chosen `recipe` or `songs` path exactly as returned, including `tv/`, as `extra`
+on look, preview, install or make. Calling install or make without a selection
+still uses the root timeline for compatibility with older clients.
+
 ## Shorts, songs and trailers in the same repository
 
 A repository has one main cut, `fanscut.json`. It can have more next to it, each in a file of its
