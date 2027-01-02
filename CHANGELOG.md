@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.25
 
 **Catch replays minutes or hours apart.** FansCut now compares shots, sound
